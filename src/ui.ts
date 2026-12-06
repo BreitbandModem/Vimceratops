@@ -19,12 +19,21 @@ const LABELS: Record<Mode, string> = {
 }
 
 const COLOURS: Record<Mode, string> = {
-    insert: "#3a3a3a",
-    normal: "#245c24",
-    visual: "#3d2f63",
-    visualline: "#3d2f63",
-    operator: "#6b4a12",
-    char: "#6b4a12",
+    insert: "#40a02b",
+    normal: "#1e66f5",
+    visual: "#8839ef",
+    visualline: "#8839ef",
+    operator: "#df8e1d",
+    char: "#df8e1d",
+}
+
+const TEXT_COLOURS: Record<Mode, string> = {
+    insert: "#ffffff",
+    normal: "#ffffff",
+    visual: "#ffffff",
+    visualline: "#ffffff",
+    operator: "#111111",
+    char: "#111111",
 }
 
 const TOP = window.top === window
@@ -57,7 +66,6 @@ function ensureBadge(): HTMLDivElement | null {
         "background:#333",
         "color:#fff",
         "pointer-events:none",
-        "opacity:.92",
         "box-shadow:0 1px 4px rgba(0,0,0,.4)",
         "white-space:nowrap",
     ].join(";")
@@ -98,6 +106,7 @@ function paint(mode: Mode, suffix: string): void {
     element.textContent = `VIM ${LABELS[mode]}${suffix ? ` · ${suffix}` : ""}`
     element.dataset.mode = mode
     element.style.background = COLOURS[mode]
+    element.style.color = TEXT_COLOURS[mode]
     element.style.display = "block"
     syncFieldMode(mode)
 }
