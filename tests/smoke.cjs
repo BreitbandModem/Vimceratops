@@ -27,7 +27,7 @@ function newestZip(directory) {
   if (!fs.existsSync(directory)) return null
   return fs
     .readdirSync(directory)
-    .filter((name) => /\.zip$/i.test(name))
+    .filter((name) => /\.zip$/i.test(name) && !/source/i.test(name))
     .map((name) => {
       const file = path.join(directory, name)
       return { file, mtime: fs.statSync(file).mtimeMs }
@@ -433,6 +433,26 @@ async function main() {
         "input x failed",
       )
       return "ello world"
+    })
+
+    await check("password fields stay outside the layer", async () => {
+      await driver.get(url)
+      await click("#password")
+      await sleep(250)
+      if (await badgeVisible())
+        throw new Error("badge visible on a password field")
+      if ((await fieldMode()) !== null)
+        throw new Error(
+          `field-mode attribute set on a password field: ${JSON.stringify(await fieldMode())}`,
+        )
+      await exec('document.getElementById("password").value = ""')
+      await send("x")
+      const value = await exec(
+        'return document.getElementById("password").value',
+      )
+      if (value !== "x")
+        throw new Error(`typing was swallowed: ${JSON.stringify(value)}`)
+      return "badge hidden; normal typing"
     })
 
     await check("Notion-like j crosses blocks by synthetic ArrowDown", async () => {

@@ -16,12 +16,12 @@ source of truth for AMO signing and the permanent extension ID.
 Verified in the repo:
 
 - TypeScript clean (`npm run typecheck`).
-- **168/168** unit tests (`npm test`).
-- **54/54 e2e suites, 274/274 tests** (`npm run test:e2e`), including the
+- **180/180** unit tests (`npm test`).
+- **54/54 e2e suites, 275/275 tests** (`npm run test:e2e`), including the
   real ProseMirror/Quill/Slate sandboxes, iframes, shadow roots, hostile
   fixtures, yanks and the commandline.
-- **15/15** package smoke checks (`npm run e2e`).
-- **15/15** coexistence smoke checks with the newest Tridactyl artifact
+- **16/16** package smoke checks (`npm run e2e`).
+- **16/16** coexistence smoke checks with the newest Tridactyl artifact
   installed and its insert/input `<Escape>` unbound
   (`node tests/smoke.cjs --tridactyl`).
 - `web-ext lint` clean.
@@ -62,11 +62,11 @@ Known limitations and accepted trade-offs:
   claim/stand-down protocol would remove it.
 - Firefox-only: `openOrClosedShadowRoot`, the page-realm synthetic-key
   dispatcher and MV2 manifest need a platform layer for Chromium.
-- The production bundle still contains the dead test-hook code (gated by
-  `__VIM_EXTENSION_TEST__`), and ships a source map. The dead code is small;
-  the source map is a release-size choice.
-- The repo is initialized with git but has no commit yet. `publish.md` is
-  user-authored and should be kept.
+- The production bundle resolves `./testhook` to a no-op module, so it has no
+  test-hook or `browser.storage` references. Release builds ship no source
+  map; `npm run build:dev` keeps one for debugging.
+- `publish.md` is user-authored and should be kept as the release source of
+  truth.
 
 ## Recommended order
 
@@ -78,11 +78,15 @@ Do this before the first signed build; the ID is permanent.
    `{12592dde-4ffd-491c-bd88-4d144050e12f}`. Keep it unchanged in
    `extension/manifest.json`; see `publish.md`.
 2. The name is decided: **Vimceratops**.
-3. Add icons (`48`, `96`, `128`) and include them in `build.mjs` output.
-4. Bump `version`, run `npm run build`, `npm run lint`, and sign an unlisted
-   XPI for daily use (or a listed one for AMO). Follow `publish.md`.
-5. The initial commit is pushed to `origin/main`; commit future changes
-   normally.
+3. Icons are in `extension/icons/` (`vimceratops-16` through `-128`, plus the
+   `-512` listing icon) and are copied into the build by `build.mjs`.
+4. AMO listing assets are in `amo/`: metadata, reviewer notes and screenshots.
+   `npm run package:source` builds the source archive reviewers need.
+5. Bump `version`, run `npm run package:release`, `npm run lint` and
+   `npm run package:source`, then sign an unlisted XPI for daily use (or a
+   listed one for AMO). Follow `publish.md`.
+6. Commit the release before packaging; the source archive script refuses a
+   dirty tree.
 
 Acceptance: a signed unlisted XPI installs in a clean profile; Notion and
 Docs accessibility work; `LICENSE`/`NOTICE.md` are in the package.
@@ -96,13 +100,13 @@ general-purpose add-on and for password/payment fields.
    - global enabled/disabled,
    - per-site allow/deny list (match style: host or regex; reuse the URL
      matching idea from the POC, but keep it guest-owned),
-   - optionally exclude password fields by default.
+   - an opt-in for password/payment fields (they are excluded by default now).
 2. Add an options page and a toolbar toggle. The badge already shows active
    state; a toolbar action should toggle global enable.
 3. Gate activation in `src/content.ts`/`src/target.ts` on the settings; no
    key listeners should act on denied sites.
 4. Add tests: denied site does not activate; toggle persists; re-enabling
-   restores; password-field default if adopted.
+   restores; a password/payment opt-in, if added.
 5. Add `"storage"` to the production manifest when the settings need it; the
    test build currently adds it only for the e2e shim.
 
@@ -189,10 +193,10 @@ tests, not speculative abstractions.
 2. Add a `platform.ts` layer for Chromium: `shadowRoot` vs
    `openOrClosedShadowRoot`, `browser` vs `chrome`, page-realm synthetic
    key dispatch, MV3 service worker/background differences.
-3. The working directory is now `~/git/vimceratops`; add final
-   icons/branding.
-4. Optionally strip the test hook from production with an esbuild alias to
-   a no-op module, and drop the source map from release builds.
+3. Final icons/branding are in `extension/icons/`; replace them if the
+   project gets a stronger mark.
+4. The test hook is compiled out of production and release builds ship no
+   source map. `npm run build:dev` produces a map for debugging.
 5. Tridactyl cleanup:
    - stop sourcing `contrib/vim-edit.rc` in the daily config;
    - once the standalone extension is the reference, remove the redundant
@@ -237,8 +241,8 @@ The permanent ID (`{12592dde-4ffd-491c-bd88-4d144050e12f}`) and display name (Vi
 
 1. **Default policy**: global on with a deny list (current), or opt-in per
    site? The current code is global on; a deny list is the smaller next step.
-2. **Password/payment fields**: activate or exclude by default? The engine
-   currently treats them as editable inputs.
+2. **Password/payment fields**: excluded by default. Decide whether to add an
+   explicit opt-in setting later.
 3. **Commandline UI**: keep the in-page prompt, or build a richer command
    line with completions and `:` commands.
 4. **Docs default mode**: invest in the claim protocol/canvas path, or keep
@@ -253,7 +257,7 @@ The permanent ID (`{12592dde-4ffd-491c-bd88-4d144050e12f}`) and display name (Vi
 ## Test-suite notes (for the next agent)
 
 - `tests/` holds the extracted unit tests, the package fixture and the
-  15-check production smoke test.
+  16-check production smoke test.
 - `e2e/` is the ported Tridactyl suite. It has its own harness:
   - the test build (`VIM_EXTENSION_TEST=1`) opens a harness page with
     `window.tri` and writes config to `browser.storage.local`;
@@ -283,16 +287,19 @@ src/state.ts         mode, register, current editor
 src/keys.ts          KeyboardEvent → key token
 src/keymap.ts        prefix-aware matcher
 src/keymaps.ts       normal/visual/line/operator maps
-src/target.ts        editable resolution, shadow roots, iframes
+src/target.ts        editable resolution, sensitive-field exclusion, iframes
 src/router.ts        command metadata, registers, mode transitions
 src/commandline.ts   / and ? prompt
 src/ui.ts            badge + cross-frame status
 src/content.ts       listeners, activation, release, parser loop
 src/settings.ts      small host settings
 src/testhook.ts      test-build config plumbing
-extension/           manifest, test harness page (test build only)
-build.mjs            esbuild + manifest/package copy
-tests/               unit tests, package fixture, production smoke test
+extension/           manifest, icons, test harness page
+amo/                 AMO metadata, reviewer notes, screenshots
+scripts/             source archive packager
+SOURCE.md            source build instructions for AMO
+build.mjs            esbuild + manifest/icon/package copy
+tests/               unit tests, package fixture, smoke and screenshots
 e2e/                 full ported POC suite, harness, editor sandboxes
 contrib/             Tridactyl coexistence rc
 publish.md           release/signing checklist

@@ -1,0 +1,32 @@
+# AMO reviewer notes
+
+Paste the block below into **Notes for Reviewers** if you submit through the
+web UI instead of `web-ext sign --amo-metadata amo/metadata.json`.
+
+---
+
+Vimceratops is a modal keyboard layer for editable fields. It injects one
+content script into all frames and all URLs because the feature must work in
+any editable field, including cross-origin editor iframes such as Google Docs'
+hidden accessibility editor and Notion's block editor.
+
+Permissions and host access:
+
+- `<all_urls>` and `all_frames` are required for that universal editor
+  support. The content script listens for keys targeted at editable elements
+  and reads the focused field's text locally only for Vim operations such as
+  yank, put and search. Nothing is collected, stored remotely or transmitted;
+  no browsing history, credentials or telemetry is read.
+- `match_about_blank` supports editors created inside dynamically inserted
+  about:blank iframes.
+- `clipboardWrite` is used only after a user-initiated yank, to copy the yanked
+  text to the system clipboard as a convenience. There is no clipboard read.
+
+There is no background page, no remote code, no eval, no network request and
+no data storage. Password inputs and payment-card fields are deliberately
+excluded from activation.
+
+The production bundle is built with esbuild. A source archive with exact build
+instructions is attached. The engine is derived from Tridactyl (Apache-2.0)
+and the Docs recipe from Vim-For-Docs (Apache-2.0); attribution is in
+NOTICE.md.

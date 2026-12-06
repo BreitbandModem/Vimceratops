@@ -80,13 +80,16 @@ function install(): void {
     void readConfig().then(apply)
 }
 
-/** The test page stands in for Tridactyl's clipboard. */
+/** The test page stands in for Tridactyl's clipboard. Wrap the whole body
+ * in the compile-time flag so esbuild removes the storage reference from a
+ * production bundle (the production manifest has no "storage" permission). */
 export function recordTestClip(text: string): void {
-    if (!__VIM_EXTENSION_TEST__) return
-    try {
-        void browser.storage.local.set({ [TEST_CLIP_KEY]: text })
-    } catch (_) {
-        // Not a webextension context.
+    if (__VIM_EXTENSION_TEST__) {
+        try {
+            void browser.storage.local.set({ [TEST_CLIP_KEY]: text })
+        } catch (_) {
+            // Not a webextension context.
+        }
     }
 }
 

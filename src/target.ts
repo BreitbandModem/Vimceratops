@@ -14,10 +14,30 @@ const TEXT_INPUT_TYPES = new Set([
     "email",
     "url",
     "tel",
-    "password",
     "number",
     "date",
 ])
+
+/** Fields where an always-on modal key layer would be surprising or unsafe:
+ * password boxes, payment-card fields, and the standard password-manager
+ * autocomplete hints. Keeping the layer off these fields is the safer
+ * default for a general-purpose add-on; the engine still works everywhere
+ * else. */
+const SENSITIVE_AUTOCOMPLETE = /^(cc-|current-password$|new-password$)/
+const SENSITIVE_NAME =
+    /(?:password|passwd|passcode|\bpwd\b|\bcvv\b|\bcvc\b|security[-_ ]?code|card[-_ ]?number|credit[-_ ]?card|cc[-_ ]?(?:num|number|name|exp|type)|expir(?:y|ation))/i
+
+function isSensitiveInput(input: HTMLInputElement): boolean {
+    if ((input.type || "").toLowerCase() === "password") return true
+    const autocomplete = (input.getAttribute("autocomplete") || "").trim()
+    if (SENSITIVE_AUTOCOMPLETE.test(autocomplete)) return true
+    const hint = [
+        input.name,
+        input.id,
+        input.getAttribute("aria-label") || "",
+    ].join(" ")
+    return SENSITIVE_NAME.test(hint)
+}
 
 export function deepActiveElement(doc: Document = document): HTMLElement | null {
     let element: Element | null = doc.activeElement
@@ -59,6 +79,7 @@ export function isEditableElement(element: Element | null): element is HTMLEleme
         return (
             !input.disabled &&
             !input.readOnly &&
+            !isSensitiveInput(input) &&
             TEXT_INPUT_TYPES.has((input.type || "text").toLowerCase())
         )
     }

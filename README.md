@@ -35,18 +35,20 @@ Working:
 - Escape in insert enters normal; a second Escape blurs the editor, so the
   next key is the host/page normal key. This is the coexistence handshake
   with Tridactyl.
+- Password boxes and payment-card fields are left alone by default. Other
+  text inputs, textareas and contenteditables are supported.
 - Publishes `<html data-vimceratops-field-mode="…">` in the frame that owns
   the active editor, so a user theme can draw a mode-coloured focus ring.
 
 Verified in this repo:
 
-- 168 extracted engine unit tests pass (`npm test`).
+- 180 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  54 suites / 274 tests, including the ProseMirror, Quill and Slate editor
+  54 suites / 275 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
-- A 15-check Selenium smoke test passes headlessly on the package fixture
+- A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
-- The same 15 checks pass with the newest Tridactyl artifact installed in
+- The same 16 checks pass with the newest Tridactyl artifact installed in
   the same profile, using the real `:unbindurl` coexistence path
   (`npm run e2e:tridactyl`).
 - Confirmed working on real Notion (`notion.com`) by the maintainer.
@@ -62,19 +64,37 @@ Not done yet:
 - No ex command line (`:`), macros, dot-repeat or marks.
 - Default (canvas) Google Docs is unsupported; the accessibility mode is the
   supported path.
-- No icons or AMO packaging yet. The name is Vimceratops and the
-  permanent AMO ID is set (`{12592dde-4ffd-491c-bd88-4d144050e12f}`); icons and the AMO listing remain.
+- Password and payment fields are excluded by default; there is no opt-in
+  setting for them yet.
 
 ## Build and run
 
 ```sh
-npm install
+npm ci
 npm run build
 npx web-ext run --source-dir build
 ```
 
 Or load `build/manifest.json` temporarily via
-`about:debugging#/runtime/this-firefox`.
+`about:debugging#/runtime/this-firefox`. `npm run build:dev` keeps a source map
+for debugging; `npm run watch` rebuilds on change.
+
+## Release packaging
+
+The extension package is built with:
+
+```sh
+npm run package:release   # build/ + artifacts/vimceratops-<version>.zip
+npm run lint              # web-ext lint
+npm run package:source    # AMO source archive (refuses a dirty tree)
+```
+
+`npm run package:source` writes
+`artifacts/vimceratops-<version>-source.zip` with `SOURCE.md`, the lockfile and
+the exact build instructions AMO reviewers need. `npm run amo:screenshots`
+regenerates the listing screenshots from `amo/screenshot.html`. The AMO
+metadata and reviewer notes live in `amo/`; the full signing checklist is in
+`publish.md`.
 
 To run next to Tridactyl, load the add-on in the same Firefox profile and
 apply the coexistence snippet in `contrib/tridactylrc` (or source it):
@@ -131,9 +151,9 @@ fighting over the attribute.
 ## Tests
 
 ```sh
-npm test          # 168 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 54-suite / 274-test POC end-to-end suite
-npm run e2e       # 15-check package smoke test
+npm test          # 180 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 54-suite / 275-test POC end-to-end suite
+npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```
 
@@ -156,15 +176,18 @@ src/state.ts         guest mode, register, current editor
 src/keys.ts          KeyboardEvent -> key token
 src/keymap.ts        prefix-aware map matcher
 src/keymaps.ts       default normal/visual/line/operator maps
-src/target.ts        editor resolution for inputs/contenteditables/Notion
+src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
 src/router.ts        command metadata, registers, mode transitions
 src/commandline.ts   in-page / and ? prompt
 src/ui.ts            mode badge and cross-frame status channel
 src/content.ts       listeners, activation, release, parser loop
 src/testhook.ts      test-build config plumbing (no production behaviour)
-build.mjs            esbuild bundle + manifest copy
-extension/           production manifest; test harness for the test build
-tests/               unit tests, package fixture and 15-check smoke test
+build.mjs            esbuild bundle + manifest/icon copy
+extension/           production manifest, icons and test harness
+amo/                 listing metadata, reviewer notes and screenshots
+scripts/             source archive packager
+SOURCE.md            reviewer build instructions (also inside the source zip)
+tests/               unit tests, package fixture and 16-check smoke test
 e2e/                 full ported POC suite, harness and editor sandboxes
 contrib/             Tridactyl coexistence rc
 ```
@@ -173,3 +196,10 @@ contrib/             Tridactyl coexistence rc
 
 The engine and the Docs key recipe are derived from Tridactyl and
 Vim-For-Docs, both Apache-2.0. See `NOTICE.md` and `LICENSE`.
+
+## License
+
+Vimceratops is licensed under the Apache License, Version 2.0. The icon files
+in `extension/icons/` and the listing artwork in `amo/` are original works by
+the Vimceratops authors and are licensed under the same terms. See `LICENSE`,
+`extension/icons/LICENSE` and `NOTICE.md`.

@@ -22,3 +22,7 @@ its authors.
 The end-to-end editor sandboxes under `e2e/sandboxes` are from Tridactyl's
 test suite. They bundle ProseMirror, Quill, Slate and React under their own
 licenses; they are test fixtures and are not part of the built extension.
+
+The Vimceratops icon files in `extension/icons/` and the listing artwork in
+`amo/` are original works by the Vimceratops authors and are licensed under
+the Apache License, Version 2.0, the same as the rest of this project.

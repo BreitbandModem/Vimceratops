@@ -3,6 +3,14 @@
   "name": "Vimceratops",
   "version": "0.1.0",
   "description": "Vim editing in any text field.",
+  "homepage_url": "https://github.com/BreitbandModem/Vimceratops",
+  "icons": {
+    "16": "icons/vimceratops-16.png",
+    "32": "icons/vimceratops-32.png",
+    "48": "icons/vimceratops-48.png",
+    "96": "icons/vimceratops-96.png",
+    "128": "icons/vimceratops-128.png"
+  },
   "browser_specific_settings": {
     "gecko": {
       "id": "{12592dde-4ffd-491c-bd88-4d144050e12f}",
