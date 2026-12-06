@@ -1,16 +1,11 @@
 # Coexistence with Vimceratops.
 #
-# IMPORTANT: remove (or stop sourcing) the old contrib/vim-edit.rc POC
-# bindings first. That rc binds inputmaps inside Tridactyl; with the
-# standalone engine active, both would act on the same keys. Tridactyl
-# should be stock insert/pass-through plus the unbind snippet below.
-#
-# The guest owns <Escape>/<C-[> in editable fields. Tridactyl's stock insert
+# Vimceratops owns <Escape>/<C-[> in editable fields. Tridactyl's stock insert
 # bind is "composite unfocus | mode normal"; if it runs first it steals the
 # key. Unbind it in both insert and input mode, or the guest never enters its
 # normal mode.
 #
-# This is a global unbind because the vim extension activates in every
+# This is a global unbind because Vimceratops activates in every
 # editable. Keep <C-o>, <S-Escape> and <Alt-Escape> bound: they are the way
 # out if the extension fails to load.
 
@@ -19,7 +14,7 @@ unbind --mode=insert <C-[>
 unbind --mode=input <Escape>
 unbind --mode=input <C-[>
 
-# The guest badge is the mode indicator while editing. Hide Tridactyl's
+# The Vimceratops badge is the mode indicator while editing. Hide Tridactyl's
 # insert/input indicator so the two cannot disagree; normal, hint, visual and
 # the other Tridactyl modes still show. This is global: on pages where the
 # guest is disabled, the insert/input ring is also hidden.
@@ -33,7 +28,3 @@ set modeindicatormodes.input false
 # unbindurl notion\.(so|site|com) --mode=insert <C-[>
 # unbindurl notion\.(so|site|com) --mode=input <Escape>
 # unbindurl notion\.(so|site|com) --mode=input <C-[>
-
-# Verify on the page:
-#   :js String(tri.config.getDynamic("imaps")["<Escape>"])
-# It must print undefined.
