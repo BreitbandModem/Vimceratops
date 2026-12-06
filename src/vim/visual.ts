@@ -41,6 +41,8 @@ import {
     lineContentEnd,
     lineContentStart,
     lineIndexAt,
+    lineTextEnd,
+    lineTextStart,
     lineUnitFor,
     lineWiseEnd,
     lineWiseStart,
@@ -54,7 +56,7 @@ import {
     putOverUnits,
     selectUnitContent,
 } from "./put"
-import { siteLineBlocks } from "./sites"
+import { siteKeyOnly, siteLineBlocks } from "./sites"
 
 /** Extend the active visual selection to a Vim motion target. */
 export function visual_motion(e: HTMLElement, motion?: string): boolean {
@@ -410,15 +412,22 @@ function selectParagraphLineSpan(
     span: ParagraphLineSpan,
     around: boolean,
 ): boolean {
-    if (span.wholeBlocks) {
+    // Key-only pages read the hidden mirror's selection as character
+    // offsets, so they must never get an element-level block range.
+    const keyOnly = siteKeyOnly(e)
+    if (span.wholeBlocks && !keyOnly) {
         if (around || span.blank) return selectParagraphBlocks(e, span.blocks)
         return selectParagraphContents(e, span.blocks)
     }
     const selection = e.ownerDocument.getSelection()
-    const [startNode, startOffset] = lineContentStart(span.first)
-    const end = around && span.last.wholeBlock
+    const [startNode, startOffset] = keyOnly
+        ? lineTextStart(span.first)
+        : lineContentStart(span.first)
+    const contentEnd = keyOnly ? lineTextEnd(span.last) : lineContentEnd(span.last)
+    const wiseEnd = keyOnly ? lineTextEnd(span.last) : lineWiseEnd(span.last)
+    const end = around && span.last.wholeBlock && !keyOnly
         ? blockAfter(span.last.block)
-        : around ? lineWiseEnd(span.last) : lineContentEnd(span.last)
+        : around ? wiseEnd : contentEnd
     const [endNode, endOffset] = end || []
     if (!selection || !startNode || !endNode ||
         !e.contains(startNode) || !e.contains(endNode)) return false
@@ -565,16 +574,25 @@ function renderLineSelection(e: HTMLElement): boolean {
         // Notion can refuse an element-level range around its only editable
         // leaf. A single selected whole line is safer as a text range.
         const textLine = state.multiRoot && first === last && first.wholeBlock
-        const start = textLine
-            ? lineContentStart(first)
-            : first.wholeBlock
-                ? boundary(first.block, false)
-                : lineWiseStart(first)
-        const end = textLine
-            ? lineContentEnd(last)
-            : last.wholeBlock
-                ? boundary(last.block, true)
-                : lineWiseEnd(last)
+        // Key-only pages (Docs' accessibility mirror) read the selection as
+        // character offsets. An element-level point around a block, or one
+        // at a hard break, names the wrong characters there: the page jumps
+        // to the start of the document and selects a single character.
+        const keyOnly = siteKeyOnly(editor)
+        const start = keyOnly
+            ? lineTextStart(first)
+            : textLine
+                ? lineContentStart(first)
+                : first.wholeBlock
+                    ? boundary(first.block, false)
+                    : lineWiseStart(first)
+        const end = keyOnly
+            ? lineTextEnd(last)
+            : textLine
+                ? lineContentEnd(last)
+                : last.wholeBlock
+                    ? boundary(last.block, true)
+                    : lineWiseEnd(last)
         if (backward) selection.setBaseAndExtent(...end, ...start)
         else selection.setBaseAndExtent(...start, ...end)
         return true
@@ -781,7 +799,9 @@ export function visual_line_deselect(e: HTMLElement): boolean {
         const lines = state.lines || editorLines(editor)
         const line = lines[lineSelectionBounds(state, lines.length).focus]
         if (!line) return false
-        const [node, offset] = lineContentStart(line)
+        const [node, offset] = siteKeyOnly(editor)
+            ? lineTextStart(line)
+            : lineContentStart(line)
         const selection = editor.ownerDocument.getSelection()
         if (!selection || !node || !node.isConnected) return false
         selection.setBaseAndExtent(node, offset, node, offset)
@@ -872,11 +892,18 @@ export function visual_line_change(e: HTMLElement): boolean | Promise<boolean> {
     const line = lines[state.anchor]
     const selection = editor.ownerDocument.getSelection()
     if (!line || !selection?.anchorNode) return false
-    if (line.wholeBlock) {
+    // Key-only pages (Docs) read character offsets; selecting the element
+    // itself would make them jump and select the wrong characters.
+    const keyOnly = siteKeyOnly(editor)
+    if (line.wholeBlock && !keyOnly) {
         selection.selectAllChildren(line.block)
     } else {
-        const [startNode, startOffset] = lineContentStart(line)
-        const [endNode, endOffset] = lineContentEnd(line)
+        const [startNode, startOffset] = keyOnly
+            ? lineTextStart(line)
+            : lineContentStart(line)
+        const [endNode, endOffset] = keyOnly
+            ? lineTextEnd(line)
+            : lineContentEnd(line)
         if (!startNode || !endNode ||
             !startNode.isConnected || !endNode.isConnected) return false
         selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
@@ -901,7 +928,9 @@ export function visual_line_yank(e: HTMLElement): string | null {
         const text = lines.slice(bounds.first, bounds.last + 1)
             .map(line => line.text + "\n")
             .join("")
-        const [node, offset] = lineContentStart(first)
+        const [node, offset] = siteKeyOnly(editor)
+            ? lineTextStart(first)
+            : lineContentStart(first)
         if (node && node.isConnected)
             selection.setBaseAndExtent(node, offset, node, offset)
         return text

@@ -513,3 +513,126 @@ describe("rich editors", () => {
         expect(editor.querySelector("p").innerHTML).toBe("one<br><br>three")
     })
 })
+
+describe("key-only sites (Docs accessibility mirror)", () => {
+    function docsMirror(markup: string): { doc: Document; mirror: HTMLElement } {
+        const frame = document.createElement("iframe")
+        frame.className = "docs-texteventtarget-iframe"
+        document.body.append(frame)
+        const doc = frame.contentDocument as Document
+        doc.body.innerHTML = markup
+        const mirror = doc.querySelector<HTMLElement>('[contenteditable="true"]')!
+        // The Docs mirror is contenteditable in its own frame's realm.
+        Object.defineProperty(mirror, "isContentEditable", {
+            configurable: true,
+            get: () => true,
+        })
+        return { doc, mirror }
+    }
+
+    function placeCaret(doc: Document, node: Node, offset: number): void {
+        const range = doc.createRange()
+        range.setStart(node, offset)
+        range.collapse(true)
+        const selection = doc.getSelection()!
+        selection.removeAllRanges()
+        selection.addRange(range)
+    }
+
+    function range(doc: Document): Range {
+        return doc.getSelection()!.getRangeAt(0)
+    }
+
+    test("V selects the line with text-level endpoints", () => {
+        const { doc, mirror } = docsMirror(
+            '<div contenteditable="true" id="mirror">alpha beta</div>',
+        )
+        placeCaret(doc, mirror.firstChild!, 3)
+        expect(visual_line_start(mirror)).toBe(true)
+        const selected = range(doc)
+        expect(selected.startContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.endContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.toString()).toBe("alpha beta")
+    })
+
+    test("V keeps break and block boundaries in text nodes", () => {
+        const { doc, mirror } = docsMirror(
+            '<div contenteditable="true" id="mirror"><p>alpha beta</p></div>',
+        )
+        placeCaret(doc, mirror.querySelector("p").firstChild!, 3)
+        expect(visual_line_start(mirror)).toBe(true)
+        const selected = range(doc)
+        expect(selected.startContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.endContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.toString()).toBe("alpha beta")
+    })
+
+    test("V and j stay in text across hard breaks", () => {
+        const { doc, mirror } = docsMirror(
+            '<div contenteditable="true" id="mirror">alpha beta<br>second line</div>',
+        )
+        placeCaret(doc, mirror.firstChild!, 3)
+        expect(visual_line_start(mirror)).toBe(true)
+        let selected = range(doc)
+        expect(selected.startContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.endContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.toString()).toBe("alpha beta")
+
+        expect(visual_line_next(mirror)).toBe(true)
+        selected = range(doc)
+        expect(selected.startContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.endContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.toString()).toContain("second line")
+    })
+
+    test("deselect and yank collapse into a text caret", () => {
+        const { doc, mirror } = docsMirror(
+            '<div contenteditable="true" id="mirror">alpha<br>beta</div>',
+        )
+        placeCaret(doc, mirror.firstChild!, 2)
+        expect(visual_line_start(mirror)).toBe(true)
+        expect(visual_line_deselect(mirror)).toBe(true)
+        expect(range(doc).collapsed).toBe(true)
+        expect(range(doc).startContainer.nodeType).toBe(Node.TEXT_NODE)
+
+        placeCaret(doc, mirror.firstChild!, 2)
+        expect(visual_line_start(mirror)).toBe(true)
+        expect(visual_line_yank(mirror)).toBe("alpha\n")
+        expect(range(doc).collapsed).toBe(true)
+        expect(range(doc).startContainer.nodeType).toBe(Node.TEXT_NODE)
+    })
+
+    test("line change selects the text rather than the block", () => {
+        const { doc, mirror } = docsMirror(
+            '<div contenteditable="true" id="mirror"><p>alpha beta</p></div>',
+        )
+        placeCaret(doc, mirror.querySelector("p").firstChild!, 3)
+        const ranges: Range[] = []
+        Object.defineProperty(doc, "execCommand", {
+            configurable: true,
+            value: () => {
+                ranges.push(range(doc).cloneRange())
+                return true
+            },
+        })
+        expect(visual_line_start(mirror)).toBe(true)
+        expect(visual_line_change(mirror)).toBe(true)
+        expect(ranges).toHaveLength(1)
+        expect(ranges[0].startContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(ranges[0].endContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(ranges[0].toString()).toBe("alpha beta")
+    })
+
+    test("ip selects the paragraph with text-level endpoints", () => {
+        const { doc, mirror } = docsMirror(
+            '<div contenteditable="true" id="mirror"><p>alpha<br>beta</p></div>',
+        )
+        placeCaret(doc, mirror.querySelector("p").firstChild!, 2)
+        expect(visual_inside_paragraph(mirror)).toBe(true)
+        const selected = range(doc)
+        expect(selected.startContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.endContainer.nodeType).toBe(Node.TEXT_NODE)
+        expect(selected.toString()).toContain("alpha")
+        expect(selected.toString()).toContain("beta")
+    })
+})

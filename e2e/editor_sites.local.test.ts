@@ -203,6 +203,14 @@ const pages = new EditorPages({
                 src="/mirror" style="position:absolute;left:-10000px;top:0;width:2px;height:2px"></iframe>
         </body>`,
     "/mirror": mirrorPage,
+    "/docs-lines": `<!doctype html><body>
+        <iframe id="eventtarget" class="docs-texteventtarget-iframe"
+                src="/mirror-lines" style="position:absolute;left:-10000px;top:0;width:2px;height:2px"></iframe>
+        </body>`,
+    "/mirror-lines": `<!doctype html><body>
+        <div contenteditable="true" id="mirror" role="textbox">alpha beta<br>second line</div>
+        <script>window.ready = true</script>
+        </body>`,
     "/blocks": blocksPage,
     "/wrapped": `<!doctype html><body>
         <div data-block-id="w" class="notion-selectable">
@@ -260,8 +268,8 @@ async function docsState() {
     `)
 }
 
-async function openDocs(offset = 0) {
-    await session.driver.get(pages.url("/docs"))
+async function openDocs(offset = 0, path = "/docs") {
+    await session.driver.get(pages.url(path))
     await session.waitFor("the Docs mirror", async () =>
         session.execute<boolean>(`
             const frame = document.getElementById("eventtarget")
@@ -272,7 +280,7 @@ async function openDocs(offset = 0) {
     await session.execute(`
         const doc = document.getElementById("eventtarget").contentDocument
         const mirror = doc.getElementById("mirror")
-        const text = mirror.querySelector("span").firstChild
+        const text = mirror.querySelector("span")?.firstChild ?? mirror.firstChild
         mirror.focus()
         doc.getSelection().setBaseAndExtent(text, ${offset}, text, ${offset})
         return true
@@ -347,6 +355,51 @@ test("Docs-like inserts use beforeinput with a real DataTransfer", async () => {
     await session.waitFor("the beforeinput insert", async () =>
         (await docsState()).inserted === "alpha beta")
     expect((await docsState()).rejected).toEqual([])
+})
+
+test("Docs-like V selects whole lines as text offsets", async () => {
+    await session.config({
+        V: "vim.visual_line_start",
+        j: "vim.visual_line_next",
+    })
+    const selectionState = () => session.execute<{
+        text: string
+        startType: number
+        endType: number
+        inside: boolean
+    }>(`
+        const doc = document.getElementById("eventtarget").contentDocument
+        const mirror = doc.getElementById("mirror")
+        const selection = doc.getSelection()
+        const range = selection.getRangeAt(0)
+        return {
+            text: selection.toString(),
+            startType: range.startContainer.nodeType,
+            endType: range.endContainer.nodeType,
+            inside: mirror.contains(range.startContainer)
+                && mirror.contains(range.endContainer),
+        }
+    `)
+
+    await openDocs(3)
+    await session.press("V")
+    await session.waitForMode("visualline")
+    const first = await selectionState()
+    expect(first.text).toBe("alpha beta")
+    expect(first.startType).toBe(3)
+    expect(first.endType).toBe(3)
+    expect(first.inside).toBe(true)
+
+    await openDocs(3, "/docs-lines")
+    await session.press("V")
+    await session.waitForMode("visualline")
+    await session.press("j")
+    await session.waitFor("j to extend the line over the break", async () =>
+        (await selectionState()).text.includes("second line"))
+    const extended = await selectionState()
+    expect(extended.startType).toBe(3)
+    expect(extended.endType).toBe(3)
+    expect(extended.inside).toBe(true)
 })
 
 test("Notion-like boundary motions use selection-targeted keys", async () => {

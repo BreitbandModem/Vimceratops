@@ -187,6 +187,39 @@ export function lineContentEnd(line: EditorLine): [Node, number] {
         : blockPointToDom(line.block, line.end)
 }
 
+/** A text-level DOM point at a line's visible content start. Key-only
+ * editors such as Docs read their hidden mirror's selection as character
+ * offsets: an element-level point after a hard break names the wrong
+ * character there. A line with no text keeps the element-level fallback. */
+export function lineTextStart(line: EditorLine): [Node, number] {
+    if (line.start !== line.end) {
+        const { segments } = buildBlockText(line.block)
+        const segment = segments.find(candidate =>
+            !candidate.isBr &&
+            candidate.start <= line.start &&
+            line.start < candidate.start + candidate.length)
+        if (segment) return [segment.node, line.start - segment.start]
+    }
+    return lineContentStart(line)
+}
+
+/** A text-level DOM point at a line's visible content end, before any
+ * hard break. See lineTextStart. */
+export function lineTextEnd(line: EditorLine): [Node, number] {
+    if (line.start !== line.end) {
+        const { segments } = buildBlockText(line.block)
+        let end: [Node, number] | null = null
+        for (const segment of segments) {
+            if (segment.start >= line.end) break
+            if (segment.isBr) continue
+            end = [segment.node, Math.min(line.end - segment.start, segment.length)]
+            if (segment.start + segment.length >= line.end) break
+        }
+        if (end) return end
+    }
+    return lineContentEnd(line)
+}
+
 /** Start of a line for linewise selection/deletion: a last line includes
  * the break before it, as Vim includes the line ending. */
 export function lineWiseStart(line: EditorLine): [Node, number] {
