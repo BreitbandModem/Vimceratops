@@ -1,0 +1,9 @@
+node_modules/
+build/
+build-test/
+artifacts/
+artifacts-test/
+web-ext-artifacts/
+e2e/sandboxes/node_modules/
+*.zip
+.DS_Store

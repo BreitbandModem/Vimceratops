@@ -1,0 +1,26 @@
+{
+  "name": "tridactyl-editor-sandboxes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-inputrules": "1.7.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-basic": "1.2.5",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-view": "1.44.1",
+    "quill": "2.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "slate": "0.147.7",
+    "slate-dom": "0.147.3",
+    "slate-history": "0.144.0",
+    "slate-react": "0.147.7"
+  }
+}

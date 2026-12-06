@@ -1,0 +1,233 @@
+/** Caret motions for the opt-in Vim editor layer: character and line
+ * moves that keep the browser's own rich-text caret, plus the block-model
+ * motions shared with visual mode. Re-exported by `editor.ts`. */
+
+import { applyToElem, isTextInput } from "../editor_utils"
+import { inputCaret } from "./caret"
+import { motionTarget, vimMotions, vimWordTarget } from "./text"
+import {
+    blockCaret,
+    blockMotionTarget,
+    blockWordStartTarget,
+    setBlockCaret,
+} from "./dom"
+import {
+    dispatchPreferredSiteKey,
+    dispatchSiteBoundaryKey,
+    semanticKeyForMotion,
+    setSiteCaret,
+    siteMotionTarget,
+} from "./sites"
+
+export function vim_motion(e: HTMLElement, motion?: string): boolean {
+    if (!e || !motion || !vimMotions.has(motion)) return false
+    if (e.isContentEditable) {
+        const model = blockCaret(e)
+        if (!model) return false
+        // A windowed site model cannot answer document-edge motions; let
+        // the page's own caret do it where the policy says so.
+        const semantic = semanticKeyForMotion(motion)
+        if (semantic && dispatchPreferredSiteKey(e, semantic)) return true
+        // Multi-root editors get paragraph/document walks across their
+        // editing units before the block-local model runs.
+        const sitePoint = siteMotionTarget(e, model, motion)
+        if (sitePoint) return setSiteCaret(e, sitePoint)
+        const point = blockMotionTarget(e, model, motion)
+        if (point === null ||
+            (point.block === model.block && point.offset === model.textOffset))
+            return false
+        return setBlockCaret(e, point)
+    }
+    return applyToElem(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        const target = motionTarget(input.value, caret, motion)
+        if (target === null || target === caret) return false
+        input.setSelectionRange(target, target)
+        return true
+    })
+}
+
+// Vim's lowercase word: letters/digits/underscore or a punctuation run.
+function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boolean {
+    if (!e) return false
+    if (e.isContentEditable) {
+        const model = blockCaret(e)
+        if (!model) return false
+        const point = blockWordStartTarget(e, model, direction)
+        return point ? setBlockCaret(e, point) : false
+    }
+    return applyToElem(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        const target = vimWordTarget(input.value, caret, direction)
+        if (target === caret) return false
+        input.setSelectionRange(target, target)
+        return true
+    })
+}
+
+/** Move to the start of the next word, as in Vim's `w`. */
+export const vim_forward_word = (e: HTMLElement) =>
+    moveWordStart(e, "forward")
+
+/** Move to the start of this or the preceding word, as in Vim's `b`. */
+export const vim_backward_word = (e: HTMLElement) =>
+    moveWordStart(e, "backward")
+
+/** The caret's viewport rect, or null where layout is unavailable. Used to
+ * tell a real visual-line move from selection.modify clamping to the start
+ * of the current line at a block edge. */
+function caretRect(e: HTMLElement): DOMRect | null {
+    const selection = e.ownerDocument.getSelection()
+    if (!selection?.focusNode) return null
+    const range = e.ownerDocument.createRange()
+    range.setStart(selection.focusNode, selection.focusOffset)
+    range.collapse(true)
+    const rect = range.getBoundingClientRect()
+    if (!rect || (!rect.height && !rect.width && !rect.top && !rect.left))
+        return null
+    return rect
+}
+
+/** Move the browser's own caret in a rich-text field, or the plain
+ * selection in an input/textarea. */
+function moveCaret(
+    e: HTMLElement,
+    direction: "forward" | "backward",
+    granularity: "character" | "line",
+    plain: (input: HTMLInputElement | HTMLTextAreaElement) => boolean,
+): boolean {
+    if (!e?.isContentEditable) return applyToElem(e, input => {
+        if (!isTextInput(input))
+            return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        return plain(input)
+    })
+    const selection = e.ownerDocument.getSelection()
+    if (!selection?.anchorNode || !e.contains(selection.anchorNode)) return false
+    const node = selection.anchorNode
+    const offset = selection.anchorOffset
+    const focus = selection.focusNode
+    const focusOffset = selection.focusOffset
+    const before = granularity === "line" ? caretRect(e) : null
+    selection.modify("move", direction, granularity)
+    if (!selection.anchorNode || !e.contains(selection.anchorNode)) {
+        selection.setBaseAndExtent(node, offset, node, offset)
+        return false
+    }
+    const unchanged =
+        selection.anchorNode === node && selection.anchorOffset === offset &&
+        selection.focusNode === focus && selection.focusOffset === focusOffset
+    // selection.modify("line") clamps to the current line's start or end
+    // instead of declining, which looks like a move on a wrapped single-line
+    // block. A real line move changes the caret's vertical position.
+    const after = granularity === "line" ? caretRect(e) : null
+    const sameLine = !!before && !!after &&
+        Math.abs(before.top - after.top) < 1 &&
+        Math.abs(before.bottom - after.bottom) < 1
+    if (unchanged) {
+        selection.setBaseAndExtent(node, offset, node, offset)
+        return false
+    }
+    if (sameLine) {
+        // Firefox can stop at the current line's edge instead of moving to
+        // the next visual line when the caret sits at that edge (a wrapped
+        // line's start is the common case). Step one character to enter the
+        // neighbouring visual line before deciding the block is done.
+        selection.modify("move", direction, "character")
+        if (!selection.anchorNode || !e.contains(selection.anchorNode)) {
+            selection.setBaseAndExtent(node, offset, node, offset)
+            return false
+        }
+        const stepped = caretRect(e)
+        if (stepped &&
+            (Math.abs(before.top - stepped.top) >= 1 ||
+             Math.abs(before.bottom - stepped.bottom) >= 1))
+            return true
+        selection.setBaseAndExtent(node, offset, node, offset)
+        return false
+    }
+    return true
+}
+
+const forwardChar = (
+    input: HTMLInputElement | HTMLTextAreaElement,
+): boolean => {
+    const target = Math.min(inputCaret(input) + 1, input.value.length)
+    input.setSelectionRange(target, target)
+    return true
+}
+
+const backwardChar = (
+    input: HTMLInputElement | HTMLTextAreaElement,
+): boolean => {
+    const target = Math.max(inputCaret(input) - 1, 0)
+    input.setSelectionRange(target, target)
+    return true
+}
+
+const previousLine = (
+    input: HTMLInputElement | HTMLTextAreaElement,
+): boolean => {
+    const text = input.value
+    const caret = inputCaret(input)
+    const leftNewLinePos = text.slice(0, caret).lastIndexOf("\n")
+    let position: number
+    if (leftNewLinePos === -1) {
+        position = caret
+    } else {
+        const width = caret - leftNewLinePos
+        const previousLeftNewLinePos = text.slice(0, leftNewLinePos).lastIndexOf("\n")
+        position = previousLeftNewLinePos + width < leftNewLinePos
+            ? previousLeftNewLinePos + width
+            : leftNewLinePos
+    }
+    input.setSelectionRange(position, position)
+    return true
+}
+
+const nextLine = (
+    input: HTMLInputElement | HTMLTextAreaElement,
+): boolean => {
+    const text = input.value
+    const caret = inputCaret(input)
+    const leftNewLinePos = text.slice(0, caret).lastIndexOf("\n")
+    const width = leftNewLinePos !== -1 ? caret - leftNewLinePos : caret + 1
+    const rightNewLinePos = text.indexOf("\n", caret)
+    let position: number
+    if (rightNewLinePos === -1) {
+        position = caret
+    } else {
+        const nextRightNewLinePos = text.indexOf("\n", rightNewLinePos + 1)
+        position = nextRightNewLinePos === -1 || rightNewLinePos + width < nextRightNewLinePos
+            ? rightNewLinePos + width
+            : nextRightNewLinePos
+    }
+    position = Math.min(position, text.length)
+    input.setSelectionRange(position, position)
+    return true
+}
+
+/** Move one character to the right, as in Vim's `l`. */
+export const vim_forward_char = (e: HTMLElement) =>
+    moveCaret(e, "forward", "character", forwardChar)
+
+/** Move one character to the left, as in Vim's `h`. */
+export const vim_backward_char = (e: HTMLElement) =>
+    moveCaret(e, "backward", "character", backwardChar)
+
+/** Move to the next logical line at the same column, as in Vim's `j`.
+ * Within a block the browser moves visual lines; at a block boundary the
+ * page's own ArrowDown crosses blocks and preserves the column. */
+export const vim_next_line = (e: HTMLElement) =>
+    moveCaret(e, "forward", "line", nextLine) ||
+    dispatchSiteBoundaryKey(e, "forward")
+
+/** Move to the previous logical line at the same column, as in Vim's `k`.
+ * At a block boundary the page's own ArrowUp does the cross-block move. */
+export const vim_previous_line = (e: HTMLElement) =>
+    moveCaret(e, "backward", "line", previousLine) ||
+    dispatchSiteBoundaryKey(e, "backward")

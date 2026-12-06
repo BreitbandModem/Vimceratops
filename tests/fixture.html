@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vim extension fixture</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 15px/1.5 system-ui, sans-serif;
+    max-width: 780px;
+    margin: 36px auto;
+    padding: 0 20px 40vh;
+    background: #1e1e1e;
+    color: #ddd;
+  }
+  h1 { font-size: 18px; }
+  h2 { font-size: 15px; margin-top: 28px; }
+  .hint { color: #999; font-size: 13px; }
+  #rich {
+    padding: 8px 10px;
+    border: 1px solid #3a3a3a;
+    border-radius: 5px;
+    outline: none;
+  }
+  #rich p { margin: 0; min-height: 1.5em; }
+  #rich:focus { border-color: #6a9a6a; }
+  #notion {
+    margin-top: 10px;
+  }
+  [data-block-id] {
+    border-left: 2px solid #3a3a3a;
+    padding: 2px 0 2px 10px;
+    margin: 2px 0;
+  }
+  [data-block-id]:focus-within { border-left-color: #6a9a6a; }
+  [data-content-editable-leaf] {
+    min-height: 1.5em;
+    outline: none;
+    padding: 1px 3px;
+    border-radius: 3px;
+  }
+  [data-content-editable-leaf]:focus { background: #2a2a2a; }
+  textarea, input {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid #3a3a3a;
+    border-radius: 5px;
+    background: #151515;
+    color: #ddd;
+    font: 13px/1.5 ui-monospace, monospace;
+  }
+  #log {
+    position: fixed;
+    left: 12px;
+    top: 12px;
+    width: 330px;
+    max-height: 40vh;
+    overflow: auto;
+    margin: 0;
+    padding: 8px 10px;
+    background: #111;
+    border: 1px solid #333;
+    border-radius: 6px;
+    font: 11px/1.4 ui-monospace, monospace;
+    color: #bbb;
+    white-space: pre-wrap;
+    z-index: 10;
+  }
+  #log .reject { color: #ff8a8a; }
+  #log .accept { color: #9ed49e; }
+</style>
+</head>
+<body>
+<h1>Vim extension fixture</h1>
+<p class="hint">
+  Click a field, press Escape for NORMAL, then exercise the engine. The
+  Notion-like blocks accept synthetic Arrow/Backspace keys only with the full
+  event shape; malformed events are logged and rejected.
+</p>
+
+<h2>Rich contenteditable (block model)</h2>
+<div id="rich" contenteditable="true">
+  <p id="r1">alpha beta gamma</p>
+  <p id="r2">delta epsilon zeta</p>
+  <p id="r3">eta theta iota</p>
+</div>
+
+<h2>Textarea</h2>
+<textarea id="area" rows="4">one two three
+four five six
+seven eight nine</textarea>
+
+<h2>Input</h2>
+<input id="input" value="hello world">
+
+<h2>Notion-like multi-root blocks</h2>
+<div id="notion">
+  <div data-block-id="b1"><div data-content-editable-leaf="true" contenteditable="true">first notion block</div></div>
+  <div data-block-id="b2"><div data-content-editable-leaf="true" contenteditable="true">second notion block</div></div>
+  <div data-block-id="b3"><div data-content-editable-leaf="true" contenteditable="true">third notion block</div></div>
+</div>
+
+<pre id="log">fixture ready</pre>
+
+<script>
+(() => {
+  "use strict"
+  const logEl = document.getElementById("log")
+  let lines = []
+
+  function log(message, kind) {
+    const line = document.createElement("div")
+    if (kind) line.className = kind
+    line.textContent = message
+    lines.unshift(line)
+    lines = lines.slice(0, 16)
+    logEl.replaceChildren(...lines)
+  }
+
+  function elementOf(target) {
+    if (!target) return null
+    return target.nodeType === 1 ? target : target.parentElement
+  }
+
+  function leafOf(target) {
+    return elementOf(target)?.closest("[data-content-editable-leaf]") || null
+  }
+
+  function blockOf(leaf) {
+    return leaf?.closest("[data-block-id]") || null
+  }
+
+  function blocks() {
+    return Array.from(document.querySelectorAll("[data-block-id]"))
+  }
+
+  function leafOfBlock(block) {
+    return block?.querySelector("[data-content-editable-leaf]") || null
+  }
+
+  function caretOffset(leaf) {
+    const selection = document.getSelection()
+    if (!selection || !selection.rangeCount) return 0
+    if (!selection.focusNode || !leaf.contains(selection.focusNode)) return 0
+    const range = document.createRange()
+    range.selectNodeContents(leaf)
+    range.setEnd(selection.focusNode, selection.focusOffset)
+    return range.toString().length
+  }
+
+  function setCaret(leaf, offset) {
+    leaf.focus()
+    const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT)
+    let remaining = Math.max(0, offset)
+    let node
+    while ((node = walker.nextNode())) {
+      if (remaining <= node.nodeValue.length) {
+        const range = document.createRange()
+        range.setStart(node, remaining)
+        range.collapse(true)
+        const selection = document.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        return
+      }
+      remaining -= node.nodeValue.length
+    }
+    const range = document.createRange()
+    range.selectNodeContents(leaf)
+    range.collapse(false)
+    const selection = document.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+
+  function column(leaf) {
+    const offset = caretOffset(leaf)
+    const before = leaf.textContent.slice(0, offset)
+    const newline = before.lastIndexOf("\n")
+    return newline < 0 ? offset : offset - newline - 1
+  }
+
+  function fullShape(event) {
+    return (
+      event.view === window &&
+      !!event.code &&
+      Number(event.keyCode) > 0 &&
+      Number(event.which) > 0
+    )
+  }
+
+  document.addEventListener("keydown", event => {
+    const leaf = leafOf(event.target)
+    if (!leaf) return
+    const controlled = ["ArrowDown", "ArrowUp", "Backspace"].includes(event.key)
+    if (!controlled) return
+
+    if (!event.isTrusted && !fullShape(event)) {
+      event.preventDefault()
+      log(
+        `REJECT ${event.key}: view=${event.view === window} code=${event.code} ` +
+          `keyCode=${event.keyCode} which=${event.which}`,
+        "reject",
+      )
+      return
+    }
+
+    const block = blockOf(leaf)
+    const index = blocks().indexOf(block)
+    const offset = caretOffset(leaf)
+
+    if (event.key === "ArrowDown") {
+      const next = blocks()[index + 1]
+      if (!next) {
+        event.preventDefault()
+        log(`ArrowDown at last block`, "accept")
+        return
+      }
+      const target = leafOfBlock(next)
+      setCaret(target, Math.min(column(leaf), target.textContent.length))
+      event.preventDefault()
+      log(`ArrowDown -> block ${next.dataset.blockId}`, "accept")
+      return
+    }
+
+    if (event.key === "ArrowUp") {
+      const previous = blocks()[index - 1]
+      if (!previous) {
+        event.preventDefault()
+        log(`ArrowUp at first block`, "accept")
+        return
+      }
+      const target = leafOfBlock(previous)
+      setCaret(target, Math.min(column(leaf), target.textContent.length))
+      event.preventDefault()
+      log(`ArrowUp -> block ${previous.dataset.blockId}`, "accept")
+      return
+    }
+
+    if (event.key === "Backspace") {
+      event.preventDefault()
+      const selection = document.getSelection()
+      if (selection && !selection.isCollapsed && selection.rangeCount) {
+        selection.getRangeAt(0).deleteContents()
+        log("Backspace -> removed selection", "accept")
+        return
+      }
+      if (offset > 0) {
+        const node = selection?.focusNode
+        if (node && node.nodeType === 3) {
+          const caret = selection.focusOffset
+          node.nodeValue =
+            node.nodeValue.slice(0, caret - 1) + node.nodeValue.slice(caret)
+          setCaret(leaf, caret - 1)
+          log("Backspace -> character", "accept")
+          return
+        }
+      }
+      const previous = blocks()[index - 1]
+      if (!previous) {
+        log("Backspace at first block start", "accept")
+        return
+      }
+      const previousLeaf = leafOfBlock(previous)
+      const joinAt = previousLeaf.textContent.length
+      previousLeaf.textContent += leaf.textContent
+      block.remove()
+      setCaret(previousLeaf, joinAt)
+      log("Backspace at start -> merged/removed block", "accept")
+    }
+  })
+})()
+</script>
+</body>
+</html>

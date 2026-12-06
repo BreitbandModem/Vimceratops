@@ -1,0 +1,222 @@
+/** Operator state for the Vim editor layer: the pending d/c/y, the
+ * dispatcher that applies it to a motion or text object, and the shared
+ * finish step used by both motion and find operators. */
+
+import { applyToElem, isTextInput } from "../editor_utils"
+import {
+    changeWordTarget,
+    parenPair,
+    quotePair,
+    vimMotions,
+} from "./text"
+import { blockCaret, blockPointToDom } from "./dom"
+import {
+    keepChangeCaret,
+    rangeStartPoint,
+    singleQuotePair,
+    visualBackticks,
+    visual_around_big_word,
+    visual_around_brackets,
+    visual_around_word,
+    visual_delete,
+    visual_around_paragraph,
+    visual_inside_big_word,
+    visual_inside_brackets,
+    visual_inside_paragraph,
+    visual_inside_word,
+    visual_motion,
+    visualTextObject,
+    visualWord,
+    visual_yank,
+} from "./visual"
+import { change_line, delete_line } from "./edit"
+import { yankWholeLine } from "./yank"
+
+/** Only one editor can be operator-pending at a time: the content
+ * state's mode is global, so a single pending operator is enough. */
+let pending: { element: HTMLElement; operator: "d" | "c" | "y" } | null = null
+
+/** Remember a pending operator for an editor. */
+export function startOperator(e: HTMLElement, operator: "d" | "c" | "y") {
+    pending = { element: e, operator }
+}
+
+/** The pending operator for this editor, or null when none is armed.
+ * Stale state for a removed or no-longer-focused editor is discarded. */
+export function pendingOperator(e: HTMLElement): "d" | "c" | "y" | null {
+    if (!pending) return null
+    if (pending.element !== e || !pending.element.isConnected) {
+        pending = null
+        return null
+    }
+    return pending.operator
+}
+
+/** Forget a pending operator without editing the field. Without an
+ * element, clear whatever is pending; with one, clear only its own. */
+export function cancelOperator(e?: HTMLElement) {
+    if (!e || pending?.element === e) pending = null
+}
+
+export interface YankResult {
+    operator: "y"
+    text: string
+    linewise: boolean
+}
+
+/** Apply a pending operator whose motion has already selected its
+ * range: yank it and restore the caret, or delete it (keeping the
+ * change start for c). Consumes the operator on every path. */
+export function applyOperatorSelection(
+    e: HTMLElement,
+    operator: "d" | "c" | "y",
+    restore: () => void,
+    linewise = false,
+): "d" | "c" | YankResult | null {
+    if (operator === "y") {
+        const text = visual_yank(e)
+        restore()
+        cancelOperator(e)
+        if (text === null) return null
+        const yanked = linewise && !text.endsWith("\n") ? text + "\n" : text
+        return { operator: "y", text: yanked, linewise }
+    }
+    const changePoint = operator === "c" && e.isContentEditable ? rangeStartPoint(e) : null
+    const deletion = visual_delete(e)
+    if (!deletion) {
+        cancelOperator(e)
+        return null
+    }
+    if (changePoint) keepChangeCaret(e, changePoint, deletion)
+    cancelOperator(e)
+    return operator
+}
+
+/** Begin an opt-in editor operator, completed by a motion or text object. */
+export function operator_start(e: HTMLElement, operator?: string): boolean {
+    if (!e || (operator !== "d" && operator !== "c" && operator !== "y")) return false
+    if (e.isContentEditable) {
+        const selection = e.ownerDocument.getSelection()
+        if (!selection?.anchorNode || !e.contains(selection.anchorNode) || !selection.isCollapsed)
+            return false
+    } else if (!applyToElem(e, input =>
+        isTextInput(input) &&
+        input.selectionStart !== null && input.selectionStart === input.selectionEnd)) {
+        return false
+    }
+    startOperator(e, operator)
+    return true
+}
+
+/** Cancel a pending operator without editing the field. */
+export function operator_cancel(_e: HTMLElement): boolean {
+    cancelOperator()
+    return true
+}
+
+function selectChangeWord(e: HTMLElement): boolean {
+    if (e.isContentEditable) {
+        const selection = e.ownerDocument.getSelection()
+        if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
+        const model = blockCaret(e)
+        if (!model) return false
+        const end = changeWordTarget(model.text, model.textOffset)
+        if (end === model.textOffset) return false
+        const [node, offset] = blockPointToDom(model.block, end)
+        if (!node || !e.contains(node)) return false
+        selection.setBaseAndExtent(model.focusNode, model.focusOffset, node, offset)
+        return true
+    }
+    return applyToElem(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null) return false
+        const start = input.selectionStart
+        const end = changeWordTarget(input.value, start)
+        if (end === start) return false
+        input.setSelectionRange(start, end)
+        return true
+    })
+}
+
+/** Motion and text-object selectors for the operator dispatcher. */
+const operatorMotions: Record<string, (e: HTMLElement) => boolean> = {
+    w: e => visualWord(e, "forward"),
+    b: e => visualWord(e, "backward"),
+    inside_parens: e => visualTextObject(e, parenPair, false),
+    around_parens: e => visualTextObject(e, parenPair, true),
+    inside_quotes: e => visualTextObject(e, quotePair, false),
+    around_quotes: e => visualTextObject(e, quotePair, true),
+    inside_single_quotes: e => visualTextObject(e, singleQuotePair, false),
+    around_single_quotes: e => visualTextObject(e, singleQuotePair, true),
+    inside_backticks: e => visualBackticks(e, false),
+    around_backticks: e => visualBackticks(e, true),
+    inside_brackets: visual_inside_brackets,
+    around_brackets: visual_around_brackets,
+    inside_word: visual_inside_word,
+    around_word: visual_around_word,
+    inside_big_word: visual_inside_big_word,
+    around_big_word: visual_around_big_word,
+    inside_paragraph: visual_inside_paragraph,
+    around_paragraph: visual_around_paragraph,
+}
+
+/** Apply the pending operator to a Vim motion or text object. */
+export function operator_apply(e: HTMLElement, motion?: string): "d" | "c" | YankResult | null {
+    const operator = e && pendingOperator(e)
+    if (!operator) return null
+    if (motion === "line") {
+        if (operator === "y") {
+            const text = yankWholeLine(e)
+            if (text === null) {
+                // The yank failed: consume the pending operator, as Vim
+                // cancels an operator whose motion fails.
+                cancelOperator(e)
+                return null
+            }
+            cancelOperator(e)
+            return { operator: "y", text, linewise: true }
+        }
+        if (operator === "d") {
+            cancelOperator(e)
+            return delete_line(e) ? "d" : null
+        }
+        if (operator === "c") {
+            cancelOperator(e)
+            // cc empties the line for replacement; the proxy switches to
+            // insert mode on the "c" result once the edit is done.
+            return change_line(e) ? "c" : null
+        }
+        cancelOperator(e)
+        return null
+    }
+    const selection = e.isContentEditable ? e.ownerDocument.getSelection() : null
+    const originalNode = selection?.anchorNode
+    const originalOffset = selection?.anchorOffset
+    const originalPosition = selection ? null : applyToElem(e, input => input.selectionStart)
+    // cw keeps trailing whitespace out of the selection, unlike dw.
+    let selected = false
+    if (operator === "c" && motion === "w") selected = selectChangeWord(e)
+    // ci p/ca p leave the paragraph's final line ending in place, so the
+    // replacement text gets a line of its own between the blank lines.
+    else if (operator === "c" && motion === "inside_paragraph")
+        selected = visual_inside_paragraph(e, true)
+    // cap in a rich editor keeps the paragraph's block so insert mode has
+    // somewhere to type, like cc does for a single line.
+    else if (operator === "c" && motion === "around_paragraph")
+        selected = e.isContentEditable
+            ? visual_inside_paragraph(e)
+            : visual_around_paragraph(e, true)
+    else if (motion)
+        selected = operatorMotions[motion]?.(e) ??
+            (vimMotions.has(motion) ? visual_motion(e, motion) : false)
+    if (!selected) {
+        cancelOperator(e)
+        return null
+    }
+    return applyOperatorSelection(e, operator, () => {
+        if (selection && originalNode)
+            selection.setBaseAndExtent(originalNode, originalOffset, originalNode, originalOffset)
+        else if (originalPosition !== null)
+            applyToElem(e, input => input.setSelectionRange(originalPosition, originalPosition))
+    }, motion === "inside_paragraph" || motion === "around_paragraph")
+}

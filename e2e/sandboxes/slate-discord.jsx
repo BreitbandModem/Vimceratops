@@ -1,0 +1,104 @@
+// A Discord-like Slate editor: the composer framework Discord uses, with
+// inline code, bold/italic marks and a mention-like inline element.
+import React, { useEffect, useMemo } from "react"
+import { createRoot } from "react-dom/client"
+import {
+    createEditor,
+    Editor,
+    Element as SlateElement,
+    Node,
+    Transforms,
+} from "slate"
+import { Editable, ReactEditor, Slate, withReact } from "slate-react"
+import { withHistory } from "slate-history"
+
+const initialValue = [
+    {
+        type: "paragraph",
+        children: [
+            { text: "hello " },
+            { text: "code", code: true },
+            { text: " world" },
+        ],
+    },
+    {
+        type: "paragraph",
+        children: [{ text: "second line" }],
+    },
+]
+
+const withDiscord = editor => {
+    const { isInline } = editor
+    editor.isInline = element =>
+        ["mention", "link"].includes(element.type) || isInline(element)
+    return editor
+}
+
+const renderElement = props => {
+    switch (props.element.type) {
+        case "mention":
+            return (
+                <span {...props.attributes} className="mention">
+                    {props.children}
+                </span>
+            )
+        case "code_block":
+            return (
+                <pre {...props.attributes}>
+                    <code>{props.children}</code>
+                </pre>
+            )
+        default:
+            return <p {...props.attributes}>{props.children}</p>
+    }
+}
+
+const renderLeaf = props => {
+    let children = props.children
+    if (props.leaf.code) children = <code>{children}</code>
+    if (props.leaf.bold) children = <strong>{children}</strong>
+    if (props.leaf.italic) children = <em>{children}</em>
+    if (props.leaf.spoiler)
+        children = <span className="spoiler">{children}</span>
+    return <span {...props.attributes}>{children}</span>
+}
+
+function App() {
+    const editor = useMemo(
+        () => withDiscord(withHistory(withReact(createEditor()))),
+        [],
+    )
+
+    useEffect(() => {
+        window.editor = editor
+        window.docJSON = () => JSON.stringify(editor.children)
+        window.docText = () => Editor.string(editor, [])
+        window.selectionJSON = () => JSON.stringify(editor.selection)
+        window.placeAt = (needle, offset = 0) => {
+            for (const [node, path] of Node.texts(editor)) {
+                const index = node.text.indexOf(needle)
+                if (index < 0) continue
+                const point = { path, offset: index + offset }
+                Transforms.select(editor, { anchor: point, focus: point })
+                ReactEditor.focus(editor)
+                return true
+            }
+            return false
+        }
+        window.ready = true
+    }, [editor])
+
+    return (
+        <Slate editor={editor} initialValue={initialValue}>
+            <Editable
+                id="slate-editor"
+                className="slate-editor"
+                renderElement={renderElement}
+                renderLeaf={renderLeaf}
+                spellCheck={false}
+            />
+        </Slate>
+    )
+}
+
+createRoot(document.getElementById("editor")).render(<App />)

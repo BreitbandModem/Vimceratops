@@ -1,0 +1,546 @@
+/*
+ * End-to-end smoke test for the extracted extension.
+ *
+ *   npm run build
+ *   npx web-ext build --source-dir build --artifacts-dir artifacts --overwrite-dest
+ *   node tests/smoke.cjs
+ *   node tests/smoke.cjs --tridactyl
+ *
+ * It installs the built extension in a headless Firefox, serves the local
+ * fixture, and drives the engine with real WebDriver keys. With --tridactyl
+ * it also installs the newest Tridactyl zip in tridactyl/web-ext-artifacts
+ * and applies the same :unbindurl coexistence setup as contrib/tridactylrc.
+ */
+const http = require("http")
+const fs = require("fs")
+const path = require("path")
+const { Builder, By, Key } = require("selenium-webdriver")
+const firefox = require("selenium-webdriver/firefox")
+
+const ROOT = path.resolve(__dirname, "..")
+const ARTIFACTS = path.join(ROOT, "artifacts")
+const FIXTURE = path.join(__dirname, "fixture.html")
+const TRIDACTYL_DIR = "/home/matthias/git/tridactyl/web-ext-artifacts"
+const WITH_TRIDACTYL = process.argv.includes("--tridactyl")
+
+function newestZip(directory) {
+  if (!fs.existsSync(directory)) return null
+  return fs
+    .readdirSync(directory)
+    .filter((name) => /\.zip$/i.test(name))
+    .map((name) => {
+      const file = path.join(directory, name)
+      return { file, mtime: fs.statSync(file).mtimeMs }
+    })
+    .sort((a, b) => b.mtime - a.mtime)[0]?.file
+}
+
+const EXTENSION = newestZip(ARTIFACTS)
+const TRIDACTYL = newestZip(TRIDACTYL_DIR)
+if (!EXTENSION) {
+  console.error("No built zip in artifacts/. Run build and web-ext build first.")
+  process.exit(2)
+}
+if (WITH_TRIDACTYL && !TRIDACTYL) {
+  console.error("No Tridactyl zip in", TRIDACTYL_DIR)
+  process.exit(2)
+}
+
+let failures = 0
+const results = []
+
+async function check(name, fn) {
+  try {
+    const detail = await fn()
+    results.push({ name, ok: true, detail })
+    console.log("PASS", name, detail ? `— ${detail}` : "")
+  } catch (error) {
+    failures++
+    results.push({ name, ok: false, detail: error.message })
+    console.log("FAIL", name, "—", error.message)
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function main() {
+  const html = fs.readFileSync(FIXTURE)
+  const server = http.createServer((request, response) => {
+    response.setHeader("Content-Type", "text/html; charset=utf-8")
+    response.end(html)
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const url = `http://127.0.0.1:${server.address().port}/`
+  console.log("extension:", EXTENSION)
+  console.log("fixture:  ", url)
+  console.log("tridactyl:", WITH_TRIDACTYL ? TRIDACTYL : "not installed")
+
+  const options = new firefox.Options()
+  if (!process.env.HEADED) options.addArguments("-headless")
+  const service = new firefox.ServiceBuilder().addArguments(
+    "--allow-system-access",
+  )
+  const driver = await new Builder()
+    .forBrowser("firefox")
+    .setFirefoxOptions(options)
+    .setFirefoxService(service)
+    .build()
+
+  const exec = (script) => driver.executeScript(script)
+  const mode = () =>
+    exec(
+      'return document.getElementById("vimceratops-mode")?.dataset.mode ?? null',
+    )
+  const badgeText = () =>
+    exec(
+      'return document.getElementById("vimceratops-mode")?.textContent ?? ""',
+    )
+  const badgeVisible = () =>
+    exec(
+      'const el = document.getElementById("vimceratops-mode"); return !!el && el.style.display !== "none"',
+    )
+  const fieldMode = () =>
+    exec(
+      "return document.documentElement.dataset.vimceratopsFieldMode ?? null",
+    )
+  const waitMode = (expected, timeout = 5000) =>
+    driver.wait(
+      async () => (await mode()) === expected,
+      timeout,
+      `mode did not become ${expected}`,
+    )
+  const text = (selector) =>
+    exec(`
+      const el = document.querySelector(${JSON.stringify(selector)})
+      return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+        ? el.value
+        : el.textContent
+    `)
+  const waitText = (id, predicate, message) =>
+    driver.wait(async () => predicate(await text(id)), 5000, message)
+  const send = async (...keys) => {
+    await driver.actions().sendKeys(...keys).perform()
+  }
+  const sendPaused = async (keys, pause = 120) => {
+    const actions = driver.actions()
+    keys.forEach((key, index) => {
+      if (index) actions.pause(pause)
+      actions.sendKeys(key)
+    })
+    await actions.perform()
+  }
+  const click = async (selector) =>
+    driver.findElement(By.css(selector)).click()
+  const setRichCaret = (paragraph, offset) =>
+    exec(`
+      const p = document.querySelector(${JSON.stringify(paragraph)})
+      const host = p.closest('[contenteditable]')
+      host.focus()
+      const node = p.firstChild
+      const range = document.createRange()
+      range.setStart(node, Math.min(${offset}, node.nodeValue.length))
+      range.collapse(true)
+      const selection = getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return true
+    `)
+  const richCaret = () =>
+    exec(`
+      const selection = getSelection()
+      const node = selection.focusNode
+      const element = node && node.nodeType === 1 ? node : node?.parentElement
+      const paragraph = element?.closest?.('#rich p')
+      return {
+        paragraph: paragraph?.id ?? null,
+        offset: selection.focusOffset,
+        text: paragraph?.textContent ?? null,
+      }
+    `)
+  const setTextareaCaret = (selector, start, end = start) =>
+    exec(`
+      const el = document.querySelector(${JSON.stringify(selector)})
+      el.focus()
+      el.setSelectionRange(${start}, ${end})
+      return true
+    `)
+  const selectionOf = (selector) =>
+    exec(`
+      const el = document.querySelector(${JSON.stringify(selector)})
+      return { start: el.selectionStart, end: el.selectionEnd, value: el.value }
+    `)
+  const blockIds = () =>
+    exec(
+      "return [...document.querySelectorAll('[data-block-id]')].map(b => b.dataset.blockId)",
+    )
+  const setNotionCaret = (blockId, offset) =>
+    exec(`
+      const block = document.querySelector('[data-block-id="' + ${JSON.stringify(blockId)} + '"]')
+      const leaf = block.querySelector('[data-content-editable-leaf]')
+      leaf.focus()
+      const node = leaf.firstChild
+      const range = document.createRange()
+      range.setStart(node, Math.min(${offset}, node.nodeValue.length))
+      range.collapse(true)
+      const selection = getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return true
+    `)
+  const notionCaret = () =>
+    exec(`
+      const selection = getSelection()
+      const node = selection.focusNode
+      const element = node && node.nodeType === 1 ? node : node?.parentElement
+      const leaf = element?.closest?.('[data-content-editable-leaf]')
+      const block = element?.closest?.('[data-block-id]')
+      return {
+        block: block?.dataset.blockId ?? null,
+        offset: selection.focusOffset,
+        text: leaf?.textContent ?? null,
+      }
+    `)
+  const fixtureLog = () =>
+    exec('return document.getElementById("log")?.textContent ?? ""')
+  const activeInfo = () =>
+    exec(`
+      const el = document.activeElement
+      return {
+        tag: el?.tagName ?? null,
+        id: el?.id ?? null,
+        inRich: !!el?.closest?.('#rich'),
+        body: el === document.body || el === document.documentElement,
+      }
+    `)
+
+  try {
+    if (WITH_TRIDACTYL) {
+      await driver.installAddon(TRIDACTYL, true)
+      let extensionHandle = null
+      await driver.wait(async () => {
+        const handles = await driver.getAllWindowHandles()
+        for (const handle of handles) {
+          await driver.switchTo().window(handle)
+          try {
+            const current = await driver.getCurrentUrl()
+            if (current.startsWith("moz-extension://")) {
+              extensionHandle = handle
+              return true
+            }
+          } catch (_) {}
+        }
+        return false
+      }, 30000, "Tridactyl extension tab did not appear")
+      await driver.switchTo().window(extensionHandle)
+      await driver.wait(
+        () => exec("return Boolean(window.tri && window.tri.excmds)"),
+        60000,
+        "window.tri did not appear",
+      )
+      await exec(`
+        return (async () => {
+          const cmds = window.tri.excmds;
+          for (const [mode, key] of [
+            ["--mode=insert", "<Escape>"],
+            ["--mode=insert", "<C-[>"],
+            ["--mode=input", "<Escape>"],
+            ["--mode=input", "<C-[>"],
+          ]) await cmds.unbindurl("127.0.0.1", mode, key);
+          return true;
+        })()
+      `)
+      console.log("Tridactyl: unbound insert/input Escape for 127.0.0.1")
+    }
+
+    await driver.installAddon(EXTENSION, true)
+
+    await driver.get(url)
+    await driver.wait(
+      () =>
+        exec(
+          'return Boolean(document.getElementById("vimceratops-mode"))',
+        ),
+      8000,
+      "vimceratops badge did not appear",
+    )
+
+    await check("insert mode types normally", async () => {
+      await click("#r1")
+      await waitMode("insert")
+      if ((await fieldMode()) !== "insert")
+        throw new Error(`field-mode attribute is ${JSON.stringify(await fieldMode())}`)
+      await send("ZZ")
+      await waitText("#rich", (value) => value.includes("ZZ"), "typing did not reach the editor")
+      return `"${await badgeText()}"`
+    })
+
+    await check("Escape enters normal", async () => {
+      await driver.get(url)
+      await click("#r1")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      if ((await fieldMode()) !== "normal")
+        throw new Error(`field-mode attribute is ${JSON.stringify(await fieldMode())}`)
+      return await badgeText()
+    })
+
+    await check("D deletes to the logical line end", async () => {
+      await dragCaret("#r1", 6)
+      await send("D")
+      await waitText(
+        "#r1",
+        (value) => value.trimEnd() === "alpha",
+        `r1 is ${JSON.stringify(await text("#r1"))}`,
+      )
+      return JSON.stringify(await text("#r1"))
+    })
+
+    await check("u undoes the D edit", async () => {
+      await send("u")
+      await waitText(
+        "#r1",
+        (value) => value.trimEnd() === "alpha beta gamma",
+        "undo did not restore the line",
+      )
+      return JSON.stringify(await text("#r1"))
+    })
+
+    await check("x deletes the character under the caret", async () => {
+      await driver.get(url)
+      await click("#r1")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await dragCaret("#r1", 0)
+      await send("x")
+      await waitText(
+        "#r1",
+        (value) => value.startsWith("lpha"),
+        `r1 is ${JSON.stringify(await text("#r1"))}`,
+      )
+      return JSON.stringify(await text("#r1"))
+    })
+
+    await check("j and k cross logical lines", async () => {
+      await driver.get(url)
+      await click("#r1")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await dragCaret("#r1", 6)
+      await send("j")
+      await driver.wait(
+        async () => (await richCaret()).paragraph === "r2",
+        5000,
+        "j did not land in r2",
+      )
+      const down = await richCaret()
+      await send("k")
+      await driver.wait(
+        async () => (await richCaret()).paragraph === "r1",
+        5000,
+        "k did not return to r1",
+      )
+      return `r2 offset ${down.offset}`
+    })
+
+    await check("visual d deletes a selection", async () => {
+      await driver.get(url)
+      await click("#r1")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await dragCaret("#r1", 0)
+      const before = await text("#r1")
+      await send("v")
+      await waitMode("visual")
+      await sendPaused(["l", "l"])
+      await send("d")
+      await waitMode("normal")
+      await driver.wait(
+        async () => (await text("#r1")).length < before.length,
+        5000,
+        "visual d did not shorten r1",
+      )
+      return `${JSON.stringify(before)} -> ${JSON.stringify(await text("#r1"))}`
+    })
+
+    await check("o opens a line and enters insert", async () => {
+      await driver.get(url)
+      await click("#r1")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await dragCaret("#r1", 5)
+      await send("o")
+      await waitMode("insert")
+      await send("NEW")
+      await waitText("#rich", (value) => value.includes("NEW"), "typing after o failed")
+      return await badgeText()
+    })
+
+    await check("textarea x and j", async () => {
+      await driver.get(url)
+      await click("#area")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await setTextareaCaret("#area", 0)
+      await send("x")
+      await driver.wait(
+        async () =>
+          (await selectionOf("#area")).value.startsWith("ne two three"),
+        5000,
+        "textarea x failed",
+      )
+      await setTextareaCaret("#area", 0)
+      await send("j")
+      const after = await selectionOf("#area")
+      if (after.start < 13)
+        throw new Error("textarea j did not leave the first line")
+      return `caret ${after.start}`
+    })
+
+    await check("textarea dd removes a line", async () => {
+      await driver.get(url)
+      await click("#area")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await setTextareaCaret("#area", 0)
+      await sendPaused(["d", "d"])
+      await driver.wait(
+        async () =>
+          !(await selectionOf("#area")).value.includes("one two three"),
+        5000,
+        "dd did not remove the first line",
+      )
+      return JSON.stringify((await selectionOf("#area")).value)
+    })
+
+    await check("input x deletes a character", async () => {
+      await driver.get(url)
+      await click("#input")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await setTextareaCaret("#input", 0)
+      await send("x")
+      await driver.wait(
+        async () => (await selectionOf("#input")).value === "ello world",
+        5000,
+        "input x failed",
+      )
+      return "ello world"
+    })
+
+    await check("Notion-like j crosses blocks by synthetic ArrowDown", async () => {
+      await driver.get(url)
+      await setNotionCaret("b1", 5)
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await send("j")
+      await driver.wait(
+        async () => (await notionCaret()).block === "b2",
+        5000,
+        "j did not cross to b2",
+      )
+      const caret = await notionCaret()
+      if (caret.offset !== 5)
+        throw new Error(`column not preserved: offset ${caret.offset}`)
+      await driver.wait(
+        async () => (await fixtureLog()).includes("ArrowDown -> block b2"),
+        3000,
+        "fixture did not accept the synthetic ArrowDown",
+      )
+      return `b2 offset ${caret.offset}`
+    })
+
+    await check("Notion-like G, gg and } use the unit walk", async () => {
+      await send("G")
+      await driver.wait(
+        async () => (await notionCaret()).block === "b3",
+        5000,
+        "G did not reach b3",
+      )
+      const end = await notionCaret()
+      await sendPaused(["g", "g"])
+      await driver.wait(
+        async () => (await notionCaret()).block === "b1",
+        5000,
+        "gg did not reach b1",
+      )
+      await send("}")
+      await driver.wait(
+        async () => (await notionCaret()).block === "b2",
+        5000,
+        "} did not reach b2",
+      )
+      return `G b3 offset ${end.offset}, gg b1, } b2`
+    })
+
+    await check("Notion-like dd removes a block", async () => {
+      await driver.get(url)
+      await setNotionCaret("b2", 0)
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      await sendPaused(["d", "d"])
+      await driver.wait(
+        async () => (await blockIds()).length === 2,
+        5000,
+        "dd did not remove a block",
+      )
+      return (await blockIds()).join(",")
+    })
+
+    await check("second Escape releases to the host", async () => {
+      await driver.get(url)
+      await click("#r1")
+      await waitMode("insert")
+      await send(Key.ESCAPE)
+      await waitMode("normal")
+      const before = await text("#rich")
+      await send(Key.ESCAPE)
+      await sleep(250)
+      const active = await activeInfo()
+      if (!active.body) throw new Error(`focus stayed on ${JSON.stringify(active)}`)
+      await send("j")
+      await sleep(100)
+      if ((await text("#rich")) !== before)
+        throw new Error("released j still edited the editor")
+      if (await badgeVisible())
+        throw new Error("badge still visible after release")
+      if ((await fieldMode()) !== null)
+        throw new Error(
+          `field-mode attribute survived release: ${JSON.stringify(await fieldMode())}`,
+        )
+      await click("#r1")
+      await waitMode("insert")
+      return "focus left, j was passive, click re-entered insert"
+    })
+  } finally {
+    try {
+      console.log("\nfixture log:\n" + (await fixtureLog()))
+    } catch (_) {}
+    await driver.quit()
+    await new Promise((resolve) => server.close(resolve))
+  }
+
+  console.log("\nsummary")
+  for (const result of results) console.log(result.ok ? "  ok  " : "  FAIL", result.name)
+  process.exit(failures ? 1 : 0)
+
+  // Set the rich caret while already in normal mode. The first click/escape
+  // in each test has already focused the editor.
+  async function dragCaret(paragraph, offset) {
+    await setRichCaret(paragraph, offset)
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(2)
+})

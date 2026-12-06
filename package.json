@@ -1,0 +1,31 @@
+{
+  "name": "vimceratops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A standalone Vim layer for editable fields.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "jest --runInBand",
+    "start": "npm run build && web-ext run --source-dir build",
+    "lint": "web-ext lint --source-dir build",
+    "e2e": "npm run build && web-ext build --source-dir build --artifacts-dir artifacts --overwrite-dest && node tests/smoke.cjs",
+    "e2e:tridactyl": "npm run build && web-ext build --source-dir build --artifacts-dir artifacts --overwrite-dest && node tests/smoke.cjs --tridactyl",
+    "build:test": "VIM_EXTENSION_TEST=1 VIM_EXTENSION_OUTDIR=build-test node build.mjs",
+    "zip:test": "web-ext build --source-dir build-test --artifacts-dir artifacts-test --overwrite-dest",
+    "test:e2e": "npm run build:test && npm run zip:test && jest --config jest.config.e2e.cjs --runInBand"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.12",
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
+    "selenium-webdriver": "^4.51.0",
+    "ts-jest": "^29.4.11",
+    "typescript": "^5.9.3",
+    "web-ext": "^10.9.0"
+  }
+}

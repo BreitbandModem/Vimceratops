@@ -1,0 +1,314 @@
+/** Guest entry point: key listeners, mode parsing, activation and release.
+ *
+ * Coexistence model (validated against Tridactyl):
+ * - Tridactyl stays in insert (its pass-through state); this extension
+ *   never asks it to change mode.
+ * - The user unbinds insert/input <Escape>/<C-[> in Tridactyl, or does not
+ *   run Tridactyl at all.
+ * - Escape in guest insert enters guest normal; Escape in guest normal blurs
+ *   the editor, so the next key is the host's normal key.
+ */
+
+import { state } from "./state"
+import {
+    isModifierKey,
+    isPrintableKey,
+    keyFromEvent,
+    tokenFor,
+    Key,
+} from "./keys"
+import { Keymap, matchKeymap } from "./keymap"
+import { insertKeymap, modeKeymaps } from "./keymaps"
+import { dispatchExstr, setMode } from "./router"
+import { editorTarget, noteEditor } from "./target"
+import { isEditorBlockableKey } from "./vim/modes"
+import { settings } from "./settings"
+import * as ui from "./ui"
+import { isCommandlineElement } from "./commandline"
+import "./testhook"
+
+const UI_TARGETS =
+    'button, [role="button"], a, [role="menu"], [role="menuitem"], ' +
+    '[role="dialog"], [role="toolbar"], [role="listbox"], input, select, textarea'
+
+let active = false
+let pending: string[] = []
+let count = ""
+let pendingTimer = 0
+
+function isEscape(event: KeyboardEvent): boolean {
+    return event.key === "Escape" || (event.ctrlKey && event.key === "[")
+}
+
+function eventElement(event: Event): EventTarget | null {
+    const path = event.composedPath?.()
+    return path && path.length ? path[0] : event.target
+}
+
+function isBodyTarget(target: EventTarget | null): boolean {
+    return target === document.body || target === document.documentElement
+}
+
+function isUiTarget(target: EventTarget | null): boolean {
+    const element = target as Element | null
+    return !!element?.closest?.(UI_TARGETS)
+}
+
+function swallow(event: KeyboardEvent): void {
+    // stopPropagation hides the key from the page while another listener on
+    // the same window (Tridactyl) still observes it. Never use
+    // stopImmediatePropagation: listener order between extensions is
+    // unspecified.
+    event.preventDefault()
+    event.stopPropagation()
+}
+
+function resetPending(): void {
+    pending = []
+    count = ""
+    state.suffix = ""
+    clearTimeout(pendingTimer)
+    ui.render()
+}
+
+function takeCount(): number {
+    const value = Number(count) || 1
+    count = ""
+    return Math.min(value, 1000)
+}
+
+function armPendingTimeout(): void {
+    clearTimeout(pendingTimer)
+    pendingTimer = setTimeout(() => {
+        if (!pending.length && !count) return
+        resetPending()
+    }, 1000)
+}
+
+function activate(target: HTMLElement): void {
+    noteEditor(target)
+    if (active) return
+    active = true
+    state.mode = "insert"
+    state.suffix = ""
+    ui.setActive(true)
+    console.info("[vimceratops] activated", target)
+}
+
+function deactivate(): void {
+    if (!active) return
+    active = false
+    state.mode = "insert"
+    resetPending()
+    ui.setActive(false)
+}
+
+function release(): void {
+    resetPending()
+    state.mode = "insert"
+    active = false
+    ui.setActive(false)
+    const focused = document.activeElement as HTMLElement | null
+    if (focused && typeof focused.blur === "function") focused.blur()
+    console.info(
+        "[vimceratops] released; the next key belongs to the host normal mode",
+    )
+}
+
+function handleCount(event: KeyboardEvent, token: string): boolean {
+    if (
+        state.mode !== "normal" &&
+        state.mode !== "visual" &&
+        state.mode !== "visualline"
+    )
+        return false
+    if (pending.length) return false
+    if (!count) {
+        if (/^[1-9]$/.test(token)) {
+            swallow(event)
+            count = token
+            state.suffix = count
+            armPendingTimeout()
+            ui.render()
+            return true
+        }
+        return false
+    }
+    if (/^[0-9]$/.test(token)) {
+        swallow(event)
+        count += token
+        state.suffix = count
+        armPendingTimeout()
+        ui.render()
+        return true
+    }
+    return false
+}
+
+function handleChar(event: KeyboardEvent): void {
+    if (isModifierKey(event.key) || event.repeat) return
+    swallow(event)
+    const key = keyFromEvent(event)
+    resetPending()
+    if (isPrintableKey(key)) {
+        const code = key.key.codePointAt(0)
+        if (code !== undefined) void dispatchExstr(`vim.char_apply ${code}`)
+        else void dispatchExstr("vim.char_cancel")
+    } else {
+        void dispatchExstr("vim.char_cancel")
+    }
+}
+
+function swallowIfEditing(event: KeyboardEvent, key: Key): void {
+    if (isEditorBlockableKey(key)) swallow(event)
+}
+
+function handleMappedKey(event: KeyboardEvent, key: Key, token: string): void {
+    const map: Keymap | undefined = modeKeymaps[state.mode]
+    if (!map) {
+        swallowIfEditing(event, key)
+        return
+    }
+    const sequence = pending.concat(token)
+    const match = matchKeymap(map, sequence)
+
+    if (match.command) {
+        swallow(event)
+        const repeat = takeCount()
+        resetPending()
+        void dispatchExstr(match.command, repeat)
+        return
+    }
+    if (match.prefix) {
+        swallow(event)
+        pending = sequence
+        state.suffix = pending.join("")
+        armPendingTimeout()
+        ui.render()
+        return
+    }
+
+    // No map matched. Vim swallows editing keys so they cannot type behind
+    // the mode's back, and lets navigation keys reach the page.
+    const mode = state.mode
+    resetPending()
+    if (mode === "operator") {
+        swallowIfEditing(event, key)
+        void dispatchExstr("vim.operator_cancel")
+        return
+    }
+    if (mode === "normal" && !settings.blockUnmapped) return
+    swallowIfEditing(event, key)
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+    if (!event.isTrusted || event.isComposing) return
+    if (event.altKey || event.metaKey) return
+
+    // Released: the next key belongs to the page (or Tridactyl normal).
+    const eventTarget = eventElement(event)
+    if (isCommandlineElement(eventTarget)) return
+    if (!active && isBodyTarget(eventTarget)) return
+
+    const target = editorTarget(eventTarget)
+    if (!target) {
+        if (active && isUiTarget(eventTarget)) deactivate()
+        return
+    }
+    if (!active) activate(target)
+    else noteEditor(target)
+
+    // Tridactyl or the page already consumed this key. Its bindings win.
+    if (event.defaultPrevented) return
+
+    if (state.mode === "insert") {
+        if (isEscape(event)) {
+            swallow(event)
+            setMode("normal")
+            console.info("[vimceratops] Escape INSERT -> NORMAL")
+            return
+        }
+        const insertMatch = matchKeymap(insertKeymap, [
+            tokenFor(keyFromEvent(event)),
+        ])
+        if (insertMatch.command) {
+            swallow(event)
+            void dispatchExstr(insertMatch.command)
+        }
+        return
+    }
+
+    if (state.mode === "char") {
+        handleChar(event)
+        return
+    }
+
+    if (isModifierKey(event.key)) return
+
+    if (state.mode === "normal" && isEscape(event)) {
+        swallow(event)
+        if (pending.length || count) resetPending()
+        else release()
+        return
+    }
+
+    const key = keyFromEvent(event)
+    const token = tokenFor(key)
+    if (handleCount(event, token)) return
+    handleMappedKey(event, key, token)
+}
+
+function onKeyPress(event: KeyboardEvent): void {
+    if (!event.isTrusted || !active || state.mode === "insert") return
+    if (state.mode === "normal" && !settings.blockUnmapped) return
+    const eventTarget = eventElement(event)
+    if (isCommandlineElement(eventTarget)) return
+    if (isBodyTarget(eventTarget)) return
+    if (!editorTarget(eventTarget)) return
+    if (event.key.length === 1) swallow(event)
+}
+
+// ------------------------------------------------------------- lifecycle
+
+if ((window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded)
+    throw new Error("vimceratops already loaded")
+;(window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded =
+    true
+
+document.addEventListener(
+    "focusin",
+    event => {
+        const eventTarget = eventElement(event)
+        if (isCommandlineElement(eventTarget)) return
+        const target = editorTarget(eventTarget)
+        if (target) activate(target)
+        else if (isUiTarget(eventTarget)) deactivate()
+    },
+    true,
+)
+
+document.addEventListener(
+    "mousedown",
+    event => {
+        const eventTarget = eventElement(event)
+        if (isCommandlineElement(eventTarget)) return
+        const target = editorTarget(eventTarget)
+        if (target) activate(target)
+        else if (active) deactivate()
+    },
+    true,
+)
+
+window.addEventListener("keydown", onKeyDown, true)
+window.addEventListener("keypress", onKeyPress, true)
+
+function boot(): void {
+    const target = editorTarget(document.activeElement)
+    if (target && document.hasFocus()) activate(target)
+    ui.render()
+    console.info("[vimceratops] loaded on", location.href)
+}
+
+if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", boot, { once: true })
+else boot()

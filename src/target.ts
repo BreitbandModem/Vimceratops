@@ -1,0 +1,164 @@
+/** Finding the editable element the Vim commands should act on.
+ *
+ * Tridactyl tracked the last focused input in core. The guest resolves the
+ * target from the event/selection instead, which matters on Notion: its
+ * document.activeElement can be an overlay or a `.whenContentEditable`
+ * wrapper while the caret is live in a block.
+ */
+
+import { state } from "./state"
+
+const TEXT_INPUT_TYPES = new Set([
+    "text",
+    "search",
+    "email",
+    "url",
+    "tel",
+    "password",
+    "number",
+    "date",
+])
+
+export function deepActiveElement(doc: Document = document): HTMLElement | null {
+    let element: Element | null = doc.activeElement
+    while (element) {
+        let shadow: ShadowRoot | null = null
+        try {
+            shadow =
+                ((element as any).openOrClosedShadowRoot as ShadowRoot | null) ??
+                null
+        } catch (_) {
+            shadow = null
+        }
+        if (shadow?.activeElement) {
+            element = shadow.activeElement
+            continue
+        }
+        if (element.tagName === "IFRAME" || element.tagName === "FRAME") {
+            try {
+                const inner = (element as HTMLIFrameElement).contentDocument
+                    ?.activeElement
+                if (inner) {
+                    element = inner
+                    continue
+                }
+            } catch (_) {
+                // Cross-origin frame: the iframe's own content script handles it.
+            }
+        }
+        break
+    }
+    return element as HTMLElement | null
+}
+
+export function isEditableElement(element: Element | null): element is HTMLElement {
+    if (!element) return false
+    const nodeName = element.nodeName.toUpperCase()
+    if (nodeName === "INPUT") {
+        const input = element as HTMLInputElement
+        return (
+            !input.disabled &&
+            !input.readOnly &&
+            TEXT_INPUT_TYPES.has((input.type || "text").toLowerCase())
+        )
+    }
+    if (nodeName === "TEXTAREA") {
+        const textarea = element as HTMLTextAreaElement
+        return !textarea.disabled && !textarea.readOnly
+    }
+    const host = editingHost(element)
+    return !!host
+}
+
+/** The contenteditable host an element is inside, or null. */
+export function editingHost(element: Element | null): HTMLElement | null {
+    if (!element || typeof element.closest !== "function") return null
+    const host = element.closest<HTMLElement>('[contenteditable="true"]')
+    if (host) return host
+    if ((element as HTMLElement).isContentEditable) return element as HTMLElement
+    return null
+}
+
+function elementOf(target: EventTarget | null): Element | null {
+    if (!target) return null
+    if ((target as Node).nodeType === 1) return target as Element
+    return (target as Node).parentElement
+}
+
+/** Descend through open or closed shadow roots to the focused element. Key
+ * events inside a shadow tree are retargeted to the host; the host's
+ * openOrClosedShadowRoot (Firefox) still reaches the real editor. */
+function deepElement(element: Element | null): Element | null {
+    let current = element
+    while (current) {
+        let shadow: ShadowRoot | null = null
+        try {
+            shadow =
+                ((current as any).openOrClosedShadowRoot as ShadowRoot | null) ??
+                ((current as any).shadowRoot as ShadowRoot | null)
+        } catch (_) {
+            shadow = null
+        }
+        if (shadow?.activeElement) {
+            current = shadow.activeElement
+            continue
+        }
+        break
+    }
+    return current
+}
+
+function selectionHost(): HTMLElement | null {
+    const selection = document.getSelection()
+    if (!selection) return null
+    const node = selection.focusNode || selection.anchorNode
+    if (!node || node.ownerDocument !== document) return null
+    const element = node.nodeType === 1 ? (node as Element) : node.parentElement
+    return editingHost(element)
+}
+
+function isBodyTarget(target: EventTarget | null): boolean {
+    return target === document.body || target === document.documentElement
+}
+
+/** Resolve an editor from the element a key or pointer event targeted.
+ *
+ * The selection fallback is only used for a real element target. After a
+ * release the next key targets <body>; that must stay outside the editor or
+ * the first Escape would only re-enter the layer. */
+export function editorTarget(target: EventTarget | null): HTMLElement | null {
+    const element = deepElement(elementOf(target))
+    if (!element) return null
+    if (isEditableElement(element)) return element
+    const host = editingHost(element)
+    if (host) return host
+    if (isBodyTarget(target)) return null
+    return selectionHost()
+}
+
+/** The editor for a command. The key handler records the event target here;
+ * fall back to the active element/selection for commands invoked by other
+ * paths (tests, prompts). */
+export function getCurrentEditor(): HTMLElement | null {
+    if (state.editor && state.editor.isConnected) return state.editor
+    const active = deepActiveElement()
+    if (isEditableElement(active)) {
+        state.editor = active
+        return active
+    }
+    const host = editingHost(active)
+    if (host) {
+        state.editor = host
+        return host
+    }
+    const selected = selectionHost()
+    if (selected) {
+        state.editor = selected
+        return selected
+    }
+    return null
+}
+
+export function noteEditor(element: HTMLElement | null): void {
+    if (element && isEditableElement(element)) state.editor = element
+}
