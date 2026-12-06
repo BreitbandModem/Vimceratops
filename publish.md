@@ -70,7 +70,12 @@ The listings directory is not copied into the extension package.
 
 5. Or submit the **public AMO listing**:
    ```sh
-   SOURCE=$(ls -t artifacts/vimceratops-*-source.zip | head -1)
+   VERSION=$(node -p "require('./extension/manifest.json').version")
+   SOURCE="artifacts/vimceratops-${VERSION}-source.zip"
+   test -f "$SOURCE" || {
+     echo "missing $SOURCE; run npm run package:source" >&2
+     exit 1
+   }
    npx web-ext sign \
      --source-dir build \
      --artifacts-dir web-ext-artifacts \
