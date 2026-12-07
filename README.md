@@ -57,7 +57,7 @@ Verified in this repo:
 
 - 234 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  56 suites / 290 tests, including the ProseMirror, Quill and Slate editor
+  56 suites / 291 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
@@ -189,6 +189,11 @@ section also has a **Reset section** button that restores only that section's
 controls, so appearance can be reset without touching general settings; Save
 applies the reset.
 
+The **Custom CSS** and **Keymaps** textareas run the real Vimceratops layer.
+Click into one and press Escape for normal mode, so you can edit the
+configuration with the extension itself. Other inputs on the page keep their
+normal keyboard behaviour.
+
 ## Release packaging
 
 The extension package is built with:
@@ -303,7 +308,7 @@ page.
 
 ```sh
 npm test          # 234 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 56-suite / 290-test POC end-to-end suite
+npm run test:e2e  # full 56-suite / 291-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```

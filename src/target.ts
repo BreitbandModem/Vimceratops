@@ -8,7 +8,7 @@
 
 import { state } from "./state"
 import { isEnabledFor, settings } from "./settings"
-import { IS_PLAYGROUND } from "./frame"
+import { IS_EMBEDDED, IS_OPTIONS } from "./frame"
 
 const TEXT_INPUT_TYPES = new Set([
     "text",
@@ -77,6 +77,10 @@ export function deepActiveElement(doc: Document = document): HTMLElement | null 
 
 export function isEditableElement(element: Element | null): element is HTMLElement {
     if (!element) return false
+    // On the options page only the marked CSS/keymap textareas are editors;
+    // the rest of the form keeps its normal keyboard behaviour.
+    if (IS_OPTIONS && !element.closest("[data-vimceratops-editor]"))
+        return false
     const nodeName = element.nodeName.toUpperCase()
     if (nodeName === "INPUT") {
         const input = element as HTMLInputElement
@@ -178,9 +182,9 @@ export function editorTarget(
  * paths (tests, prompts). */
 export function getCurrentEditor(): HTMLElement | null {
     // Defence in depth: even a command invoked outside the key handlers (a
-    // test hook, a future commandline) must not touch a denied site. The
-    // options-page playground is always allowed.
-    if (!IS_PLAYGROUND && !isEnabledFor(location.hostname)) return null
+    // test hook, a future commandline) must not touch a denied site. Embedded
+    // editors (the options page and the playground) are always allowed.
+    if (!IS_EMBEDDED && !isEnabledFor(location.hostname)) return null
     if (state.editor && state.editor.isConnected) return state.editor
     const active = deepActiveElement()
     if (isEditableElement(active)) {

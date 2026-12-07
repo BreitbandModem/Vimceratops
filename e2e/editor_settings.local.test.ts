@@ -365,6 +365,68 @@ test("the built-in ring follows the ring setting and publishes the hook", async 
     ).toBe("solid")
 })
 
+test("the options page CSS and keymap editors run the real Vim layer", async () => {
+    await session.settings({
+        enabled: true,
+        defaultEnabled: true,
+        insertEscapeKey: "Escape",
+        ringEnabled: true,
+        customCss: "",
+        keymaps: {},
+    })
+    await session.driver.get(session.optionsUrl())
+    await session.driver.wait(
+        async () =>
+            (await session.driver.findElements(By.id("customCss"))).length > 0,
+        10000,
+        "Timed out waiting for the options form",
+    )
+    expect(
+        await session.execute<boolean>(`
+            return document.getElementById("customCss").hasAttribute("data-vimceratops-editor")
+                && document.getElementById("keymaps").hasAttribute("data-vimceratops-editor")
+        `),
+    ).toBe(true)
+
+    // Unmarked form inputs keep their normal keyboard behaviour.
+    await session.driver.executeScript(
+        'document.getElementById("site-pattern").focus(); return true',
+    )
+    expect(await fieldMode()).toBeNull()
+    await session.press("x")
+    expect(
+        await session.execute<string>(
+            'return document.getElementById("site-pattern").value',
+        ),
+    ).toBe("x")
+
+    // The custom CSS textarea is a real editor.
+    await session.driver.executeScript(`
+        const editor = document.getElementById("customCss")
+        editor.value = "alpha beta"
+        editor.focus()
+        editor.setSelectionRange(0, 0)
+        return true
+    `)
+    await session.waitFor(
+        "the options editor to enter insert mode",
+        async () => (await fieldMode()) === "insert",
+    )
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("normal")
+    await session.press("x")
+    await session.waitForText("customCss", "lpha beta")
+    expect(
+        await session.execute<boolean>(
+            'return Boolean(document.getElementById("vimceratops-mode"))',
+        ),
+    ).toBe(true)
+
+    await session.driver.executeScript(
+        'document.getElementById("discard").click(); return true',
+    )
+})
+
 test("the playground runs the real editor with unsaved CSS", async () => {
     // The playground must run even when the global switch is off.
     await session.settings({

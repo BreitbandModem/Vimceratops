@@ -29,7 +29,10 @@ Permissions and host access:
 - The options page embeds a playground in an extension-page iframe. It loads
   the same `content.js` bundle and receives the current unsaved form values
   over an in-memory postMessage channel; nothing is written to storage by that
-  channel.
+  channel. The options page also loads `content.js` directly for its Custom
+  CSS and Keymaps textareas; editor activation there is restricted to those
+  marked textareas, and the user stylesheet is not applied to the settings
+  page itself.
 
 There is no background page, no remote code, no eval and no extension-initiated
 network request. Settings are stored locally and never leave the browser. A

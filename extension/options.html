@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-vimceratops-options>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -393,7 +393,8 @@
                     Applied after the badge settings above. Use
                     <code>!important</code> to override the badge's position,
                     colours or size. Empty means off. The playground above
-                    shows the result live.
+                    shows the result live. This editor runs Vimceratops too:
+                    press <kbd>Escape</kbd> for normal mode.
                 </p>
                 <p class="hint">
                     While an editor is active, the extension always sets
@@ -403,6 +404,7 @@
                     external user stylesheets can use it too.
                 </p>
                 <textarea id="customCss" rows="12" spellcheck="false"
+                          data-vimceratops-editor
                           placeholder="/* Your Vimceratops theme… */"></textarea>
                 <div class="css-actions">
                     <input type="file" id="customCssFile" accept=".css,text/css">
@@ -471,8 +473,11 @@ html[data-vimceratops-field-mode]
                     <a href="https://github.com/BreitbandModem/Vimceratops/blob/main/COMMANDS.md"
                        target="_blank" rel="noreferrer">command reference</a>
                     for every <code>vim.*</code> command and motion name.
+                    This editor runs Vimceratops too: press
+                    <kbd>Escape</kbd> for normal mode.
                 </p>
-                <textarea id="keymaps" rows="10" spellcheck="false"></textarea>
+                <textarea id="keymaps" rows="10" spellcheck="false"
+                          data-vimceratops-editor></textarea>
                 <details class="help" id="keymaps-example">
                     <summary>Example keymaps</summary>
                     <p>
@@ -504,5 +509,6 @@ html[data-vimceratops-field-mode]
         </form>
     </main>
     <script src="options.js"></script>
+    <script src="content.js"></script>
 </body>
 </html>

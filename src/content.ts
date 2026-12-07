@@ -31,13 +31,14 @@ import {
 } from "./settings"
 import * as ui from "./ui"
 import { isCommandlineElement } from "./commandline"
-import { IS_PLAYGROUND } from "./frame"
+import { IS_EMBEDDED, IS_OPTIONS, IS_PLAYGROUND } from "./frame"
 import { applyCustomCss, applyRingStyles } from "./style"
 import "./testhook"
 
 const UI_TARGETS =
     'button, [role="button"], a, [role="menu"], [role="menuitem"], ' +
-    '[role="dialog"], [role="toolbar"], [role="listbox"], input, select, textarea'
+    '[role="dialog"], [role="toolbar"], [role="listbox"], input, select, ' +
+    "textarea, iframe, frame"
 
 let active = false
 let pending: string[] = []
@@ -51,17 +52,21 @@ function log(...args: unknown[]): void {
     if (settings.debug) console.info("[vimceratops]", ...args)
 }
 
-/** The playground embedded by the options page must run even when the global
+/** The playground and the options-page editors must run even when the global
  * switch or a site rule would deny a normal page. */
 function allowed(): boolean {
-    return IS_PLAYGROUND || isEnabledFor(location.hostname)
+    return IS_EMBEDDED || isEnabledFor(location.hostname)
 }
 
-/** Apply the built-in ring and the user's stylesheet in enabled frames. */
+/** Apply the built-in ring and the user's stylesheet in enabled frames. The
+ * custom stylesheet is not injected into the settings page itself, where it
+ * could break the form. */
 function syncStyles(): void {
     const enabled = allowed()
     applyRingStyles(enabled && settings.ringEnabled)
-    applyCustomCss(enabled ? settings.customCss : "")
+    applyCustomCss(
+        enabled && !IS_OPTIONS ? settings.customCss : "",
+    )
 }
 
 function isEscape(event: KeyboardEvent): boolean {

@@ -148,7 +148,9 @@ new defaults reach existing users):
 - `frame.ts` marks the options-page playground as a top-level, always-enabled
   frame. `playground.html` loads the real `content.js`; the options page sends
   unsaved settings to it in memory, so the real badge, field ring, commandline
-  and keymaps can be tested live.
+  and keymaps can be tested live. The options page also loads `content.js`
+  itself and scopes editing to the marked CSS/keymap textareas, so the
+  configuration can be edited with the extension itself.
 - `keymaps.ts` rebuilds normal/visual/line/operator/insert maps after settings
   change; keys and commands are validated before storage.
 - `extension/options.html` + `src/options.ts` cover General, Sites, Appearance,
