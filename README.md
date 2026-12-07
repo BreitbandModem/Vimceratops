@@ -45,18 +45,19 @@ Working:
   contenteditables are supported.
 - Settings: global enable switch, per-site allow/deny rules, sensitive-field
   opt-in, Escape/release and unmapped-key behaviour, badge position and
-  per-mode colours, and advanced keymap overrides. Stored locally; see
-  [Settings](#settings).
+  per-mode colours, a custom stylesheet, a live playground and advanced keymap
+  overrides. Stored locally; see [Settings](#settings).
 - Exposes `<html data-vimceratops-field-mode="…">` in the frame that owns
   the active editor as a styling hook. A user theme can draw a focus ring,
   recolour the caret, change a border or background, or use the mode in any
-  other CSS.
+  other CSS. The active mode colour is also published as
+  `--vimceratops-mode-colour`.
 
 Verified in this repo:
 
-- 223 extracted engine unit tests pass (`npm test`).
+- 234 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  56 suites / 284 tests, including the ProseMirror, Quill and Slate editor
+  56 suites / 290 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
@@ -158,9 +159,16 @@ open tabs without a reload.
   host, `*.example.com` for a domain and its subdomains, or `/regex/` for a
   regular expression. A rule with *Disabled* excludes a site while the
   default stays on.
-- **Mode badge** — show/hide, corner, pending-key suffix, the optional
-  `data-vimceratops-field-mode` HTML attribute for custom styling, and the
-  background colour for each mode.
+- **Appearance** — show/hide the badge, corner, pending-key suffix, per-mode
+  colours and the built-in mode-coloured ring on the focused field. These are
+  the no-code defaults.
+- **Playground** — the real Vim layer running in an embedded page. Unsaved
+  settings and custom CSS apply live. The playground always runs, regardless
+  of the global and per-site switches.
+- **Custom CSS (advanced)** — import a `.css` file or paste a stylesheet.
+  It is stored locally and injected into enabled pages. The active-mode hook
+  toggle lives here for custom CSS and external user stylesheets; the built-in
+  ring publishes the hook automatically.
 - **Keymaps (advanced)** — JSON overrides merged over the defaults, with an
   **Insert an example** button to start from:
 
@@ -195,7 +203,59 @@ regenerates the listing screenshots from `amo/screenshot.html`. The AMO
 metadata and reviewer notes live in `amo/`; the full signing checklist is in
 `publish.md`.
 
-## Theme hook
+## Theming
+
+### Custom stylesheet
+
+**Settings → Custom CSS (advanced)** accepts a stylesheet from a file or the
+paste box. The file is read once with the browser's file picker and stored in
+`browser.storage.local`; nothing is uploaded, and the extension does not watch
+the file. Re-import it after editing the file on disk.
+
+The stylesheet is injected into every frame where Vimceratops is enabled. It is
+layered after the badge settings, so the structured controls remain the
+defaults and a stylesheet can override them. The badge uses inline styles, so
+use `!important` to override properties it sets:
+
+```css
+#vimceratops-mode.vimceratops-badge {
+    font-size: 13px !important;
+    border-radius: 5px !important;
+}
+
+#vimceratops-mode[data-mode="normal"] {
+    background: #313244 !important;
+    color: #cdd6f4 !important;
+}
+
+#vimceratops-mode .vimceratops-badge-label {
+    letter-spacing: .08em !important;
+}
+
+/* Optional: hide the badge in insert mode. */
+#vimceratops-mode[data-mode="insert"] {
+    display: none !important;
+}
+```
+
+The badge has `#vimceratops-mode`, `.vimceratops-badge`, a per-mode class such
+as `.vimceratops-mode-normal`, and `data-mode`. Its text is split into
+`.vimceratops-badge-prefix`, `.vimceratops-badge-label` and
+`.vimceratops-badge-suffix`, so a theme can restyle or replace the label.
+
+The badge hides while the pointer is over it. It keeps pointer events for its
+own rectangle so the hover also works over iframes; clicks on that rectangle do
+not reach the page.
+
+### Built-in ring
+
+**Appearance → Show a mode-coloured ring on the focused field** draws the
+focused editor's outline in the active mode colour. It is on by default.
+Operator and char states use a dashed outline so a pending key is visible. The
+ring is independent of custom CSS and uses the same per-mode colours as the
+badge.
+
+### Field hook
 
 While an editor is active, the extension sets
 `<html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char">`
@@ -205,34 +265,43 @@ focus moves to a page control, and when the browser window loses focus.
 Content scripts run in every frame, so an editor inside an iframe publishes
 the attribute in its own document.
 
-The extension does not draw a ring itself; the attribute is purely a styling
-hook. What you do with it is up to your user stylesheet: a focus ring, a caret
-colour, a border, a background tint, or a page-level theme. For example:
+The active badge colour is published as `--vimceratops-mode-colour`. A simple
+custom CSS addition is a matching caret colour:
 
 ```css
 html[data-vimceratops-field-mode]
     :is(input, textarea, [contenteditable]:not([contenteditable="false"])):focus {
-    box-shadow: inset 0 0 0 2px var(--your-mode-colour) !important;
-    caret-color: var(--your-mode-colour) !important;
-}
-
-html[data-vimceratops-field-mode="normal"] {
-    --your-mode-colour: #1e66f5;
+    caret-color: var(--vimceratops-mode-colour) !important;
 }
 ```
 
-The attribute is optional: **Settings → Mode badge → Expose the active mode as
-an HTML attribute** turns it off without touching the badge.
+The built-in ring publishes the attribute automatically while it is on. When
+the ring is off, **Settings → Custom CSS (advanced) → Expose the active mode to
+custom CSS** keeps the attribute and colour variable available for custom CSS
+and external user stylesheets. If both are off and a stylesheet is present, the
+options page shows a warning because mode-dependent rules cannot match.
+
+`contrib/vimceratops.css` is a ready-to-import example adapted from a
+Tridactyl status theme: badge layout and colours, a mode-coloured caret and an
+optional label replacement.
 
 Tridactyl's own `data-tridactyl-field-mode` is not used; the fork's editor
 and this standalone extension can therefore run side by side without
 fighting over the attribute.
 
+### Playground
+
+The options page embeds the real content script in `playground.html`. It is a
+separate extension page in an iframe, so its editor, badge, commandline and
+stylesheet cannot touch the settings form. Unsaved form values are sent to it
+in memory; the embedded playground applies them without writing storage.
+Opening the playground in a new tab uses the saved settings instead.
+
 ## Tests
 
 ```sh
-npm test          # 223 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 56-suite / 284-test POC end-to-end suite
+npm test          # 234 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 56-suite / 290-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```

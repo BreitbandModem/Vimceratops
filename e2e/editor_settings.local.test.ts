@@ -44,6 +44,8 @@ const badge = () =>
         top: string
         right: string
         bottom: string
+        className: string
+        opacity: string
     }>(`
         const element = document.getElementById("vimceratops-mode")
         if (!element) return null
@@ -56,6 +58,8 @@ const badge = () =>
             top: element.style.top,
             right: element.style.right,
             bottom: element.style.bottom,
+            className: element.className,
+            opacity: element.style.opacity,
         }
     `)
 
@@ -217,7 +221,10 @@ test("badge settings control position and colour", async () => {
     // Hiding the badge does not turn off the theme attribute.
     expect(await fieldMode()).toBe("normal")
 
-    await session.settings({ fieldModeAttribute: false })
+    await session.settings({
+        fieldModeAttribute: false,
+        ringEnabled: false,
+    })
     await session.driver.get(pages.url("/"))
     await session.waitFor("the test config to apply", async () =>
         session.execute<boolean>(
@@ -230,6 +237,231 @@ test("badge settings control position and colour", async () => {
     await session.waitForText("editor", "lpha beta")
     expect((await badge())?.display ?? "missing").toBe("none")
     expect(await fieldMode()).toBeNull()
+})
+
+test("custom CSS and badge classes apply to the live badge", async () => {
+    const css =
+        "#vimceratops-mode.vimceratops-badge { border-radius: 17px !important; }"
+    await session.config({ x: "vim.delete_under_caret" })
+    await session.settings({
+        badgeEnabled: true,
+        fieldModeAttribute: true,
+        badgeColours: { normal: "#ff0000" },
+        customCss: css,
+    })
+    await session.open(pages.url("/"), "editor")
+
+    const painted = await badge()
+    expect(painted?.className).toContain("vimceratops-badge")
+    expect(painted?.className).toContain("vimceratops-mode-normal")
+    expect(
+        await session.execute<string>(
+            'return getComputedStyle(document.getElementById("vimceratops-mode")).borderTopLeftRadius',
+        ),
+    ).toBe("17px")
+    expect(
+        await session.execute<string | null>(
+            'return document.getElementById("vimceratops-user-style")?.textContent ?? null',
+        ),
+    ).toBe(css)
+    expect(
+        await session.execute<string>(
+            'return document.documentElement.style.getPropertyValue("--vimceratops-mode-colour")',
+        ),
+    ).toBe("#ff0000")
+
+    await session.settings({ customCss: "" })
+    expect(
+        await session.execute<boolean>(
+            'return Boolean(document.getElementById("vimceratops-user-style"))',
+        ),
+    ).toBe(false)
+})
+
+test("the badge hides while hovered", async () => {
+    await session.config({ x: "vim.delete_under_caret" })
+    await session.settings({
+        badgeEnabled: true,
+        fieldModeAttribute: true,
+        customCss: "",
+    })
+    await session.open(pages.url("/"), "editor")
+
+    const element = await session.driver.findElement(By.id("vimceratops-mode"))
+    await session.driver.actions().move({ origin: element }).perform()
+    await session.waitFor(
+        "the badge to hide on hover",
+        async () => (await badge())?.opacity === "0",
+    )
+
+    await session.driver.actions().move({ x: 2, y: 2 }).perform()
+    await session.waitFor(
+        "the badge to reappear after hover",
+        async () => (await badge())?.opacity === "",
+    )
+})
+
+test("the badge master switch beats custom CSS", async () => {
+    await session.config({ x: "vim.delete_under_caret" })
+    await session.settings({
+        badgeEnabled: false,
+        customCss: "#vimceratops-mode { display: block !important; }",
+    })
+    await session.open(pages.url("/"), "editor")
+
+    expect((await badge())?.display).toBe("none")
+})
+
+test("saved settings reach an open tab without a reload", async () => {
+    await session.config()
+    await session.settings({
+        badgeEnabled: true,
+        ringEnabled: true,
+        badgeColours: { normal: "#00ff00" },
+        customCss: "",
+    })
+    await session.open(pages.url("/"), "editor")
+    expect((await badge())?.background).toBe("rgb(0, 255, 0)")
+    const editorHandle = await session.driver.getWindowHandle()
+
+    await session.driver.switchTo().newWindow("tab")
+    await session.driver.get(session.optionsUrl())
+    await session.driver.wait(
+        async () =>
+            (await session.driver.findElements(By.id("colour-normal"))).length >
+            0,
+        10000,
+        "Timed out waiting for the options form",
+    )
+    await session.execute(`
+        const input = document.getElementById("colour-normal")
+        input.value = "#ff0000"
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        document.getElementById("settings").requestSubmit()
+        return true
+    `)
+    await session.waitFor(
+        "the options page to save",
+        async () =>
+            (await session.execute<string>(
+                'return document.getElementById("status").textContent',
+            )) === "Saved.",
+    )
+
+    await session.driver.switchTo().window(editorHandle)
+    await session.waitFor(
+        "the open tab to receive the saved colour",
+        async () => (await badge())?.background === "rgb(255, 0, 0)",
+    )
+})
+
+test("the built-in ring follows the ring setting and publishes the hook", async () => {
+    await session.config()
+    await session.settings({
+        ringEnabled: false,
+        fieldModeAttribute: true,
+        customCss: "",
+    })
+    await session.open(pages.url("/"), "editor")
+    expect(
+        await session.execute<boolean>(
+            'return Boolean(document.getElementById("vimceratops-ring-style"))',
+        ),
+    ).toBe(false)
+    expect(await fieldMode()).toBe("normal")
+
+    await session.settings({ ringEnabled: true, fieldModeAttribute: false })
+    await session.open(pages.url("/"), "editor")
+    expect(
+        await session.execute<boolean>(
+            'return Boolean(document.getElementById("vimceratops-ring-style"))',
+        ),
+    ).toBe(true)
+    expect(await fieldMode()).toBe("normal")
+    expect(
+        await session.execute<string>(
+            'return getComputedStyle(document.getElementById("editor")).outlineStyle',
+        ),
+    ).toBe("solid")
+})
+
+test("the playground runs the real editor with unsaved CSS", async () => {
+    // The playground must run even when the global switch is off.
+    await session.settings({
+        enabled: false,
+        defaultEnabled: false,
+        badgeEnabled: true,
+        fieldModeAttribute: true,
+        customCss: "",
+    })
+    await session.driver.get(session.optionsUrl())
+    await session.driver.wait(
+        async () =>
+            (await session.driver.findElements(By.id("playground"))).length > 0,
+        10000,
+        "Timed out waiting for the playground iframe",
+    )
+
+    await session.driver.switchTo().frame(
+        await session.driver.findElement(By.id("playground")),
+    )
+    await session.driver.wait(
+        async () =>
+            (
+                await session.driver.findElements(By.id("playground-editor"))
+            ).length > 0,
+        10000,
+        "Timed out waiting for the playground editor",
+    )
+
+    await session.driver.findElement(By.id("playground-editor")).click()
+    await session.execute(`
+        const editor = document.getElementById("playground-editor")
+        editor.focus()
+        editor.value = "alpha beta"
+        editor.setSelectionRange(0, 0)
+        return true
+    `)
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("normal")
+    await session.press("x")
+    await session.waitForText("playground-editor", "lpha beta")
+    expect(
+        await session.execute<string>(
+            'return document.getElementById("vimceratops-mode").className',
+        ),
+    ).toContain("vimceratops-badge")
+
+    // The commandline is local to the playground, not posted to the parent.
+    await session.press("/")
+    await session.waitFor(
+        "the playground commandline",
+        async () =>
+            await session.execute<boolean>(
+                'return getComputedStyle(document.getElementById("vimceratops-commandline")).display !== "none"',
+            ),
+    )
+    await session.press(Key.ESCAPE)
+
+    // Unsaved CSS in the parent must reach the embedded real engine.
+    await session.driver.switchTo().defaultContent()
+    const css = "#vimceratops-mode.vimceratops-badge { border-radius: 21px !important; }"
+    await session.execute(`
+        const input = document.getElementById("customCss")
+        input.value = ${JSON.stringify(css)}
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        return true
+    `)
+    await session.driver.switchTo().frame(
+        await session.driver.findElement(By.id("playground")),
+    )
+    await session.waitFor(
+        "the playground stylesheet",
+        async () =>
+            (await session.execute<string | null>(
+                'return document.getElementById("vimceratops-user-style")?.textContent ?? null',
+            )) === css,
+    )
 })
 
 test("the options page saves settings", async () => {

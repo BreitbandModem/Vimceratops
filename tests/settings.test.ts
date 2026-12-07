@@ -1,5 +1,6 @@
 import {
     DEFAULT_SETTINGS,
+    MAX_CUSTOM_CSS,
     applyStored,
     isEnabledFor,
     matchesSiteRule,
@@ -228,6 +229,41 @@ describe("insert escape key", () => {
         expect(
             sanitizeSettings({ insertEscapeKey: "<A-x>" }).insertEscapeKey,
         ).toBeUndefined()
+    })
+})
+
+describe("ringEnabled", () => {
+    test("defaults to on and accepts booleans", () => {
+        expect(DEFAULT_SETTINGS.ringEnabled).toBe(true)
+        expect(sanitizeSettings({ ringEnabled: false }).ringEnabled).toBe(false)
+        expect(sanitizeSettings({ ringEnabled: "yes" }).ringEnabled).toBeUndefined()
+    })
+})
+
+describe("customCss", () => {
+    test("defaults to off", () => {
+        expect(DEFAULT_SETTINGS.customCss).toBe("")
+    })
+
+    test("keeps a stylesheet string, including markup characters", () => {
+        const css = 'body { color: red } /* </style> stays text */'
+        expect(sanitizeSettings({ customCss: css }).customCss).toBe(css)
+    })
+
+    test("ignores non-strings and oversize stylesheets", () => {
+        expect(
+            sanitizeSettings({ customCss: 42 }).customCss,
+        ).toBeUndefined()
+        expect(
+            sanitizeSettings({
+                customCss: "x".repeat(MAX_CUSTOM_CSS + 1),
+            }).customCss,
+        ).toBeUndefined()
+        expect(
+            sanitizeSettings({
+                customCss: "x".repeat(MAX_CUSTOM_CSS),
+            }).customCss,
+        ).toHaveLength(MAX_CUSTOM_CSS)
     })
 })
 

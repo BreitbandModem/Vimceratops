@@ -5,11 +5,16 @@
  * frame publishes its state to the top frame, which renders the label. This
  * is why the label now appears on Docs even though the editing frame itself
  * is invisible.
+ *
+ * The options page embeds the real content script in `playground.html`; the
+ * frame flags make that iframe behave as a top-level page for the badge.
  */
 
 import { Mode, state } from "./state"
 import { settings } from "./settings"
 import { BADGE_COLOURS, textColourFor } from "./theme"
+import { IS_TOP } from "./frame"
+import { installHoverHide, refreshHover } from "./badge"
 
 const LABELS: Record<Mode, string> = {
     insert: "INSERT",
@@ -20,11 +25,14 @@ const LABELS: Record<Mode, string> = {
     char: "CHAR",
 }
 
-const TOP = window.top === window
+const TOP = IS_TOP
 const EXTERNAL_TTL = 2500
 const HEARTBEAT_MS = 1000
 
 let badge: HTMLDivElement | null = null
+let badgePrefix: HTMLSpanElement | null = null
+let badgeLabel: HTMLSpanElement | null = null
+let badgeSuffix: HTMLSpanElement | null = null
 let active = false
 /** Whether this frame's document currently owns keyboard focus. A child
  * frame that lost focus to the page must stop advertising its last mode:
@@ -42,6 +50,7 @@ function ensureBadge(): HTMLDivElement | null {
     if (!document.documentElement) return null
     badge = document.createElement("div")
     badge.id = "vimceratops-mode"
+    badge.className = "vimceratops-badge"
     badge.style.cssText = [
         "position:fixed",
         "z-index:2147483647",
@@ -51,10 +60,24 @@ function ensureBadge(): HTMLDivElement | null {
         "border-radius:4px",
         "background:#333",
         "color:#fff",
-        "pointer-events:none",
+        // The badge needs to see mouseenter to hide on hover. It only covers
+        // its own rectangle, and the caller still draws it above the page.
+        "pointer-events:auto",
         "box-shadow:0 1px 4px rgba(0,0,0,.4)",
         "white-space:nowrap",
+        "transition:opacity .12s ease",
     ].join(";")
+
+    badgePrefix = document.createElement("span")
+    badgePrefix.className = "vimceratops-badge-prefix"
+    badgePrefix.textContent = "VIM "
+    badgeLabel = document.createElement("span")
+    badgeLabel.className = "vimceratops-badge-label"
+    badgeSuffix = document.createElement("span")
+    badgeSuffix.className = "vimceratops-badge-suffix"
+    badge.append(badgePrefix, badgeLabel, badgeSuffix)
+
+    installHoverHide(badge)
     document.documentElement.appendChild(badge)
     positionBadge(badge)
     return badge
@@ -74,16 +97,23 @@ function positionBadge(element: HTMLDivElement): void {
     else element.style.bottom = "12px"
 }
 
-
-/** Publish the active mode as a styling hook for user CSS, or clear it when
- * no editor in this frame owns the focus. The value is the guest's own mode
- * name, matching the badge's data-mode. */
+/** Publish the active mode as a styling hook for user CSS and the built-in
+ * ring, or clear it when no editor in this frame owns the focus. The value is
+ * the guest's own mode name, matching the badge's data-mode. The colour
+ * variable lets ring rules reuse the configured badge palette. */
 function syncFieldMode(mode: Mode | null): void {
     const root = document.documentElement
     if (!root) return
-    if (mode && settings.fieldModeAttribute)
+    if (mode && (settings.ringEnabled || settings.fieldModeAttribute)) {
         root.dataset.vimceratopsFieldMode = mode
-    else delete root.dataset.vimceratopsFieldMode
+        root.style.setProperty(
+            "--vimceratops-mode-colour",
+            settings.badgeColours[mode] ?? BADGE_COLOURS[mode],
+        )
+    } else {
+        delete root.dataset.vimceratopsFieldMode
+        root.style.removeProperty("--vimceratops-mode-colour")
+    }
 }
 
 function publish(): void {
@@ -103,28 +133,40 @@ function publish(): void {
     }
 }
 
+function hideBadge(): void {
+    if (!badge) return
+    // Keep the master switch above custom CSS: a stylesheet cannot bring the
+    // badge back with `display: block !important` while the setting is off.
+    badge.style.setProperty("display", "none", "important")
+    badge.style.removeProperty("opacity")
+}
+
 function paint(mode: Mode, suffix: string): void {
     // The badge and the theme attribute are independent: hiding the badge
     // must not stop a user theme from drawing the focus ring.
     syncFieldMode(mode)
     if (!settings.badgeEnabled) {
-        if (badge) badge.style.display = "none"
+        hideBadge()
         return
     }
     const element = ensureBadge()
     if (!element) return
     const detail = settings.badgeShowSuffix && suffix ? ` · ${suffix}` : ""
-    element.textContent = `VIM ${LABELS[mode]}${detail}`
+    if (badgeLabel) badgeLabel.textContent = LABELS[mode]
+    if (badgeSuffix) badgeSuffix.textContent = detail
+    element.className = `vimceratops-badge vimceratops-mode-${mode}`
     element.dataset.mode = mode
     const background = settings.badgeColours[mode] ?? BADGE_COLOURS[mode]
     element.style.background = background
     element.style.color = textColourFor(background)
+    element.style.removeProperty("display")
     element.style.display = "block"
     positionBadge(element)
+    refreshHover(element)
 }
 
 function hide(): void {
-    if (badge) badge.style.display = "none"
+    hideBadge()
     syncFieldMode(null)
 }
 

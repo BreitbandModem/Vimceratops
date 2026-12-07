@@ -1,0 +1,86 @@
+/* Vimceratops theme example.
+ *
+ * Import this file from Settings -> Custom CSS (advanced). The built-in
+ * mode-coloured ring is a normal appearance setting, so this file only shows
+ * the extras a stylesheet is good at: badge styling, a caret colour and
+ * label text.
+ *
+ * The badge's layout and colours are set inline by the extension, so visual
+ * overrides need !important. The custom stylesheet is layered after those
+ * defaults (and after the built-in ring).
+ */
+
+:root {
+    --vc-status-font-size: 13px;
+    --vc-status-border-radius: 5px;
+    --vc-status-border: 1px solid #0006;
+}
+
+/* Badge layout. */
+#vimceratops-mode.vimceratops-badge {
+    min-width: 62px !important;
+    padding: 4px 10px !important;
+    font-size: var(--vc-status-font-size) !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    text-align: center !important;
+    border-radius: var(--vc-status-border-radius) !important;
+    border: var(--vc-status-border) !important;
+    box-shadow: 0 1px 5px #0006 !important;
+}
+
+/* Per-mode colours. Delete the insert block to keep the insert badge. */
+#vimceratops-mode[data-mode="normal"] {
+    background: #313244 !important;
+    color: #cdd6f4 !important;
+    border-color: #585b70 !important;
+}
+
+#vimceratops-mode[data-mode="insert"] {
+    display: none !important;
+}
+
+#vimceratops-mode[data-mode="visual"],
+#vimceratops-mode[data-mode="visualline"] {
+    background: #8839ef !important;
+    color: #ffffff !important;
+}
+
+#vimceratops-mode[data-mode="operator"],
+#vimceratops-mode[data-mode="char"] {
+    background: #df8e1d !important;
+    color: #111111 !important;
+}
+
+/* The caret takes the active mode colour. The ring already uses it, so the
+   caret and the ring agree at a glance. */
+html[data-vimceratops-field-mode]
+    :is(
+        textarea,
+        input:not(
+                [type="checkbox"],
+                [type="radio"],
+                [type="range"],
+                [type="color"],
+                [type="file"],
+                [type="button"],
+                [type="submit"],
+                [type="reset"]
+            ),
+        [contenteditable]:not([contenteditable="false"])
+    ):focus {
+    caret-color: var(--vimceratops-mode-colour) !important;
+}
+
+/* Optional label replacement. The mode label is a span, so hiding its text
+   and adding ::before keeps the prefix/suffix untouched. */
+/*
+#vimceratops-mode[data-mode="normal"] .vimceratops-badge-label {
+    font-size: 0 !important;
+}
+
+#vimceratops-mode[data-mode="normal"] .vimceratops-badge-label::before {
+    content: "BROWSE";
+    font-size: var(--vc-status-font-size);
+}
+*/

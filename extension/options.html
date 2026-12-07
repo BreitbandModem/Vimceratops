@@ -67,6 +67,13 @@
         .key-help { margin: 6px 0 0; font-size: 13px; }
         #escape-key-warning { color: var(--warning); font-size: 13px; margin: 6px 0 0; }
         .hint { font-size: 13px; }
+        kbd {
+            padding: 1px 5px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg);
+            font: inherit;
+        }
         .add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
         .add-row input { flex: 1 1 260px; }
         input[type="text"], select, textarea {
@@ -171,6 +178,34 @@
         .colour-row label { flex: 1; }
         .colour-row input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
         .colour-row code { color: var(--muted); font-size: 12px; }
+        #playground {
+            display: block;
+            width: 100%;
+            height: 320px;
+            margin-top: 8px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--bg);
+        }
+        .playground-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+        .playground-actions .hint { margin: 0; }
+        .playground-actions a { color: var(--accent); }
+        #customCss { min-height: 170px; resize: vertical; }
+        .css-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+        .css-actions .hint { margin: 0; }
+        #field-mode-hint { margin: 4px 0 0; }
+        input[type="file"] { max-width: 100%; font: inherit; color: var(--muted); }
+        input[type="file"]::file-selector-button {
+            padding: 7px 12px;
+            margin-right: 10px;
+            color: var(--text);
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font: inherit;
+            cursor: pointer;
+        }
+        input[type="file"]::file-selector-button:hover { border-color: var(--accent); }
         .keymap-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
         .keymap-actions .hint { margin: 0; }
         .actions {
@@ -287,7 +322,7 @@
             </section>
 
             <section>
-                <h2>Mode badge</h2>
+                <h2>Appearance</h2>
                 <label class="row"><span>Show the mode badge</span>
                     <span class="switch"><input type="checkbox" role="switch" id="badgeEnabled"><span class="track"><span class="thumb"></span></span></span>
                 </label>
@@ -303,33 +338,102 @@
                 <label class="row"><span>Show pending keys and counts</span>
                     <span class="switch"><input type="checkbox" role="switch" id="badgeShowSuffix"><span class="track"><span class="thumb"></span></span></span>
                 </label>
-                <label class="row"><span>Expose the active mode as an HTML attribute</span>
+                <label class="row"><span>Show a mode-coloured ring on the focused field</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="ringEnabled"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <div id="badge-colours"></div>
+            </section>
+
+            <section>
+                <h2>Playground</h2>
+                <p class="hint">
+                    The real Vim layer running in an embedded page. Unsaved
+                    settings and custom CSS apply live. The playground always
+                    runs, regardless of the global and per-site switches.
+                </p>
+                <iframe id="playground" title="Vimceratops playground"
+                        src="playground.html?playground=1"></iframe>
+                <div class="playground-actions">
+                    <button type="button" id="playground-reset">Reset playground</button>
+                    <a href="playground.html?playground=1" target="_blank"
+                       rel="noreferrer">Open in a new tab</a>
+                </div>
+            </section>
+
+            <section>
+                <h2>Custom CSS (advanced)</h2>
+                <p class="hint">
+                    Applied after the badge settings above. Use
+                    <code>!important</code> to override the badge's position,
+                    colours or size. Empty means off. The playground above
+                    shows the result live.
+                </p>
+                <label class="row"><span>Expose the active mode to custom CSS</span>
                     <span class="switch"><input type="checkbox" role="switch" id="fieldModeAttribute"><span class="track"><span class="thumb"></span></span></span>
                 </label>
+                <p id="field-mode-hint" class="hint">
+                    The built-in ring publishes this automatically. Keep it on
+                    to use
+                    <code>&lt;html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char"&gt;</code>
+                    and <code>--vimceratops-mode-colour</code> in custom CSS
+                    when the ring is off. This also works with external user
+                    stylesheets.
+                </p>
+                <p id="field-mode-warning" class="error" hidden>
+                    Custom CSS is loaded, but the active-mode hook is off; ring
+                    and mode-variable rules will not match.
+                </p>
+                <textarea id="customCss" rows="12" spellcheck="false"
+                          placeholder="/* Your Vimceratops theme… */"></textarea>
+                <div class="css-actions">
+                    <input type="file" id="customCssFile" accept=".css,text/css">
+                    <button type="button" id="customCssClear">Clear stylesheet</button>
+                    <span class="hint">The file is read once and stored locally; nothing is uploaded.</span>
+                </div>
+                <p id="customCssError" class="error" hidden></p>
                 <details class="help">
-                    <summary>How to use the field-mode attribute</summary>
+                    <summary>Selectors and a ring example</summary>
                     <p>
-                        While an editor is active, the extension sets
-                        <code>&lt;html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char"&gt;</code>
-                        in the document that owns the editor, and removes the attribute when
-                        the editor is released. You can use it for anything: a focus ring,
-                        a caret colour, a border, a background tint or a page-level style.
-                        It is published in every frame, so an editor inside an iframe marks
-                        that iframe's own document.
+                        The badge has <code>#vimceratops-mode</code>,
+                        <code>.vimceratops-badge</code>,
+                        <code>.vimceratops-mode-&lt;mode&gt;</code> and
+                        <code>data-mode</code>. Its text is split into
+                        <code>.vimceratops-badge-prefix</code>,
+                        <code>.vimceratops-badge-label</code> and
+                        <code>.vimceratops-badge-suffix</code>.
                     </p>
-                    <pre><code>html[data-vimceratops-field-mode="normal"]
-  :is(input, textarea, [contenteditable="true"]):focus {
-  box-shadow: inset 0 0 0 2px #1e66f5;
-  caret-color: #1e66f5;
+                    <pre><code>#vimceratops-mode.vimceratops-badge {
+  font-size: 13px !important;
+  border-radius: 5px !important;
+}
+
+#vimceratops-mode[data-mode="normal"] {
+  background: #313244 !important;
+  color: #cdd6f4 !important;
+}
+
+/* Caret colour follows the active mode colour. */
+html[data-vimceratops-field-mode]
+  :is(textarea, input, [contenteditable]:not([contenteditable="false"])):focus {
+  caret-color: var(--vimceratops-mode-colour) !important;
+}
+
+/* Replace the badge label text. */
+#vimceratops-mode[data-mode="normal"] .vimceratops-badge-label {
+  font-size: 0 !important;
+}
+#vimceratops-mode[data-mode="normal"] .vimceratops-badge-label::before {
+  content: "BROWSE";
+  font-size: 11px;
 }</code></pre>
                     <p>
-                        The value matches the badge's <code>data-mode</code>. See the
-                        <a href="https://github.com/BreitbandModem/Vimceratops#theme-hook"
-                           target="_blank" rel="noreferrer">README's theme hook</a>
+                        The built-in ring uses the per-mode colours above. The
+                        colour variable is also available to custom CSS. See the
+                        <a href="https://github.com/BreitbandModem/Vimceratops#theming"
+                           target="_blank" rel="noreferrer">README's theming section</a>
                         for more examples.
                     </p>
                 </details>
-                <div id="badge-colours"></div>
             </section>
 
             <section>

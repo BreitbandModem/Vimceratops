@@ -10,6 +10,7 @@ import {
     DEFAULT_SETTINGS,
     KEYMAP_MODES,
     KeymapOverrides,
+    MAX_CUSTOM_CSS,
     Settings,
     SiteRule,
     isValidMapKey,
@@ -76,6 +77,11 @@ const keymapsError = byId<HTMLParagraphElement>("keymaps-error")
 const escapeKeyInput = byId<HTMLInputElement>("insertEscapeKey")
 const escapeKeyError = byId<HTMLParagraphElement>("escape-key-error")
 const escapeKeyWarning = byId<HTMLParagraphElement>("escape-key-warning")
+const customCssInput = byId<HTMLTextAreaElement>("customCss")
+const customCssFile = byId<HTMLInputElement>("customCssFile")
+const customCssError = byId<HTMLParagraphElement>("customCssError")
+const fieldModeWarning = byId<HTMLParagraphElement>("field-mode-warning")
+const playground = byId<HTMLIFrameElement>("playground")
 const colourInputs = new Map<Mode, HTMLInputElement>()
 
 let rules: SiteRule[] = []
@@ -115,6 +121,94 @@ function setError(element: HTMLElement, message: string | null): void {
     element.textContent = message ?? ""
     element.hidden = !message
 }
+
+function cssLimitLabel(): string {
+    return `${Math.floor(MAX_CUSTOM_CSS / 1024)} KB`
+}
+
+/** The playground is the real content script. Send it the current form values
+ * as an in-memory patch; nothing here is written to storage. */
+function playgroundPatch(): Partial<Settings> {
+    const colours: Partial<Record<Mode, string>> = {}
+    for (const mode of COLOUR_MODES) {
+        const input = colourInputs.get(mode)
+        if (input) colours[mode] = input.value
+    }
+    const patch: Partial<Settings> = {
+        includeSensitiveFields: byId<HTMLInputElement>("includeSensitiveFields")
+            .checked,
+        blockUnmapped: byId<HTMLInputElement>("blockUnmapped").checked,
+        escapeReleases: byId<HTMLInputElement>("escapeReleases").checked,
+        debug: byId<HTMLInputElement>("debug").checked,
+        badgeEnabled: byId<HTMLInputElement>("badgeEnabled").checked,
+        badgePosition: byId<HTMLSelectElement>("badgePosition")
+            .value as Settings["badgePosition"],
+        badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
+        ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
+        fieldModeAttribute: byId<HTMLInputElement>("fieldModeAttribute").checked,
+        customCss: customCssInput.value,
+        badgeColours: colours,
+    }
+    const escapeKey = normaliseEscapeKey(escapeKeyInput.value)
+    if (escapeKey) patch.insertEscapeKey = escapeKey
+    try {
+        patch.keymaps = parseKeymaps(keymapsInput.value)
+    } catch (_) {
+        // Keep the playground's current keymaps while the JSON is invalid.
+    }
+    return patch
+}
+
+function sendPlaygroundSettings(): void {
+    const target = playground.contentWindow
+    if (!target) return
+    target.postMessage(
+        { __vimceratopsPlayground: "settings", settings: playgroundPatch() },
+        "*",
+    )
+}
+
+function updateFieldModeWarning(): void {
+    const attribute = byId<HTMLInputElement>("fieldModeAttribute").checked
+    const ring = byId<HTMLInputElement>("ringEnabled").checked
+    fieldModeWarning.hidden =
+        attribute || ring || !customCssInput.value.trim()
+}
+
+let playgroundFrame = 0
+function schedulePlayground(): void {
+    updateFieldModeWarning()
+    if (playgroundFrame) return
+    playgroundFrame = requestAnimationFrame(() => {
+        playgroundFrame = 0
+        sendPlaygroundSettings()
+    })
+}
+
+window.addEventListener("message", event => {
+    if (event.source !== playground.contentWindow) return
+    const data = event.data
+    if (!data || data.__vimceratopsPlayground !== "ready") return
+    sendPlaygroundSettings()
+})
+
+// The initial "ready" message can be sent before this listener is installed.
+// Ping the iframe on every load; its content script replies with "ready".
+playground.addEventListener("load", () => {
+    playground.contentWindow?.postMessage(
+        { __vimceratopsPlayground: "ping" },
+        "*",
+    )
+})
+
+// The iframe can finish loading before options.js installs the listener
+// above. The parent load event waits for subframes, so ping again there.
+window.addEventListener("load", () => {
+    playground.contentWindow?.postMessage(
+        { __vimceratopsPlayground: "ping" },
+        "*",
+    )
+})
 
 /** Clear the save error and warn when the escape key is printable: that key
  * can no longer be typed in insert mode. */
@@ -207,8 +301,10 @@ function render(): void {
     byId<HTMLInputElement>("badgeEnabled").checked = settings.badgeEnabled
     byId<HTMLSelectElement>("badgePosition").value = settings.badgePosition
     byId<HTMLInputElement>("badgeShowSuffix").checked = settings.badgeShowSuffix
+    byId<HTMLInputElement>("ringEnabled").checked = settings.ringEnabled
     byId<HTMLInputElement>("fieldModeAttribute").checked =
         settings.fieldModeAttribute
+    customCssInput.value = settings.customCss ?? ""
     keymapsInput.value = JSON.stringify(settings.keymaps ?? {}, null, 2)
     escapeKeyInput.value =
         settings.insertEscapeKey === " " ? "<Space>" : settings.insertEscapeKey
@@ -217,6 +313,7 @@ function render(): void {
     renderSites()
     renderColours()
     clearDirty()
+    schedulePlayground()
 }
 
 function patternError(pattern: string): string | null {
@@ -314,7 +411,9 @@ function collect(insertEscapeKey: string): Partial<Settings> {
         badgePosition: byId<HTMLSelectElement>("badgePosition")
             .value as Settings["badgePosition"],
         badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
+        ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
         fieldModeAttribute: byId<HTMLInputElement>("fieldModeAttribute").checked,
+        customCss: customCssInput.value,
         sites: rules.map(rule => ({ ...rule })),
         badgeColours: colours,
         keymaps,
@@ -326,6 +425,15 @@ form.addEventListener("submit", event => {
     if (!dirty) return
     setError(keymapsError, null)
     setError(escapeKeyError, null)
+    setError(customCssError, null)
+    if (customCssInput.value.length > MAX_CUSTOM_CSS) {
+        setError(
+            customCssError,
+            `The stylesheet is too large (max ${cssLimitLabel()}).`,
+        )
+        setStatus("Not saved.", "error")
+        return
+    }
     const escapeKey = normaliseEscapeKey(escapeKeyInput.value)
     if (!escapeKey) {
         setError(
@@ -352,9 +460,69 @@ form.addEventListener("submit", event => {
     })
 })
 
-form.addEventListener("input", markDirty)
-form.addEventListener("change", markDirty)
+function onEdit(event?: Event): void {
+    // The file input only becomes a real edit after the file has been read.
+    if (event?.target === customCssFile) {
+        schedulePlayground()
+        return
+    }
+    markDirty()
+    schedulePlayground()
+}
+
+form.addEventListener("input", onEdit)
+form.addEventListener("change", onEdit)
 escapeKeyInput.addEventListener("input", updateEscapeKeyHint)
+
+customCssFile.addEventListener("change", async () => {
+    setError(customCssError, null)
+    const file = customCssFile.files?.[0]
+    if (!file) return
+    if (file.size > MAX_CUSTOM_CSS) {
+        setError(
+            customCssError,
+            `That file is too large (max ${cssLimitLabel()}).`,
+        )
+        customCssFile.value = ""
+        return
+    }
+    try {
+        const text = await file.text()
+        if (text.length > MAX_CUSTOM_CSS) {
+            setError(
+                customCssError,
+                `That stylesheet is too large (max ${cssLimitLabel()}).`,
+            )
+            customCssFile.value = ""
+            return
+        }
+        customCssInput.value = text
+        customCssFile.value = ""
+        markDirty()
+        schedulePlayground()
+    } catch (error) {
+        setError(
+            customCssError,
+            `Could not read the file: ${(error as Error).message}`,
+        )
+        customCssFile.value = ""
+    }
+})
+
+byId<HTMLButtonElement>("customCssClear").addEventListener("click", () => {
+    customCssInput.value = ""
+    setError(customCssError, null)
+    markDirty()
+    schedulePlayground()
+})
+
+byId<HTMLButtonElement>("playground-reset").addEventListener("click", () => {
+    try {
+        playground.contentWindow?.location.reload()
+    } catch (_) {
+        playground.src = "playground.html?playground=1"
+    }
+})
 
 byId<HTMLButtonElement>("site-add").addEventListener("click", addRule)
 sitePattern.addEventListener("keydown", event => {
@@ -375,6 +543,7 @@ byId<HTMLButtonElement>("keymaps-example").addEventListener("click", () => {
     keymapsInput.value = JSON.stringify(EXAMPLE_KEYMAPS, null, 2)
     setError(keymapsError, null)
     markDirty()
+    schedulePlayground()
 })
 
 byId<HTMLButtonElement>("discard").addEventListener("click", () => {

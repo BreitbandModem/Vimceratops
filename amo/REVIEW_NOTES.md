@@ -23,14 +23,22 @@ Permissions and host access:
   text to the system clipboard as a convenience. Deletes and changes fill the
   in-page unnamed register only. There is no clipboard read.
 - `storage` keeps the extension's own settings locally: the global and per-site
-  switches, mode-badge styling and optional keymap overrides. It is
-  `browser.storage.local`, so nothing is synced or transmitted. The options
-  page writes the same object.
+  switches, mode-badge styling, an optional user stylesheet and optional keymap
+  overrides. It is `browser.storage.local`, so nothing is synced or
+  transmitted. The options page writes the same object.
+- The options page embeds a playground in an extension-page iframe. It loads
+  the same `content.js` bundle and receives the current unsaved form values
+  over an in-memory postMessage channel; nothing is written to storage by that
+  channel.
 
-There is no background page, no remote code, no eval and no network request.
-Settings are stored locally and never leave the browser. Password inputs and
-payment-card fields are deliberately excluded from activation by default; an
-explicit opt-in in the options page can include them.
+There is no background page, no remote code, no eval and no extension-initiated
+network request. Settings are stored locally and never leave the browser. A
+user-imported stylesheet is arbitrary CSS authored by the user; like any page
+stylesheet it can reference remote resources, but the extension itself does
+not fetch it and the options page only reads a file the user explicitly
+chooses. Password inputs and payment-card fields are deliberately excluded
+from activation by default; an explicit opt-in in the options page can include
+them.
 
 The production bundle is built with esbuild. A source archive with exact build
 instructions is attached. The engine is derived from Tridactyl (Apache-2.0)

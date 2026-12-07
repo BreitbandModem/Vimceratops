@@ -8,6 +8,7 @@
 
 import { state } from "./state"
 import { isEnabledFor, settings } from "./settings"
+import { IS_PLAYGROUND } from "./frame"
 
 const TEXT_INPUT_TYPES = new Set([
     "text",
@@ -177,8 +178,9 @@ export function editorTarget(
  * paths (tests, prompts). */
 export function getCurrentEditor(): HTMLElement | null {
     // Defence in depth: even a command invoked outside the key handlers (a
-    // test hook, a future commandline) must not touch a denied site.
-    if (!isEnabledFor(location.hostname)) return null
+    // test hook, a future commandline) must not touch a denied site. The
+    // options-page playground is always allowed.
+    if (!IS_PLAYGROUND && !isEnabledFor(location.hostname)) return null
     if (state.editor && state.editor.isConnected) return state.editor
     const active = deepActiveElement()
     if (isEditableElement(active)) {

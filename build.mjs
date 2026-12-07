@@ -25,6 +25,7 @@ if (test) {
 await cp("LICENSE", `${outdir}/LICENSE`)
 await cp("NOTICE.md", `${outdir}/NOTICE.md`)
 await cp("extension/options.html", `${outdir}/options.html`)
+await cp("extension/playground.html", `${outdir}/playground.html`)
 await mkdir(`${outdir}/icons`, { recursive: true })
 for (const size of [16, 32, 48, 96, 128])
   await cp(

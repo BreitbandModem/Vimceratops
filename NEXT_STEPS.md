@@ -123,7 +123,9 @@ new defaults reach existing users):
 | `badgePosition` | `"bottom-right" \| "bottom-left" \| "top-right" \| "top-left"` | `"bottom-right"` | Badge corner. |
 | `badgeColours` | `Partial<Record<Mode, string>>` | `{}` (theme palette) | Per-mode background colour; text contrast is computed. |
 | `badgeShowSuffix` | boolean | `true` | Show pending keys/counts in the badge. |
-| `fieldModeAttribute` | boolean | `true` | Expose the active mode as `data-vimceratops-field-mode` for user styling. |
+| `ringEnabled` | boolean | `true` | Draw a mode-coloured ring around the focused editor. |
+| `fieldModeAttribute` | boolean | `true` | Expose the active mode as `data-vimceratops-field-mode` and `--vimceratops-mode-colour` for user styling. The ring publishes it automatically. |
+| `customCss` | string | `""` | User stylesheet injected into enabled pages; empty means off. Capped at 256 KB. |
 | `debug` | boolean | `false` | `console.info` activation/release logs. |
 | `keymaps` | `Partial<Record<Mode, Record<string, string>>>` | `{}` | Overrides merged over the defaults; an empty command removes a mapping. |
 
@@ -137,26 +139,38 @@ new defaults reach existing users):
   handler refuses a denied site) and `target.ts` (sensitive-field opt-in).
   Key and focus handlers cannot edit a denied site.
 - `ui.ts` applies badge visibility, corner, suffix and per-mode colour at paint
-  time; the field-mode attribute is optional.
+  time; the field-mode attribute and mode-colour variable are optional. The
+  badge exposes stable classes and label spans for custom CSS, enforces
+  `badgeEnabled` above stylesheets, and hides while hovered.
+- `style.ts` injects the built-in ring and the user stylesheet into enabled
+  frames; `content.ts` reapplies them on storage changes and skips denied
+  sites. The ring uses the mode colour and a dashed outline for pending states.
+- `frame.ts` marks the options-page playground as a top-level, always-enabled
+  frame. `playground.html` loads the real `content.js`; the options page sends
+  unsaved settings to it in memory, so the real badge, field ring, commandline
+  and keymaps can be tested live.
 - `keymaps.ts` rebuilds normal/visual/line/operator/insert maps after settings
   change; keys and commands are validated before storage.
-- `extension/options.html` + `src/options.ts` cover General, Sites, Badge and
-  advanced JSON keymaps, with switch toggles, an insert-example button, inline
-  help for the field-mode attribute, a configurable insert-mode escape key,
-  and a sticky save bar with an unsaved marker and **Discard changes**. The
-  manifest declares `storage` and `options_ui`; `build.mjs` bundles the page.
+- `extension/options.html` + `src/options.ts` cover General, Sites, Appearance,
+  Playground, Custom CSS and advanced JSON keymaps, with switch
+  toggles, an insert-example button, inline help for the field-mode attribute,
+  file import, a configurable insert-mode escape key, and a sticky save bar
+  with an unsaved marker and **Discard changes**. The manifest declares
+  `storage` and `options_ui`; `build.mjs` bundles the pages.
   `COMMANDS.md` is the user-facing command reference linked from the page and
   README.
 - Tests: `tests/settings.test.ts` (matching, sanitising, merge, validation),
-  the password opt-in in `tests/target.test.ts`, and
-  `e2e/editor_settings.local.test.ts` (denied site passes keys through,
-  re-enable, sensitive opt-in, badge position/colour/visibility).
+  `tests/style.test.ts`, `tests/badge.test.ts`, the password opt-in in
+  `tests/target.test.ts`, and `e2e/editor_settings.local.test.ts` (denied site
+  passes keys through, re-enable, sensitive opt-in, badge settings, playground
+  and custom CSS).
 - `extension/test.js` exposes `tri.settings` and clears settings between e2e
   tests.
 
 Remaining follow-ups: MV2 `browser_action` popup (global and "disable on this
-site"), JSON export/import, a GUI keybinding editor, CSS-variable theming of
-the badge/commandline, and per-site sensitive-field overrides.
+site"), JSON export/import, a GUI keybinding editor, named/multiple custom
+themes, CSS-variable theming of the commandline, and per-site sensitive-field
+overrides.
 
 
 ### P2. Cross-frame commandline (done)

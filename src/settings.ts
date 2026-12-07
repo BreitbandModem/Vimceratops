@@ -49,9 +49,13 @@ export interface Settings {
     badgeColours: Partial<Record<Mode, string>>
     /** Show pending keys and counts in the badge. */
     badgeShowSuffix: boolean
+    /** Draw a mode-coloured ring around the focused editor. */
+    ringEnabled: boolean
     /** Expose the active mode as `data-vimceratops-field-mode`, a styling
      * hook for user CSS (rings, caret colour, borders, ...). */
     fieldModeAttribute: boolean
+    /** A user stylesheet injected into enabled pages. Empty means off. */
+    customCss: string
     /** Log activation, release and mode transitions to the console. */
     debug: boolean
     /** Advanced map overrides; an empty command removes a mapping. */
@@ -70,7 +74,9 @@ export const DEFAULT_SETTINGS: Settings = {
     badgePosition: "bottom-right",
     badgeColours: {},
     badgeShowSuffix: true,
+    ringEnabled: true,
     fieldModeAttribute: true,
+    customCss: "",
     debug: false,
     keymaps: {},
 }
@@ -102,6 +108,10 @@ const PROMPT_COMMAND = /^prompt_search\s+(forward|backward)$/
 const VIM_COMMAND = /^vim\.[A-Za-z0-9_]+(?:\s.*)?$/
 
 export const SETTINGS_STORAGE_KEY = "settings"
+
+/** Maximum size of a user stylesheet, in characters. Large enough for a full
+ * theme and small enough to keep `browser.storage.local` comfortable. */
+export const MAX_CUSTOM_CSS = 256 * 1024
 
 export const settings: Settings = clone(DEFAULT_SETTINGS)
 
@@ -279,6 +289,7 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         "escapeReleases",
         "badgeEnabled",
         "badgeShowSuffix",
+        "ringEnabled",
         "fieldModeAttribute",
         "debug",
     ] as const
@@ -295,6 +306,11 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         result.badgeColours = sanitizeColours(value.badgeColours)
     if (isRecord(value.keymaps))
         result.keymaps = sanitizeKeymaps(value.keymaps)
+    if (
+        typeof value.customCss === "string" &&
+        value.customCss.length <= MAX_CUSTOM_CSS
+    )
+        result.customCss = value.customCss
     const escapeKey = normaliseEscapeKey(value.insertEscapeKey)
     if (escapeKey) result.insertEscapeKey = escapeKey
     return result
@@ -344,6 +360,16 @@ function storageArea(): any {
     }
 }
 
+/** `onChanged` lives on the storage namespace, not on the StorageArea. */
+function storageChanged(): any {
+    try {
+        if (typeof browser === "undefined") return null
+        return browser.storage?.onChanged ?? null
+    } catch (_) {
+        return null
+    }
+}
+
 declare const browser: any
 
 /** Persist a patch and apply it to the live object. */
@@ -368,8 +394,10 @@ async function initialise(): Promise<void> {
     } catch (_) {
         // Unavailable storage leaves the defaults in place.
     }
+    const changed = storageChanged()
+    if (!changed) return
     try {
-        storage.onChanged.addListener(
+        changed.addListener(
             (changes: Record<string, any>, area: string) => {
                 if (area !== "local" || !changes[SETTINGS_STORAGE_KEY]) return
                 const change = changes[SETTINGS_STORAGE_KEY]

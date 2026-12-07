@@ -12,7 +12,9 @@
  * page already controls; this channel must not carry privileged data.
  */
 
-const TOP = window.top === window
+import { IS_TOP } from "./frame"
+
+const TOP = IS_TOP
 /** How long a child waits for the top frame to acknowledge an open request
  * before falling back to a local prompt. Privileged top documents (e.g. the
  * PDF viewer) do not get a content script and cannot answer. */

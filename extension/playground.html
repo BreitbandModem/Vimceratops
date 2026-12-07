@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vimceratops playground</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bg: #f7f6f3;
+            --surface: #ffffff;
+            --text: #1c1c1c;
+            --muted: #5c5c5c;
+            --border: #d8d5cf;
+            --accent: #1e66f5;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #171717;
+                --surface: #202020;
+                --text: #eeeeee;
+                --muted: #a8a8a8;
+                --border: #3a3a3a;
+                --accent: #7aa2ff;
+            }
+        }
+        * { box-sizing: border-box; }
+        html, body { min-height: 100%; }
+        body {
+            margin: 0;
+            padding: 16px;
+            background: var(--bg);
+            color: var(--text);
+            font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        main {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 100%;
+        }
+        .hint {
+            margin: 0;
+            color: var(--muted);
+            font-size: 12px;
+        }
+        kbd {
+            padding: 1px 5px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--surface);
+            font: inherit;
+        }
+        code {
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            font-family: ui-monospace, monospace;
+        }
+        textarea {
+            flex: 1 1 auto;
+            width: 100%;
+            min-height: 150px;
+            padding: 12px;
+            resize: none;
+            color: inherit;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font: 14px/1.55 ui-monospace, monospace;
+            /* The built-in ring or the user stylesheet is the focus cue. */
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <p class="hint">
+            Click the text box, then press <kbd>Escape</kbd> for normal mode.
+            Try <code>dw</code>, <code>ciw</code>, <code>v</code>,
+            <code>V</code> or <code>/</code>. Unsaved settings and custom CSS
+            from the options page apply live.
+        </p>
+        <textarea id="playground-editor" spellcheck="false">The quick brown fox jumps over the lazy dog.
+Second line: try ciw, dw, yy, p, or /fox.
+Third line: visual mode works too.
+
+This playground runs the real Vimceratops content script.</textarea>
+    </main>
+    <script src="content.js"></script>
+</body>
+</html>

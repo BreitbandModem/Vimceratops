@@ -23,6 +23,7 @@ import { dispatchExstr, setMode } from "./router"
 import { deepActiveElement, editorTarget, noteEditor } from "./target"
 import { isEditorBlockableKey } from "./vim/modes"
 import {
+    applyStored,
     isEnabledFor,
     onSettingsChanged,
     settings,
@@ -30,6 +31,8 @@ import {
 } from "./settings"
 import * as ui from "./ui"
 import { isCommandlineElement } from "./commandline"
+import { IS_PLAYGROUND } from "./frame"
+import { applyCustomCss, applyRingStyles } from "./style"
 import "./testhook"
 
 const UI_TARGETS =
@@ -46,6 +49,19 @@ let ready = false
 
 function log(...args: unknown[]): void {
     if (settings.debug) console.info("[vimceratops]", ...args)
+}
+
+/** The playground embedded by the options page must run even when the global
+ * switch or a site rule would deny a normal page. */
+function allowed(): boolean {
+    return IS_PLAYGROUND || isEnabledFor(location.hostname)
+}
+
+/** Apply the built-in ring and the user's stylesheet in enabled frames. */
+function syncStyles(): void {
+    const enabled = allowed()
+    applyRingStyles(enabled && settings.ringEnabled)
+    applyCustomCss(enabled ? settings.customCss : "")
 }
 
 function isEscape(event: KeyboardEvent): boolean {
@@ -107,7 +123,7 @@ function armPendingTimeout(): void {
 function activate(target: HTMLElement): void {
     // Settings may deny this site (global switch or a site rule), or may not
     // have loaded yet. Refusing here keeps every later handler honest.
-    if (!ready || !isEnabledFor(location.hostname)) return
+    if (!ready || !allowed()) return
     noteEditor(target)
     if (active) return
     active = true
@@ -367,25 +383,54 @@ window.addEventListener("keydown", onKeyDown, true)
 window.addEventListener("keypress", onKeyPress, true)
 
 function activateIfFocused(): void {
-    if (!ready || active || !isEnabledFor(location.hostname)) return
+    if (!ready || active || !allowed()) return
     if (!document.hasFocus()) return
     const target = editorTarget(deepActiveElement(), { selection: false })
     if (target) activate(target)
 }
 
+function notifyPlaygroundReady(): void {
+    if (!IS_PLAYGROUND || window.parent === window) return
+    try {
+        window.parent.postMessage({ __vimceratopsPlayground: "ready" }, "*")
+    } catch (_) {
+        // A detached playground has no parent to answer.
+    }
+}
+
+if (IS_PLAYGROUND) {
+    // The options page owns the playground. Settings arrive in memory only;
+    // they are never written to storage by this channel.
+    window.addEventListener("message", event => {
+        if (event.source !== window.parent) return
+        const data = event.data
+        if (!data) return
+        if (data.__vimceratopsPlayground === "ping") {
+            notifyPlaygroundReady()
+            return
+        }
+        if (data.__vimceratopsPlayground !== "settings") return
+        if (data.settings && typeof data.settings === "object")
+            applyStored(data.settings)
+    })
+}
+
 function boot(): void {
     void settingsReady.then(() => {
         ready = true
+        syncStyles()
         activateIfFocused()
         ui.render()
         log("loaded on", location.href)
+        notifyPlaygroundReady()
     })
 }
 
 // The options page writes storage; a live tab must react without a reload.
 onSettingsChanged(() => {
+    syncStyles()
     if (!ready) return
-    if (!isEnabledFor(location.hostname)) {
+    if (!allowed()) {
         if (active) deactivate()
         ui.render()
         return
