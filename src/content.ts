@@ -20,7 +20,7 @@ import {
 import { Keymap, matchKeymap } from "./keymap"
 import { insertKeymap, modeKeymaps } from "./keymaps"
 import { dispatchExstr, setMode } from "./router"
-import { editorTarget, noteEditor } from "./target"
+import { deepActiveElement, editorTarget, noteEditor } from "./target"
 import { isEditorBlockableKey } from "./vim/modes"
 import { settings } from "./settings"
 import * as ui from "./ui"
@@ -99,15 +99,15 @@ function deactivate(): void {
     if (!active) return
     active = false
     state.mode = "insert"
-    resetPending()
     ui.setActive(false)
+    resetPending()
 }
 
 function release(): void {
-    resetPending()
-    state.mode = "insert"
     active = false
+    state.mode = "insert"
     ui.setActive(false)
+    resetPending()
     const focused = document.activeElement as HTMLElement | null
     if (focused && typeof focused.blur === "function") focused.blur()
     console.info(
@@ -210,7 +210,13 @@ function onKeyDown(event: KeyboardEvent): void {
     if (isCommandlineElement(eventTarget)) return
     if (!active && isBodyTarget(eventTarget)) return
 
-    const target = editorTarget(eventTarget)
+    // The selection fallback is only trustworthy once this frame is already
+    // editing: after a release it would hand the next page key back to the
+    // editor that still owns the last caret. UI targets such as links and
+    // menus are always page focus and must release the layer instead.
+    const target = editorTarget(eventTarget, {
+        selection: active && !isUiTarget(eventTarget),
+    })
     if (!target) {
         if (active && isUiTarget(eventTarget)) deactivate()
         return
@@ -280,9 +286,12 @@ document.addEventListener(
     event => {
         const eventTarget = eventElement(event)
         if (isCommandlineElement(eventTarget)) return
-        const target = editorTarget(eventTarget)
+        // Focus events must resolve the element they actually targeted. The
+        // selection fallback would attribute focus that moved to the page to
+        // the editor the user just left, keeping the badge on its old mode.
+        const target = editorTarget(eventTarget, { selection: false })
         if (target) activate(target)
-        else if (isUiTarget(eventTarget)) deactivate()
+        else if (active && isUiTarget(eventTarget)) deactivate()
     },
     true,
 )
@@ -292,9 +301,40 @@ document.addEventListener(
     event => {
         const eventTarget = eventElement(event)
         if (isCommandlineElement(eventTarget)) return
-        const target = editorTarget(eventTarget)
+        const target = editorTarget(eventTarget, { selection: false })
         if (target) activate(target)
         else if (active) deactivate()
+    },
+    true,
+)
+
+document.addEventListener(
+    "focusout",
+    event => {
+        if (!active) return
+        const next = (event as FocusEvent).relatedTarget as Element | null
+        if (next) {
+            if (
+                isCommandlineElement(next) ||
+                editorTarget(next, { selection: false })
+            )
+                return
+            // A page control took focus (e.g. Tab to a link). Non-control
+            // wrappers are left to focusin: Notion focuses an overlay while
+            // the caret stays in a block.
+            if (isUiTarget(next)) deactivate()
+            return
+        }
+        // No related target means focus went to the document or left the
+        // window entirely. Wait for that to settle: a tab switch must keep
+        // the mode, while an editor that lost focus on the page must not.
+        // Re-resolve the active element because focus may have moved again
+        // (e.g. from blank space into another field) before this runs.
+        setTimeout(() => {
+            if (!active || !document.hasFocus()) return
+            if (!editorTarget(deepActiveElement(), { selection: false }))
+                deactivate()
+        }, 0)
     },
     true,
 )

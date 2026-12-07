@@ -42,6 +42,10 @@ const HEARTBEAT_MS = 1000
 
 let badge: HTMLDivElement | null = null
 let active = false
+/** Whether this frame's document currently owns keyboard focus. A child
+ * frame that lost focus to the page must stop advertising its last mode:
+ * the top frame otherwise keeps the badge alive from its heartbeat. */
+let focused = true
 let external: { mode: Mode; suffix: string; at: number } | null = null
 let heartbeat: ReturnType<typeof setInterval> | undefined
 
@@ -89,7 +93,7 @@ function publish(): void {
         window.top?.postMessage(
             {
                 __vimceratops: "status",
-                active,
+                active: active && focused,
                 mode: state.mode,
                 suffix: state.suffix,
             },
@@ -132,18 +136,18 @@ export function render(): void {
         // The child frame has no visible badge of its own, but it owns the
         // ring for any editor it hosts: publish that locally, then mirror
         // the state to the top frame for the badge.
-        syncFieldMode(active ? state.mode : null)
+        syncFieldMode(active && focused ? state.mode : null)
         publish()
         return
     }
     ensureBadge()
     const fresh = external && Date.now() - external.at < EXTERNAL_TTL
-    const useExternal = !!fresh && (!active || !document.hasFocus())
+    const useExternal = !!fresh && (!active || !focused)
     if (useExternal && external) {
         paint(external.mode, external.suffix)
         return
     }
-    if (active && document.hasFocus()) {
+    if (active && focused) {
         paint(state.mode, state.suffix)
         return
     }
@@ -173,5 +177,13 @@ if (TOP) {
     }, HEARTBEAT_MS)
 }
 
-window.addEventListener("focus", render)
-window.addEventListener("blur", render)
+window.addEventListener("focus", () => {
+    focused = true
+    render()
+})
+window.addEventListener("blur", () => {
+    // Do not deactivate: the editor keeps its mode while the tab or another
+    // frame has focus. Just stop advertising it to the top frame.
+    focused = false
+    render()
+})

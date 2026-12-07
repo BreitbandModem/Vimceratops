@@ -70,6 +70,27 @@ describe("sensitive fields", () => {
         expect(editorTarget(rich)).toBe(rich)
     })
 
+    test("pointer and focus targets do not fall back to the selection", () => {
+        const rich = document.createElement("div")
+        rich.setAttribute("contenteditable", "true")
+        rich.textContent = "hello"
+        const link = document.createElement("a")
+        link.href = "#elsewhere"
+        link.textContent = "elsewhere"
+        document.body.append(rich, link)
+
+        const range = document.createRange()
+        range.selectNodeContents(rich)
+        range.collapse(true)
+        document.getSelection()?.addRange(range)
+
+        // Key events keep the fallback (Notion's wrapper needs it)...
+        expect(editorTarget(link)).toBe(rich)
+        // ...but a click/focus on the page must not resolve to the old field.
+        expect(editorTarget(link, { selection: false })).toBeNull()
+        expect(editorTarget(rich, { selection: false })).toBe(rich)
+    })
+
     test("other input types are still excluded as before", () => {
         expect(isEditableElement(input({ type: "checkbox" }))).toBe(false)
         expect(isEditableElement(input({ type: "hidden" }))).toBe(false)

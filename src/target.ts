@@ -142,18 +142,30 @@ function isBodyTarget(target: EventTarget | null): boolean {
     return target === document.body || target === document.documentElement
 }
 
+export interface EditorTargetOptions {
+    /** Fall back to the document selection when the event target is not
+     * itself editable. Key events inside Notion's block wrapper need this;
+     * pointer and focus events must not, or a click on the page resolves
+     * back to the editor the user just left. */
+    selection?: boolean
+}
+
 /** Resolve an editor from the element a key or pointer event targeted.
  *
  * The selection fallback is only used for a real element target. After a
  * release the next key targets <body>; that must stay outside the editor or
  * the first Escape would only re-enter the layer. */
-export function editorTarget(target: EventTarget | null): HTMLElement | null {
+export function editorTarget(
+    target: EventTarget | null,
+    options: EditorTargetOptions = {},
+): HTMLElement | null {
     const element = deepElement(elementOf(target))
     if (!element) return null
     if (isEditableElement(element)) return element
     const host = editingHost(element)
     if (host) return host
     if (isBodyTarget(target)) return null
+    if (options.selection === false) return null
     return selectionHost()
 }
 
