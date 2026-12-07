@@ -65,8 +65,8 @@ without touching the system clipboard; `p`/`P` paste it like a yank.
 | `vim.change_line` | Change the current line (`cc`). |
 | `vim.open_below` | Open a line below and enter insert (`o`). |
 | `vim.open_above` | Open a line above and enter insert (`O`). |
-| `vim.put_after` | Put after the caret (`p`). |
-| `vim.put_before` | Put before the caret (`P`). |
+| `vim.put_after` | Put at the caret, or below the line for a linewise register (`p`). |
+| `vim.put_before` | Put at the caret, or above the line for a linewise register (`P`). |
 | `vim.yank_to_line_end` | Yank to the end of the line (`Y`). |
 | `vim.undo` | Undo (`u`). |
 | `vim.redo` | Redo (`<C-r>`). |

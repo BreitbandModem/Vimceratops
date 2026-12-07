@@ -24,8 +24,9 @@ Working:
   `gg`/`G`, `D`, `x`, `dd`, `o`/`O`, visual/visual-line modes, operators and
   text objects.
 - Deletes and changes fill the unnamed register like Vim, so `p`/`P` paste
-  the removed text. Explicit yanks also copy to the system clipboard;
-  deletes stay register-only.
+  the removed text. A charwise register inserts at the caret with either key;
+  a linewise register goes below with `p` and above with `P`. Explicit yanks
+  also copy to the system clipboard; deletes stay register-only.
 - The Notion site policy: cross-block `j`/`k` via selection-anchored synthetic
   arrows, unit walks for `{`/`}`/`gg`/`G`, and `dd` via the page's own
   Backspace.

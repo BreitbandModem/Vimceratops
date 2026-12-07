@@ -32,11 +32,20 @@ afterEach(() => {
 })
 
 describe("put_after and put_before", () => {
-    test("paste charwise after the caret", () => {
+    test("paste charwise at the caret", () => {
         const editor = textarea("abc")
         expect(put_after(editor, "X")).toBe(true)
-        expect(editor.value).toBe("aXbc")
-        expect(editor.selectionStart).toBe(2)
+        expect(editor.value).toBe("Xabc")
+        expect(editor.selectionStart).toBe(1)
+    })
+
+    test("charwise p and P paste at the same caret position", () => {
+        for (const paste of [put_after, put_before]) {
+            const editor = textarea("abc", 1)
+            expect(paste(editor, "X")).toBe(true)
+            expect(editor.value).toBe("aXbc")
+            expect(editor.selectionStart).toBe(2)
+        }
     })
 
     test("paste charwise at the end", () => {
@@ -131,12 +140,12 @@ describe("selectUnitContent", () => {
 })
 
 describe("rich editors", () => {
-    test("put_after inserts after the caret character", () => {
+    test("put_after inserts at the caret", () => {
         const editor = rich("<p>one</p>")
         const paragraph = editor.querySelector("p")
         caretAt(paragraph.firstChild, 1)
         expect(put_after(editor, "X")).toBe(true)
-        expect(paragraph.textContent).toBe("onXe")
+        expect(paragraph.textContent).toBe("oXne")
     })
 
     test("open_below splits a block and leaves an empty line below", async () => {

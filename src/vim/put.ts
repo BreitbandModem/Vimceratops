@@ -243,6 +243,10 @@ async function putRichLinewise(e: HTMLElement, text: string, before: boolean): P
     return true
 }
 
+/** Paste a register at the caret. `before` only selects the side for a
+ * linewise register: a browser caret is a thin insertion point between
+ * characters, not Vim's block caret on one, so charwise `p` and `P` both
+ * insert where the caret is instead of `p` landing one character right. */
 function put(e: HTMLElement, text?: string, linewise = false, before = false): boolean | Promise<boolean> {
     if (!e || text === undefined) return false
     if (e.isContentEditable) {
@@ -250,13 +254,6 @@ function put(e: HTMLElement, text?: string, linewise = false, before = false): b
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
         selection.collapse(selection.focusNode, selection.focusOffset)
-        if (!before) {
-            const node = selection.anchorNode
-            const offset = selection.anchorOffset
-            selection.modify("move", "forward", "character")
-            if (!selection.anchorNode || !e.contains(selection.anchorNode))
-                selection.setBaseAndExtent(node, offset, node, offset)
-        }
         return insertText(e, text)
     }
     return applyToElem(e, input => {
@@ -270,19 +267,18 @@ function put(e: HTMLElement, text?: string, linewise = false, before = false): b
             const newline = input.value.indexOf("\n", caret)
             position = before ? lineStart : newline < 0 ? input.value.length : newline + 1
             if (!before && newline < 0) insertion = "\n" + text.replace(/\n$/, "")
-        } else if (!before) {
-            const newline = input.value.indexOf("\n", caret)
-            position = Math.min(caret + 1, newline < 0 ? input.value.length : newline)
         }
         input.setSelectionRange(position, position)
         return input.ownerDocument.execCommand("insertText", false, insertion)
     })
 }
 
-/** Paste the unnamed register after the caret or below its line. */
+/** Paste the unnamed register at the caret, or below its line when
+ * linewise. */
 export const put_after = (e: HTMLElement, text?: string, linewise?: boolean) =>
     put(e, text, linewise, false)
 
-/** Paste the unnamed register before the caret or above its line. */
+/** Paste the unnamed register at the caret, or above its line when
+ * linewise. */
 export const put_before = (e: HTMLElement, text?: string, linewise?: boolean) =>
     put(e, text, linewise, true)

@@ -43,7 +43,7 @@ async function yankWord(driver: Driver) {
     await driver.actions().sendKeys("i", "w").perform()
 }
 
-test("characterwise p inserts after the current character and P before it", async () => {
+test("characterwise p and P both insert at the caret", async () => {
     const driver = await getDriver()
     await openEditor(driver)
     await yankWord(driver)
@@ -55,7 +55,7 @@ test("characterwise p inserts after the current character and P before it", asyn
     `)
     await reset()
     await driver.actions().sendKeys("p").perform()
-    expect(await driver.findElement(By.id("dest")).getAttribute("value")).toBe("abXcd")
+    expect(await driver.findElement(By.id("dest")).getAttribute("value")).toBe("aXbcd")
     await reset()
     await driver.actions().sendKeys("P").perform()
     expect(await driver.findElement(By.id("dest")).getAttribute("value")).toBe("aXbcd")
@@ -73,8 +73,10 @@ test("characterwise p preserves surrounding rich-text formatting and Undo", asyn
         return editor.innerHTML
     `)
     await driver.actions().sendKeys("p").perform()
-    expect(await driver.executeScript<string>('return document.getElementById("rich").innerHTML'))
-        .toBe('<strong>bold</strong> wXord')
+    // Firefox serialises the leading space before the inserted text as
+    // &nbsp; to keep it in the contenteditable.
+    expect((await driver.executeScript<string>('return document.getElementById("rich").innerHTML'))
+        .replace(/&nbsp;|\u00a0/g, " ")).toBe('<strong>bold</strong> Xword')
     expect(await driver.executeScript<boolean>('return document.execCommand("undo")')).toBe(true)
     expect(await driver.executeScript<string>('return document.getElementById("rich").innerHTML')).toBe(before)
 })
