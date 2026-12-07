@@ -48,10 +48,10 @@ Working:
   per-mode colours, a custom stylesheet, a live playground and advanced keymap
   overrides. Stored locally; see [Settings](#settings).
 - Exposes `<html data-vimceratops-field-mode="…">` in the frame that owns
-  the active editor as a styling hook. A user theme can draw a focus ring,
-  recolour the caret, change a border or background, or use the mode in any
-  other CSS. The active mode colour is also published as
-  `--vimceratops-mode-colour`.
+  the active editor, and publishes the active mode colour as
+  `--vimceratops-mode-colour`. Custom CSS can use these for a caret colour,
+  borders, label styling or any other mode-dependent rule. The built-in
+  mode-coloured focus ring uses the same hook.
 
 Verified in this repo:
 
@@ -166,11 +166,11 @@ open tabs without a reload.
   settings and custom CSS apply live. The playground always runs, regardless
   of the global and per-site switches.
 - **Custom CSS (advanced)** — import a `.css` file or paste a stylesheet.
-  It is stored locally and injected into enabled pages. The active-mode hook
-  toggle lives here for custom CSS and external user stylesheets; the built-in
-  ring publishes the hook automatically.
-- **Keymaps (advanced)** — JSON overrides merged over the defaults, with an
-  **Insert an example** button to start from:
+  It is stored locally and injected into enabled pages. The active-mode
+  attribute and mode-colour variable are always exposed while an editor is
+  active, so custom CSS and external user stylesheets can use them.
+- **Keymaps (advanced)** — JSON overrides merged over the defaults, with a
+  foldable example to start from:
 
   ```json
   {
@@ -184,7 +184,10 @@ open tabs without a reload.
 
 The save bar stays visible while you scroll and marks unsaved changes until
 you save; Save is disabled while there is nothing to save. **Discard
-changes** restores the last saved settings without reloading the page.
+changes** restores the last saved settings without reloading the page. Each
+section also has a **Reset section** button that restores only that section's
+controls, so appearance can be reset without touching general settings; Save
+applies the reset.
 
 ## Release packaging
 
@@ -275,11 +278,9 @@ html[data-vimceratops-field-mode]
 }
 ```
 
-The built-in ring publishes the attribute automatically while it is on. When
-the ring is off, **Settings → Custom CSS (advanced) → Expose the active mode to
-custom CSS** keeps the attribute and colour variable available for custom CSS
-and external user stylesheets. If both are off and a stylesheet is present, the
-options page shows a warning because mode-dependent rules cannot match.
+The attribute and colour variable are always published while an editor is
+active, regardless of whether the built-in ring is on. Custom CSS and external
+user stylesheets can rely on them.
 
 `contrib/vimceratops.css` is a ready-to-import example adapted from a
 Tridactyl status theme: badge layout and colours, a mode-coloured caret and an
@@ -294,8 +295,9 @@ fighting over the attribute.
 The options page embeds the real content script in `playground.html`. It is a
 separate extension page in an iframe, so its editor, badge, commandline and
 stylesheet cannot touch the settings form. Unsaved form values are sent to it
-in memory; the embedded playground applies them without writing storage.
-Opening the playground in a new tab uses the saved settings instead.
+in memory; the embedded playground applies them without writing storage. The
+playground runs even when the global switch and site rules would deny a normal
+page.
 
 ## Tests
 

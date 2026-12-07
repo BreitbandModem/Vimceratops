@@ -49,6 +49,20 @@
             border-radius: 10px;
         }
         h2 { margin: 0 0 12px; font-size: 16px; }
+        .section-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .section-head h2 { margin: 0; }
+        .section-reset {
+            padding: 4px 9px;
+            color: var(--muted);
+            font-size: 12px;
+        }
+        .section-reset:hover { color: var(--text); border-color: var(--accent); }
         .row {
             display: flex;
             align-items: center;
@@ -188,12 +202,9 @@
             background: var(--bg);
         }
         .playground-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
-        .playground-actions .hint { margin: 0; }
-        .playground-actions a { color: var(--accent); }
         #customCss { min-height: 170px; resize: vertical; }
         .css-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
         .css-actions .hint { margin: 0; }
-        #field-mode-hint { margin: 4px 0 0; }
         input[type="file"] { max-width: 100%; font: inherit; color: var(--muted); }
         input[type="file"]::file-selector-button {
             padding: 7px 12px;
@@ -206,8 +217,6 @@
             cursor: pointer;
         }
         input[type="file"]::file-selector-button:hover { border-color: var(--accent); }
-        .keymap-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
-        .keymap-actions .hint { margin: 0; }
         .actions {
             position: sticky;
             bottom: 12px;
@@ -269,7 +278,12 @@
         </header>
         <form id="settings" autocomplete="off">
             <section>
-                <h2>General</h2>
+                <div class="section-head">
+                    <h2>General</h2>
+                    <button type="button" class="section-reset"
+                            data-reset="general"
+                            title="Restore this section's defaults; save to apply.">Reset section</button>
+                </div>
                 <label class="row"><span>Enable Vimceratops</span>
                     <span class="switch"><input type="checkbox" role="switch" id="enabled"><span class="track"><span class="thumb"></span></span></span>
                 </label>
@@ -302,7 +316,12 @@
             </section>
 
             <section>
-                <h2>Sites</h2>
+                <div class="section-head">
+                    <h2>Sites</h2>
+                    <button type="button" class="section-reset"
+                            data-reset="sites"
+                            title="Clear the site rules; save to apply.">Reset section</button>
+                </div>
                 <p class="hint">
                     First match wins. Use <code>example.com</code> for one host,
                     <code>*.example.com</code> for a domain and its subdomains, or
@@ -322,7 +341,12 @@
             </section>
 
             <section>
-                <h2>Appearance</h2>
+                <div class="section-head">
+                    <h2>Appearance</h2>
+                    <button type="button" class="section-reset"
+                            data-reset="appearance"
+                            title="Restore badge and ring defaults; save to apply.">Reset section</button>
+                </div>
                 <label class="row"><span>Show the mode badge</span>
                     <span class="switch"><input type="checkbox" role="switch" id="badgeEnabled"><span class="track"><span class="thumb"></span></span></span>
                 </label>
@@ -355,33 +379,28 @@
                         src="playground.html?playground=1"></iframe>
                 <div class="playground-actions">
                     <button type="button" id="playground-reset">Reset playground</button>
-                    <a href="playground.html?playground=1" target="_blank"
-                       rel="noreferrer">Open in a new tab</a>
                 </div>
             </section>
 
             <section>
-                <h2>Custom CSS (advanced)</h2>
+                <div class="section-head">
+                    <h2>Custom CSS (advanced)</h2>
+                    <button type="button" class="section-reset"
+                            data-reset="customCss"
+                            title="Clear the custom stylesheet; save to apply.">Reset section</button>
+                </div>
                 <p class="hint">
                     Applied after the badge settings above. Use
                     <code>!important</code> to override the badge's position,
                     colours or size. Empty means off. The playground above
                     shows the result live.
                 </p>
-                <label class="row"><span>Expose the active mode to custom CSS</span>
-                    <span class="switch"><input type="checkbox" role="switch" id="fieldModeAttribute"><span class="track"><span class="thumb"></span></span></span>
-                </label>
-                <p id="field-mode-hint" class="hint">
-                    The built-in ring publishes this automatically. Keep it on
-                    to use
+                <p class="hint">
+                    While an editor is active, the extension always sets
                     <code>&lt;html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char"&gt;</code>
-                    and <code>--vimceratops-mode-colour</code> in custom CSS
-                    when the ring is off. This also works with external user
-                    stylesheets.
-                </p>
-                <p id="field-mode-warning" class="error" hidden>
-                    Custom CSS is loaded, but the active-mode hook is off; ring
-                    and mode-variable rules will not match.
+                    and <code>--vimceratops-mode-colour</code> in the document
+                    that owns it. The built-in ring uses the same hook, and
+                    external user stylesheets can use it too.
                 </p>
                 <textarea id="customCss" rows="12" spellcheck="false"
                           placeholder="/* Your Vimceratops theme… */"></textarea>
@@ -392,7 +411,7 @@
                 </div>
                 <p id="customCssError" class="error" hidden></p>
                 <details class="help">
-                    <summary>Selectors and a ring example</summary>
+                    <summary>Selectors and examples</summary>
                     <p>
                         The badge has <code>#vimceratops-mode</code>,
                         <code>.vimceratops-badge</code>,
@@ -437,7 +456,12 @@ html[data-vimceratops-field-mode]
             </section>
 
             <section>
-                <h2>Keymaps (advanced)</h2>
+                <div class="section-head">
+                    <h2>Keymaps (advanced)</h2>
+                    <button type="button" class="section-reset"
+                            data-reset="keymaps"
+                            title="Clear the keymap overrides; save to apply.">Reset section</button>
+                </div>
                 <p class="hint">
                     JSON overrides, merged over the defaults. Keys use the usual map
                     syntax (<code>gg</code>, <code>&lt;C-u&gt;</code>); commands are
@@ -449,10 +473,25 @@ html[data-vimceratops-field-mode]
                     for every <code>vim.*</code> command and motion name.
                 </p>
                 <textarea id="keymaps" rows="10" spellcheck="false"></textarea>
-                <div class="keymap-actions">
-                    <button type="button" id="keymaps-example">Insert an example</button>
-                    <span class="hint">Adds <code>H</code>/<code>L</code> word motions and removes <code>%</code>.</span>
-                </div>
+                <details class="help" id="keymaps-example">
+                    <summary>Example keymaps</summary>
+                    <p>
+                        Adds <code>H</code>/<code>L</code> word motions and
+                        removes <code>%</code>. Use this shape in the editor
+                        above.
+                    </p>
+                    <pre><code>{
+  "normal": {
+    "H": "vim.backward_word",
+    "L": "vim.forward_word",
+    "%": ""
+  },
+  "visual": {
+    "H": "vim.visual_backward_word",
+    "L": "vim.visual_forward_word"
+  }
+}</code></pre>
+                </details>
                 <p id="keymaps-error" class="error" hidden></p>
             </section>
 

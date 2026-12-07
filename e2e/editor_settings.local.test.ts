@@ -220,23 +220,6 @@ test("badge settings control position and colour", async () => {
     expect((await badge())?.display ?? "missing").toBe("none")
     // Hiding the badge does not turn off the theme attribute.
     expect(await fieldMode()).toBe("normal")
-
-    await session.settings({
-        fieldModeAttribute: false,
-        ringEnabled: false,
-    })
-    await session.driver.get(pages.url("/"))
-    await session.waitFor("the test config to apply", async () =>
-        session.execute<boolean>(
-            'return document.documentElement.dataset.vimceratopsTestReady === "1"',
-        ),
-    )
-    await focusEditor("editor", 0)
-    await session.press(Key.F8)
-    await session.press("x")
-    await session.waitForText("editor", "lpha beta")
-    expect((await badge())?.display ?? "missing").toBe("none")
-    expect(await fieldMode()).toBeNull()
 })
 
 test("custom CSS and badge classes apply to the live badge", async () => {
@@ -245,7 +228,6 @@ test("custom CSS and badge classes apply to the live badge", async () => {
     await session.config({ x: "vim.delete_under_caret" })
     await session.settings({
         badgeEnabled: true,
-        fieldModeAttribute: true,
         badgeColours: { normal: "#ff0000" },
         customCss: css,
     })
@@ -282,7 +264,6 @@ test("the badge hides while hovered", async () => {
     await session.config({ x: "vim.delete_under_caret" })
     await session.settings({
         badgeEnabled: true,
-        fieldModeAttribute: true,
         customCss: "",
     })
     await session.open(pages.url("/"), "editor")
@@ -359,7 +340,6 @@ test("the built-in ring follows the ring setting and publishes the hook", async 
     await session.config()
     await session.settings({
         ringEnabled: false,
-        fieldModeAttribute: true,
         customCss: "",
     })
     await session.open(pages.url("/"), "editor")
@@ -370,7 +350,7 @@ test("the built-in ring follows the ring setting and publishes the hook", async 
     ).toBe(false)
     expect(await fieldMode()).toBe("normal")
 
-    await session.settings({ ringEnabled: true, fieldModeAttribute: false })
+    await session.settings({ ringEnabled: true })
     await session.open(pages.url("/"), "editor")
     expect(
         await session.execute<boolean>(
@@ -391,7 +371,6 @@ test("the playground runs the real editor with unsaved CSS", async () => {
         enabled: false,
         defaultEnabled: false,
         badgeEnabled: true,
-        fieldModeAttribute: true,
         customCss: "",
     })
     await session.driver.get(session.optionsUrl())
@@ -500,14 +479,47 @@ test("the options page saves settings", async () => {
         `),
     ).toBe(true)
 
-    await session.execute(
-        'document.getElementById("keymaps-example").click(); return true',
-    )
     expect(
         await session.execute<string>(
-            'return document.getElementById("keymaps").value',
+            'return document.getElementById("keymaps-example").textContent',
         ),
     ).toContain('"H": "vim.backward_word"')
+    await session.execute(`
+        document.getElementById("keymaps").value = JSON.stringify({
+            normal: {
+                H: "vim.backward_word",
+                L: "vim.forward_word",
+                "%": "",
+            },
+            visual: {
+                H: "vim.visual_backward_word",
+                L: "vim.visual_forward_word",
+            },
+        }, null, 2)
+        document.getElementById("keymaps").dispatchEvent(
+            new Event("input", { bubbles: true }),
+        )
+        return true
+    `)
+
+    // A section reset only touches that section's controls.
+    await session.execute(`
+        const colour = document.getElementById("colour-normal")
+        colour.value = "#ff0000"
+        colour.dispatchEvent(new Event("input", { bubbles: true }))
+        document.querySelector('[data-reset="appearance"]').click()
+        return true
+    `)
+    expect(
+        await session.execute<string>(
+            'return document.getElementById("colour-normal").value',
+        ),
+    ).toBe("#1e66f5")
+    expect(
+        await session.execute<boolean>(
+            'return document.getElementById("enabled").checked',
+        ),
+    ).toBe(false)
 
     await session.execute(
         'document.getElementById("settings").requestSubmit(); return true',

@@ -51,9 +51,6 @@ export interface Settings {
     badgeShowSuffix: boolean
     /** Draw a mode-coloured ring around the focused editor. */
     ringEnabled: boolean
-    /** Expose the active mode as `data-vimceratops-field-mode`, a styling
-     * hook for user CSS (rings, caret colour, borders, ...). */
-    fieldModeAttribute: boolean
     /** A user stylesheet injected into enabled pages. Empty means off. */
     customCss: string
     /** Log activation, release and mode transitions to the console. */
@@ -75,7 +72,6 @@ export const DEFAULT_SETTINGS: Settings = {
     badgeColours: {},
     badgeShowSuffix: true,
     ringEnabled: true,
-    fieldModeAttribute: true,
     customCss: "",
     debug: false,
     keymaps: {},
@@ -290,7 +286,6 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         "badgeEnabled",
         "badgeShowSuffix",
         "ringEnabled",
-        "fieldModeAttribute",
         "debug",
     ] as const
     for (const key of booleans)

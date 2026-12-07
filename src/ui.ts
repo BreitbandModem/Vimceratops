@@ -104,7 +104,7 @@ function positionBadge(element: HTMLDivElement): void {
 function syncFieldMode(mode: Mode | null): void {
     const root = document.documentElement
     if (!root) return
-    if (mode && (settings.ringEnabled || settings.fieldModeAttribute)) {
+    if (mode) {
         root.dataset.vimceratopsFieldMode = mode
         root.style.setProperty(
             "--vimceratops-mode-colour",

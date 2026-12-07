@@ -39,20 +39,6 @@ const MODE_LABELS: Record<Mode, string> = {
     char: "Char",
 }
 
-/** Example shown by the "Insert an example" button: two new mappings and one
- * removal, in the shape the advanced editor expects. */
-const EXAMPLE_KEYMAPS: KeymapOverrides = {
-    normal: {
-        H: "vim.backward_word",
-        L: "vim.forward_word",
-        "%": "",
-    },
-    visual: {
-        H: "vim.visual_backward_word",
-        L: "vim.visual_forward_word",
-    },
-}
-
 type StatusKind = "info" | "error" | "unsaved"
 
 let dirty = false
@@ -80,7 +66,6 @@ const escapeKeyWarning = byId<HTMLParagraphElement>("escape-key-warning")
 const customCssInput = byId<HTMLTextAreaElement>("customCss")
 const customCssFile = byId<HTMLInputElement>("customCssFile")
 const customCssError = byId<HTMLParagraphElement>("customCssError")
-const fieldModeWarning = byId<HTMLParagraphElement>("field-mode-warning")
 const playground = byId<HTMLIFrameElement>("playground")
 const colourInputs = new Map<Mode, HTMLInputElement>()
 
@@ -145,7 +130,6 @@ function playgroundPatch(): Partial<Settings> {
             .value as Settings["badgePosition"],
         badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
         ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
-        fieldModeAttribute: byId<HTMLInputElement>("fieldModeAttribute").checked,
         customCss: customCssInput.value,
         badgeColours: colours,
     }
@@ -168,16 +152,8 @@ function sendPlaygroundSettings(): void {
     )
 }
 
-function updateFieldModeWarning(): void {
-    const attribute = byId<HTMLInputElement>("fieldModeAttribute").checked
-    const ring = byId<HTMLInputElement>("ringEnabled").checked
-    fieldModeWarning.hidden =
-        attribute || ring || !customCssInput.value.trim()
-}
-
 let playgroundFrame = 0
 function schedulePlayground(): void {
-    updateFieldModeWarning()
     if (playgroundFrame) return
     playgroundFrame = requestAnimationFrame(() => {
         playgroundFrame = 0
@@ -302,8 +278,6 @@ function render(): void {
     byId<HTMLSelectElement>("badgePosition").value = settings.badgePosition
     byId<HTMLInputElement>("badgeShowSuffix").checked = settings.badgeShowSuffix
     byId<HTMLInputElement>("ringEnabled").checked = settings.ringEnabled
-    byId<HTMLInputElement>("fieldModeAttribute").checked =
-        settings.fieldModeAttribute
     customCssInput.value = settings.customCss ?? ""
     keymapsInput.value = JSON.stringify(settings.keymaps ?? {}, null, 2)
     escapeKeyInput.value =
@@ -412,7 +386,6 @@ function collect(insertEscapeKey: string): Partial<Settings> {
             .value as Settings["badgePosition"],
         badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
         ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
-        fieldModeAttribute: byId<HTMLInputElement>("fieldModeAttribute").checked,
         customCss: customCssInput.value,
         sites: rules.map(rule => ({ ...rule })),
         badgeColours: colours,
@@ -474,6 +447,69 @@ form.addEventListener("input", onEdit)
 form.addEventListener("change", onEdit)
 escapeKeyInput.addEventListener("input", updateEscapeKeyHint)
 
+type SectionName = "general" | "sites" | "appearance" | "customCss" | "keymaps"
+
+/** Restore one section's controls to defaults. This is a form edit, not an
+ * immediate save, so unsaved changes in other sections survive. */
+function resetSection(section: SectionName): void {
+    if (section === "general") {
+        const defaults = DEFAULT_SETTINGS
+        byId<HTMLInputElement>("enabled").checked = defaults.enabled
+        byId<HTMLInputElement>("defaultEnabled").checked =
+            defaults.defaultEnabled
+        byId<HTMLInputElement>("includeSensitiveFields").checked =
+            defaults.includeSensitiveFields
+        byId<HTMLInputElement>("blockUnmapped").checked =
+            defaults.blockUnmapped
+        byId<HTMLInputElement>("escapeReleases").checked =
+            defaults.escapeReleases
+        byId<HTMLInputElement>("debug").checked = defaults.debug
+        escapeKeyInput.value =
+            defaults.insertEscapeKey === " "
+                ? "<Space>"
+                : defaults.insertEscapeKey
+        updateEscapeKeyHint()
+    } else if (section === "sites") {
+        rules = []
+        renderSites()
+        sitePattern.value = ""
+        siteEnabled.value = "true"
+        setError(siteError, null)
+    } else if (section === "appearance") {
+        const defaults = DEFAULT_SETTINGS
+        byId<HTMLInputElement>("badgeEnabled").checked = defaults.badgeEnabled
+        byId<HTMLSelectElement>("badgePosition").value = defaults.badgePosition
+        byId<HTMLInputElement>("badgeShowSuffix").checked =
+            defaults.badgeShowSuffix
+        byId<HTMLInputElement>("ringEnabled").checked = defaults.ringEnabled
+        for (const mode of COLOUR_MODES) {
+            const input = colourInputs.get(mode)
+            if (!input) continue
+            input.value = BADGE_COLOURS[mode]
+            const code = input.nextElementSibling
+            if (code instanceof HTMLElement) code.textContent = input.value
+        }
+    } else if (section === "customCss") {
+        customCssInput.value = ""
+        setError(customCssError, null)
+    } else if (section === "keymaps") {
+        keymapsInput.value = "{}"
+        setError(keymapsError, null)
+    }
+    markDirty()
+    if (status.classList.contains("error"))
+        setStatus("Unsaved changes", "unsaved")
+    schedulePlayground()
+}
+
+document
+    .querySelectorAll<HTMLButtonElement>(".section-reset")
+    .forEach(button => {
+        button.addEventListener("click", () => {
+            resetSection(button.dataset.reset as SectionName)
+        })
+    })
+
 customCssFile.addEventListener("change", async () => {
     setError(customCssError, null)
     const file = customCssFile.files?.[0]
@@ -530,20 +566,6 @@ sitePattern.addEventListener("keydown", event => {
         event.preventDefault()
         addRule()
     }
-})
-
-byId<HTMLButtonElement>("keymaps-example").addEventListener("click", () => {
-    const current = keymapsInput.value.trim()
-    if (
-        current &&
-        current !== "{}" &&
-        !confirm("Replace the current keymaps with the example?")
-    )
-        return
-    keymapsInput.value = JSON.stringify(EXAMPLE_KEYMAPS, null, 2)
-    setError(keymapsError, null)
-    markDirty()
-    schedulePlayground()
 })
 
 byId<HTMLButtonElement>("discard").addEventListener("click", () => {

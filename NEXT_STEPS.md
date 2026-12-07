@@ -124,7 +124,6 @@ new defaults reach existing users):
 | `badgeColours` | `Partial<Record<Mode, string>>` | `{}` (theme palette) | Per-mode background colour; text contrast is computed. |
 | `badgeShowSuffix` | boolean | `true` | Show pending keys/counts in the badge. |
 | `ringEnabled` | boolean | `true` | Draw a mode-coloured ring around the focused editor. |
-| `fieldModeAttribute` | boolean | `true` | Expose the active mode as `data-vimceratops-field-mode` and `--vimceratops-mode-colour` for user styling. The ring publishes it automatically. |
 | `customCss` | string | `""` | User stylesheet injected into enabled pages; empty means off. Capped at 256 KB. |
 | `debug` | boolean | `false` | `console.info` activation/release logs. |
 | `keymaps` | `Partial<Record<Mode, Record<string, string>>>` | `{}` | Overrides merged over the defaults; an empty command removes a mapping. |
@@ -139,9 +138,10 @@ new defaults reach existing users):
   handler refuses a denied site) and `target.ts` (sensitive-field opt-in).
   Key and focus handlers cannot edit a denied site.
 - `ui.ts` applies badge visibility, corner, suffix and per-mode colour at paint
-  time; the field-mode attribute and mode-colour variable are optional. The
-  badge exposes stable classes and label spans for custom CSS, enforces
-  `badgeEnabled` above stylesheets, and hides while hovered.
+  time; the field-mode attribute and mode-colour variable are always exposed
+  while an editor is active. The badge exposes stable classes and label spans
+  for custom CSS, enforces `badgeEnabled` above stylesheets, and hides while
+  hovered.
 - `style.ts` injects the built-in ring and the user stylesheet into enabled
   frames; `content.ts` reapplies them on storage changes and skips denied
   sites. The ring uses the mode colour and a dashed outline for pending states.
@@ -153,7 +153,7 @@ new defaults reach existing users):
   change; keys and commands are validated before storage.
 - `extension/options.html` + `src/options.ts` cover General, Sites, Appearance,
   Playground, Custom CSS and advanced JSON keymaps, with switch
-  toggles, an insert-example button, inline help for the field-mode attribute,
+  toggles, a foldable keymap example, inline help for the active-mode hook,
   file import, a configurable insert-mode escape key, and a sticky save bar
   with an unsaved marker and **Discard changes**. The manifest declares
   `storage` and `options_ui`; `build.mjs` bundles the pages.
