@@ -60,8 +60,9 @@ Known limitations and accepted trade-offs:
   (a privileged page), the child falls back to a local prompt after 500 ms.
 - Counts only repeat simple commands; operator counts are not implemented
   (the POC did not implement them either).
-- The unnamed register is the source of truth for `p`/`P`; system clipboard
-  read is missing, clipboard write is best-effort.
+- The unnamed register is the source of truth for `p`/`P`; deletes and
+  changes fill it, system clipboard writes are limited to explicit yanks,
+  and clipboard read is missing.
 - No `:` ex command line, macros, dot-repeat, or marks.
 - Default (canvas) Google Docs is unsupported.
 - The recommended rc hides Tridactyl's insert/input indicator so it cannot

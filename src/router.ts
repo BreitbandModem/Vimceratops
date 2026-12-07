@@ -34,12 +34,14 @@ export function setMode(next: Mode): void {
     ui.render()
 }
 
-function yank(text: string, linewise: boolean): void {
+function yank(text: string, linewise: boolean, copyToClipboard = true): void {
     state.register = { text, linewise }
     recordTestClip(text)
-    // The unnamed register is the source of truth for p/P. Keep the system
-    // clipboard as a best-effort extra; a missing permission must not break
-    // the edit.
+    // The unnamed register is the source of truth for p/P. Explicit yanks
+    // also copy: the system clipboard is a best-effort extra, and a missing
+    // permission must not break the edit. Deletes and changes stay
+    // register-only, as in Vim without clipboard=unnamed.
+    if (!copyToClipboard) return
     try {
         void navigator.clipboard?.writeText(text)
     } catch (_) {
@@ -100,6 +102,12 @@ export async function runCommand(
         !meta.yank &&
         !meta.register
     if (result && repeatable) {
+        // Deletes and changes yank every removed range: a count such as 3x
+        // or 3dd stores all of it in one register write, not just the last.
+        let accumulated: { text: string; linewise: boolean } | null =
+            meta.delete && typeof result === "object"
+                ? { text: result.text, linewise: result.linewise }
+                : null
         for (let index = 1; index < count; index++) {
             try {
                 result = await fn(editor, ...editorArgs)
@@ -108,7 +116,12 @@ export async function runCommand(
                 break
             }
             if (!result) break
+            if (accumulated && typeof result === "object") {
+                accumulated.text += result.text
+                accumulated.linewise = accumulated.linewise && result.linewise
+            }
         }
+        if (accumulated) result = accumulated
     }
 
     if (result && meta.enter) {
@@ -116,15 +129,19 @@ export async function runCommand(
     } else if (result && meta.arms) {
         setMode("char")
     } else if (meta.operator) {
-        if (result && typeof result === "object" && result.operator === "y") {
-            yank(result.text, result.linewise)
-            setMode("normal")
+        if (result && typeof result === "object") {
+            yank(result.text, result.linewise, result.operator === "y")
+            setMode(result.operator === "c" ? "insert" : "normal")
         } else {
             setMode(result === "c" ? "insert" : "normal")
         }
     } else if (meta.yank) {
         if (result !== null && result !== false)
             yank(String(result), meta.yank === "linewise")
+        setMode(meta.exit || "normal")
+    } else if (meta.delete) {
+        if (result && typeof result === "object")
+            yank(result.text, result.linewise, false)
         setMode(meta.exit || "normal")
     } else if (meta.exit) {
         setMode(meta.exit)

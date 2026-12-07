@@ -35,6 +35,9 @@ export interface CommandMeta {
     register?: boolean
     /** Return text for the unnamed register: charwise or linewise. */
     yank?: "charwise" | "linewise"
+    /** A delete or change: store the returned text in the unnamed register
+     * without copying it to the system clipboard. */
+    delete?: boolean
     /** Native-key equivalent for key-only targets, used when the DOM path
      * declines. A function can derive it from the command arguments. */
     native?: SemanticKey | ((...args: any[]) => SemanticKey | null)
@@ -96,6 +99,7 @@ export const vimCommands = {
     visual_forward_word: visual.visual_forward_word,
     visual_backward_word: visual.visual_backward_word,
     visual_delete: visual.visual_delete,
+    visual_line_delete: visual.visual_line_delete,
     visual_yank: visual.visual_yank,
     visual_deselect: visual.visual_deselect,
     visual_line_deselect: visual.visual_line_deselect,
@@ -141,8 +145,10 @@ export const vimCommandMeta: Record<string, CommandMeta> = {
     previous_line: { native: "previous_line" },
     forward_word: { native: "forward_word" },
     backward_word: { native: "backward_word" },
-    delete_under_caret: { native: "delete_char" },
-    delete_to_line_end: { native: "delete_to_line_end" },
+    delete_under_caret: { native: "delete_char", delete: true },
+    delete_to_line_end: { native: "delete_to_line_end", delete: true },
+    delete_line: { delete: true },
+    change_line: { delete: true },
     undo: { native: "undo" },
     redo: { native: "redo" },
     // Mode transitions.
@@ -157,9 +163,10 @@ export const vimCommandMeta: Record<string, CommandMeta> = {
     find_backward: { arms: true },
     till_backward: { arms: true },
     replace: { arms: true },
-    visual_delete: { exit: "normal" },
-    visual_change: { exit: "insert" },
-    visual_line_change: { exit: "insert" },
+    visual_delete: { exit: "normal", delete: true },
+    visual_line_delete: { exit: "normal", delete: true },
+    visual_change: { exit: "insert", delete: true },
+    visual_line_change: { exit: "insert", delete: true },
     visual_put: { exit: "normal", register: true },
     visual_line_put: { exit: "normal", register: true },
     visual_indent: { exit: "normal" },

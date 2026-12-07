@@ -23,6 +23,7 @@ import {
     visual_inside_single_quotes,
     visual_inside_word,
     visual_line_change,
+    visual_line_delete,
     visual_line_deselect,
     visual_line_motion,
     visual_line_next,
@@ -272,7 +273,16 @@ describe("visual line mode", () => {
     test("changes the selected line", () => {
         const editor = textarea("one\ntwo\nthree", 5, 5)
         visual_line_start(editor)
-        expect(visual_line_change(editor)).toBe(true)
+        expect(visual_line_change(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
+        expect(editor.value).toBe("one\nthree")
+    })
+
+    test("deletes the selected line and reports it linewise", () => {
+        const editor = textarea("one\ntwo\nthree", 5, 5)
+        visual_line_start(editor)
+        expect(visual_line_delete(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(editor.value).toBe("one\nthree")
     })
 })
@@ -280,7 +290,8 @@ describe("visual line mode", () => {
 describe("delete, yank, change and put", () => {
     test("deletes the selected characters", () => {
         const editor = textarea("abcdef", 1, 4)
-        expect(visual_delete(editor)).toBe(true)
+        expect(visual_delete(editor))
+            .toMatchObject({ text: "bcd", linewise: false })
         expect(editor.value).toBe("aef")
     })
 
@@ -309,7 +320,8 @@ describe("delete, yank, change and put", () => {
 
     test("change deletes the selection", () => {
         const editor = textarea("abcdef", 1, 4)
-        expect(visual_change(editor)).toBe(true)
+        expect(visual_change(editor))
+            .toMatchObject({ text: "bcd", linewise: false })
         expect(editor.value).toBe("aef")
     })
 
@@ -349,7 +361,8 @@ describe("rich editors", () => {
         const editor = paragraphEditor("<p>alpha</p>")
         const text = editor.querySelector("p").firstChild
         document.getSelection().setBaseAndExtent(text, 1, text, 4)
-        await expect(visual_delete(editor)).resolves.toBe(true)
+        await expect(visual_delete(editor))
+            .resolves.toMatchObject({ text: "lph", linewise: false })
         expect(editor.textContent).toBe("aa")
     })
 
@@ -509,8 +522,19 @@ describe("rich editors", () => {
         const two = editor.querySelector("p").childNodes[2] as Text
         caretAt(two, 1)
         expect(visual_line_start(editor)).toBe(true)
-        expect(visual_line_change(editor)).toBe(true)
+        expect(visual_line_change(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(editor.querySelector("p").innerHTML).toBe("one<br><br>three")
+    })
+
+    test("line delete removes the selected block and reports it linewise", async () => {
+        const editor = paragraphEditor("<p>one</p><p>two</p>")
+        const second = editor.querySelectorAll("p")[1]
+        caretAt(second.firstChild, 1)
+        expect(visual_line_start(editor)).toBe(true)
+        await expect(visual_line_delete(editor))
+            .resolves.toMatchObject({ text: "two\n", linewise: true })
+        expect(editor.textContent).toBe("one")
     })
 })
 
@@ -616,7 +640,8 @@ describe("key-only sites (Docs accessibility mirror)", () => {
             },
         })
         expect(visual_line_start(mirror)).toBe(true)
-        expect(visual_line_change(mirror)).toBe(true)
+        expect(visual_line_change(mirror))
+            .toMatchObject({ text: "alpha beta\n", linewise: true })
         expect(ranges).toHaveLength(1)
         expect(ranges[0].startContainer.nodeType).toBe(Node.TEXT_NODE)
         expect(ranges[0].endContainer.nodeType).toBe(Node.TEXT_NODE)

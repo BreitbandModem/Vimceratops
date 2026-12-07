@@ -13,6 +13,7 @@ import { blockCaret, blockPointToDom } from "./dom"
 import {
     keepChangeCaret,
     rangeStartPoint,
+    selectedText,
     singleQuotePair,
     visualBackticks,
     visual_around_big_word,
@@ -58,8 +59,10 @@ export function cancelOperator(e?: HTMLElement) {
     if (!e || pending?.element === e) pending = null
 }
 
-export interface YankResult {
-    operator: "y"
+/** What an operator produced: the register text it yanked, deleted or
+ * changed, labelled with the operator for the proxy's mode transition. */
+export interface EditorOutcome {
+    operator: "d" | "c" | "y"
     text: string
     linewise: boolean
 }
@@ -72,7 +75,7 @@ export function applyOperatorSelection(
     operator: "d" | "c" | "y",
     restore: () => void,
     linewise = false,
-): "d" | "c" | YankResult | null {
+): EditorOutcome | null {
     if (operator === "y") {
         const text = visual_yank(e)
         restore()
@@ -80,6 +83,11 @@ export function applyOperatorSelection(
         if (text === null) return null
         const yanked = linewise && !text.endsWith("\n") ? text + "\n" : text
         return { operator: "y", text: yanked, linewise }
+    }
+    const text = selectedText(e)
+    if (text === null) {
+        cancelOperator(e)
+        return null
     }
     const changePoint = operator === "c" && e.isContentEditable ? rangeStartPoint(e) : null
     const deletion = visual_delete(e)
@@ -89,7 +97,8 @@ export function applyOperatorSelection(
     }
     if (changePoint) keepChangeCaret(e, changePoint, deletion)
     cancelOperator(e)
-    return operator
+    const deleted = linewise && !text.endsWith("\n") ? text + "\n" : text
+    return { operator, text: deleted, linewise }
 }
 
 /** Begin an opt-in editor operator, completed by a motion or text object. */
@@ -161,7 +170,7 @@ const operatorMotions: Record<string, (e: HTMLElement) => boolean> = {
 }
 
 /** Apply the pending operator to a Vim motion or text object. */
-export function operator_apply(e: HTMLElement, motion?: string): "d" | "c" | YankResult | null {
+export function operator_apply(e: HTMLElement, motion?: string): EditorOutcome | null {
     const operator = e && pendingOperator(e)
     if (!operator) return null
     if (motion === "line") {
@@ -177,14 +186,18 @@ export function operator_apply(e: HTMLElement, motion?: string): "d" | "c" | Yan
             return { operator: "y", text, linewise: true }
         }
         if (operator === "d") {
+            const text = yankWholeLine(e)
             cancelOperator(e)
-            return delete_line(e) ? "d" : null
+            if (!delete_line(e)) return null
+            return { operator: "d", text: text ?? "", linewise: true }
         }
         if (operator === "c") {
-            cancelOperator(e)
             // cc empties the line for replacement; the proxy switches to
             // insert mode on the "c" result once the edit is done.
-            return change_line(e) ? "c" : null
+            const text = yankWholeLine(e)
+            cancelOperator(e)
+            if (!change_line(e)) return null
+            return { operator: "c", text: text ?? "", linewise: true }
         }
         cancelOperator(e)
         return null

@@ -54,6 +54,9 @@ Names accepted by `vim.motion` (and by `vim.operator_apply` and
 
 ## Editing
 
+Every delete and change fills the unnamed register with the removed text,
+without touching the system clipboard; `p`/`P` paste it like a yank.
+
 | Command | Description |
 | --- | --- |
 | `vim.delete_under_caret` | Delete the character under the caret (`x`). |
@@ -156,6 +159,7 @@ variants are `i…`; the `around` variants are `a…`.
 | `vim.visual_line_motion <motion>` | Extend by a named motion. |
 | `vim.visual_line_swap_ends` | Swap the selection ends. |
 | `vim.visual_line_change` | Change the selected lines (`c`). |
+| `vim.visual_line_delete` | Delete the selected lines (`d`/`x`). |
 | `vim.visual_line_yank` | Yank the selected lines (`y`). |
 | `vim.visual_line_put` | Put over the selected lines (`p`). |
 | `vim.visual_line_deselect` | Leave visual-line mode. |

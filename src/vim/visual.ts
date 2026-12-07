@@ -4,6 +4,7 @@
  * unchanged. */
 
 import { applyToElem, isTextInput, isHTMLElement } from "../editor_utils"
+import type { Register } from "../state"
 import { inputCaret, inputSelectionEnds } from "./caret"
 import {
     TextPair,
@@ -31,6 +32,7 @@ import {
     caretBlock,
     caretEditor,
     deleteRichSelection,
+    deletionOutcome,
     editorBlocks,
     editorLineAtCaret,
     editorLines,
@@ -728,32 +730,51 @@ export function visualWord(e: HTMLElement, direction: "forward" | "backward"): b
 export const visual_forward_word = (e: HTMLElement) => visualWord(e, "forward")
 export const visual_backward_word = (e: HTMLElement) => visualWord(e, "backward")
 
-/** Delete the current editor visual selection without rewriting surrounding markup. */
-export function visual_delete(e: HTMLElement): boolean | Promise<boolean> {
-    if (!e) return false
+/** Read the selected editor text without changing the selection, or null
+ * when the selection is collapsed or outside the editor. Shared by yank
+ * and delete: Vim stores every deleted selection in the unnamed register. */
+export function selectedText(e: HTMLElement): string | null {
+    if (!e) return null
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode || selection.isCollapsed ||
-            !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
-        return deleteRichSelection(e,
-            () => e.ownerDocument.execCommand("insertText", false, ""))
+            !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return null
+        return selection.toString() || null
+    }
+    return applyToElem(e, input => {
+        if (!isTextInput(input)) return null
+        if (input.selectionStart === null || input.selectionStart === input.selectionEnd) return null
+        return input.value.slice(input.selectionStart, input.selectionEnd) || null
+    })
+}
+
+/** Delete the current editor visual selection without rewriting surrounding
+ * markup, reporting the removed text for the unnamed register. */
+export function visual_delete(e: HTMLElement): Register | false | Promise<Register | false> {
+    if (!e) return false
+    const text = selectedText(e)
+    if (text === null) return false
+    if (e.isContentEditable) {
+        return deletionOutcome(text, false, deleteRichSelection(e,
+            () => e.ownerDocument.execCommand("insertText", false, "")))
     }
     return applyToElem(e, input => {
         if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionStart === input.selectionEnd) return false
-        return input.ownerDocument.execCommand("insertText", false, "")
+        const start = input.selectionStart
+        const end = input.selectionEnd
+        if (start === null || end === null || start === end) return false
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: false } : false
     })
 }
 
 /** Read the selected editor text for a clipboard yank, then collapse
  * to the yanked text's start: leaving visual mode deselects, as in Vim. */
 export function visual_yank(e: HTMLElement): string | null {
-    if (!e) return null
+    const text = selectedText(e)
+    if (text === null) return null
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
-        if (!selection?.anchorNode || !selection.focusNode || selection.isCollapsed ||
-            !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return null
-        const text = selection.toString() || null
         const range = selection.getRangeAt(0)
         selection.setBaseAndExtent(
             range.startContainer, range.startOffset, range.startContainer, range.startOffset)
@@ -761,8 +782,7 @@ export function visual_yank(e: HTMLElement): string | null {
     }
     return applyToElem(e, input => {
         if (!isTextInput(input)) return null
-        if (input.selectionStart === null || input.selectionStart === input.selectionEnd) return null
-        const text = input.value.slice(input.selectionStart, input.selectionEnd) || null
+        if (input.selectionStart === null) return null
         input.setSelectionRange(input.selectionStart, input.selectionStart)
         return text
     })
@@ -819,7 +839,7 @@ export function visual_line_deselect(e: HTMLElement): boolean {
 
 /** Delete a characterwise selection before returning to insert mode,
  * with the caret where the changed text began, as in Vim. */
-export function visual_change(e: HTMLElement): boolean | Promise<boolean> {
+export function visual_change(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     const point = e.isContentEditable ? rangeStartPoint(e) : null
     const deletion = visual_delete(e)
@@ -848,7 +868,7 @@ export function rangeStartPoint(e: HTMLElement): BlockPoint | null {
 export function keepChangeCaret(
     e: HTMLElement,
     point: BlockPoint,
-    deletion: boolean | Promise<boolean>,
+    deletion: unknown,
     preferred?: { node: Node; offset: number },
 ) {
     const restore = () => {
@@ -876,17 +896,43 @@ export function keepChangeCaret(
             setBlockCaret(e, point)
         }, 0)
     }
-    if (deletion && typeof (deletion as Promise<boolean>).then === "function")
-        void (deletion as Promise<boolean>).then(restore, restore)
+    if (deletion && typeof (deletion as Promise<unknown>).then === "function")
+        void (deletion as Promise<unknown>).then(restore, restore)
     else restore()
 }
 
+/** The text of a visual-line selection, each line with its newline. */
+function selectedLineText(
+    state: LineSelection,
+    editor: HTMLElement,
+): string | null {
+    if (editor.isContentEditable) {
+        const lines = state.lines || editorLines(editor)
+        const bounds = lineSelectionBounds(state, lines.length)
+        const first = lines[bounds.first]
+        if (!first) return null
+        return lines.slice(bounds.first, bounds.last + 1)
+            .map(line => line.text + "\n")
+            .join("")
+    }
+    return applyToElem(editor, input => {
+        if (!isTextInput(input)) return null
+        if (input.selectionStart === null || input.selectionStart === input.selectionEnd)
+            return null
+        return input.value.slice(input.selectionStart, input.selectionEnd)
+            .replace(/\n?$/, "\n")
+    })
+}
+
 /** Keep the selected rich-text line in place so replacement text stays in it. */
-export function visual_line_change(e: HTMLElement): boolean | Promise<boolean> {
+export function visual_line_change(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     const state = lineSelectionFor(e)
     const editor = state?.root || caretEditor(e)
-    if (!editor.isContentEditable) return visual_delete(editor)
+    const text = state ? selectedLineText(state, editor) : null
+    if (text === null) return false
+    if (!editor.isContentEditable)
+        return deletionOutcome(text, true, visual_delete(editor))
     if (!state || state.anchor !== state.focus) return false
     const lines = state.lines || editorLines(editor)
     const line = lines[state.anchor]
@@ -908,7 +954,19 @@ export function visual_line_change(e: HTMLElement): boolean | Promise<boolean> {
             !startNode.isConnected || !endNode.isConnected) return false
         selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     }
-    return editor.ownerDocument.execCommand("insertText", false, "")
+    const changed = editor.ownerDocument.execCommand("insertText", false, "")
+    return changed ? { text, linewise: true } : false
+}
+
+/** Delete complete selected editor lines and report them as a linewise
+ * register, then leave visual-line mode through the caller's exit. */
+export function visual_line_delete(e: HTMLElement): Register | false | Promise<Register | false> {
+    const state = e && lineSelectionFor(e)
+    if (!state) return false
+    const editor = state.root || caretEditor(e)
+    const text = selectedLineText(state, editor)
+    if (text === null) return false
+    return deletionOutcome(text, true, visual_delete(editor))
 }
 
 /** Copy complete selected editor lines, with a trailing newline for
@@ -918,6 +976,8 @@ export function visual_line_yank(e: HTMLElement): string | null {
     const state = e && lineSelectionFor(e)
     if (!state) return null
     const editor = state.root || caretEditor(e)
+    const text = selectedLineText(state, editor)
+    if (text === null) return null
     if (editor.isContentEditable) {
         const selection = editor.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode) return null
@@ -925,9 +985,6 @@ export function visual_line_yank(e: HTMLElement): string | null {
         const bounds = lineSelectionBounds(state, lines.length)
         const first = lines[bounds.first]
         if (!first) return null
-        const text = lines.slice(bounds.first, bounds.last + 1)
-            .map(line => line.text + "\n")
-            .join("")
         const [node, offset] = siteKeyOnly(editor)
             ? lineTextStart(first)
             : lineContentStart(first)
@@ -937,8 +994,7 @@ export function visual_line_yank(e: HTMLElement): string | null {
     }
     return applyToElem(editor, input => {
         if (!isTextInput(input)) return null
-        if (input.selectionStart === null || input.selectionStart === input.selectionEnd) return null
-        const text = input.value.slice(input.selectionStart, input.selectionEnd).replace(/\n?$/, "\n")
+        if (input.selectionStart === null) return null
         const starts = lineStarts(input.value)
         const start = starts[lineSelectionBounds(state, starts.length).first]
         if (start !== undefined) input.setSelectionRange(start, start)

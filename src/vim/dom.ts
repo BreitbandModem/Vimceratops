@@ -6,6 +6,7 @@
  * trailing <br> and editor placeholder text are invisible, like their
  * rendering.
  */
+import type { Register } from "../state"
 import {
     VimMotion,
     backwardWordEndTarget,
@@ -1160,4 +1161,20 @@ export function deleteRichSelection(
             )
         return native()
     })()
+}
+
+/** Attach the text a deletion removed to its result: Vim yanks every
+ * delete and change, so the caller can store the unnamed register once the
+ * page has accepted the edit. The payload is only reported on success. */
+export function deletionOutcome(
+    text: string,
+    linewise: boolean,
+    result: unknown,
+): Register | false | Promise<Register | false> {
+    const settle = (ok: unknown): Register | false =>
+        ok ? { text, linewise } : false
+    const pending = result as Promise<unknown> | null
+    if (pending && typeof (pending as any).then === "function")
+        return pending.then(settle)
+    return settle(result)
 }

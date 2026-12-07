@@ -23,6 +23,9 @@ Working:
 - The extracted block model: logical lines, `j`/`k`, `0`/`^`/`$`, `w`/`b`,
   `gg`/`G`, `D`, `x`, `dd`, `o`/`O`, visual/visual-line modes, operators and
   text objects.
+- Deletes and changes fill the unnamed register like Vim, so `p`/`P` paste
+  the removed text. Explicit yanks also copy to the system clipboard;
+  deletes stay register-only.
 - The Notion site policy: cross-block `j`/`k` via selection-anchored synthetic
   arrows, unit walks for `{`/`}`/`gg`/`G`, and `dd` via the page's own
   Backspace.
@@ -50,7 +53,7 @@ Working:
 
 Verified in this repo:
 
-- 207 extracted engine unit tests pass (`npm test`).
+- 218 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
   56 suites / 283 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
@@ -65,8 +68,9 @@ Not done yet:
 
 - Counts repeat simple commands; operator counts are not implemented (the
   POC does not implement them either).
-- The unnamed register is the source of truth for `p`/`P`; system clipboard
-  writes are best-effort and there is no clipboard read.
+- The unnamed register is the source of truth for `p`/`P`; deletes and
+  changes fill it, system clipboard writes happen only on an explicit yank,
+  and there is no clipboard read.
 - No ex command line (`:`), macros, dot-repeat or marks.
 - Default (canvas) Google Docs is unsupported; the accessibility mode is the
   supported path.

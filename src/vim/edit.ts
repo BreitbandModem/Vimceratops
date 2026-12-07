@@ -2,6 +2,7 @@
  * Re-exported by `editor.ts`. */
 
 import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
+import type { Register } from "../state"
 import { inputCaret } from "./caret"
 import { lineBounds } from "./text"
 import {
@@ -11,6 +12,7 @@ import {
     blockPointToDom,
     caretLine,
     deleteRichSelection,
+    deletionOutcome,
     editorBlocks,
     firstEditorBlock,
     isPlaceholderText,
@@ -25,7 +27,7 @@ import {
 import { siteDeleteLine } from "./sites"
 import { keepChangeCaret } from "./visual"
 
-export function delete_under_caret(e: HTMLElement): boolean | Promise<boolean> {
+export function delete_under_caret(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
@@ -46,13 +48,14 @@ export function delete_under_caret(e: HTMLElement): boolean | Promise<boolean> {
         const preferred = selection.anchorNode
             ? { node: selection.anchorNode, offset: selection.anchorOffset }
             : undefined
+        const text = model.text.slice(model.textOffset, model.textOffset + 1)
         // Page-first like every other rich deletion: Slate only follows
         // beforeinput, ProseMirror usually handles the Backspace, and the
         // native execCommand remains the final fallback.
         const deletion = deleteRichSelection(e,
             () => e.ownerDocument.execCommand("insertText", false, ""))
         keepChangeCaret(e, point, deletion, preferred)
-        return deletion
+        return deletionOutcome(text, false, deletion)
     }
     return applyToElem(e, input => {
         if (!isTextInput(input)) return false
@@ -60,12 +63,14 @@ export function delete_under_caret(e: HTMLElement): boolean | Promise<boolean> {
         const caret = inputCaret(input)
         const [, lineEnd] = lineBounds(input.value, caret)
         if (caret >= lineEnd) return false
+        const text = input.value.slice(caret, caret + 1)
         input.setSelectionRange(caret, caret + 1)
-        return input.ownerDocument.execCommand("insertText", false, "")
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: false } : false
     })
 }
 
-export function delete_to_line_end(e: HTMLElement): boolean | Promise<boolean> {
+export function delete_to_line_end(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
@@ -78,10 +83,11 @@ export function delete_to_line_end(e: HTMLElement): boolean | Promise<boolean> {
         if (!node || !e.contains(node)) return false
         selection.setBaseAndExtent(model.focusNode, model.focusOffset, node, offset)
         const point = { block: model.block, offset: model.textOffset }
+        const text = model.text.slice(model.textOffset, lineEnd)
         const deletion = deleteRichSelection(e,
             () => e.ownerDocument.execCommand("insertText", false, ""))
         keepChangeCaret(e, point, deletion)
-        return deletion
+        return deletionOutcome(text, false, deletion)
     }
     return applyToElem(e, input => {
         if (!isTextInput(input)) return false
@@ -89,18 +95,21 @@ export function delete_to_line_end(e: HTMLElement): boolean | Promise<boolean> {
         const caret = inputCaret(input)
         const [, lineEnd] = lineBounds(input.value, caret)
         if (caret >= lineEnd) return false
+        const text = input.value.slice(caret, lineEnd)
         input.setSelectionRange(caret, lineEnd)
-        return input.ownerDocument.execCommand("insertText", false, "")
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: false } : false
     })
 }
 
-export function delete_line(e: HTMLElement): boolean | Promise<boolean> {
+export function delete_line(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
         const line = caretLine(e)
         if (!line) return false
+        const text = line.text + "\n"
         // A line inside a block is deleted on its own, including the hard
         // break that belongs to it. Only a whole block keeps the page's
         // block-level delete channel.
@@ -117,12 +126,12 @@ export function delete_line(e: HTMLElement): boolean | Promise<boolean> {
             const deletion = deleteRichSelection(e,
                 () => e.ownerDocument.execCommand("delete"))
             keepChangeCaret(e, point, deletion)
-            return deletion
+            return deletionOutcome(text, true, deletion)
         }
         // Block editors delete the whole unit with their own Backspace after
         // it has been cleared; a plain DOM deletion would leave an empty block.
         const siteDeletion = siteDeleteLine(e)
-        if (siteDeletion !== null) return siteDeletion
+        if (siteDeletion !== null) return deletionOutcome(text, true, siteDeletion)
         const block = line.block
         const unit = lineUnitFor(block)
         const previous = unit.previousElementSibling as HTMLElement | null
@@ -147,7 +156,7 @@ export function delete_line(e: HTMLElement): boolean | Promise<boolean> {
         }
         selection.removeAllRanges()
         selection.addRange(range)
-        return deleteRichSelection(e, () => {
+        return deletionOutcome(text, true, deleteRichSelection(e, () => {
             if (!e.ownerDocument.execCommand("delete")) return false
             // A page that takes the Backspace places its own caret; place
             // one only after the native fallback.
@@ -168,23 +177,28 @@ export function delete_line(e: HTMLElement): boolean | Promise<boolean> {
                 selection.setBaseAndExtent(e, 0, e, 0)
             }
             return true
-        })
+        }))
     }
     return applyToElem(e, input => {
         if (!isTextArea(input) || input.selectionStart === null) return false
         const caret = inputCaret(input)
-        let start = input.value.lastIndexOf("\n", caret - 1) + 1
+        const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+        let start = lineStart
         const newline = input.value.indexOf("\n", caret)
         const end = newline < 0 ? input.value.length : newline + 1
         if (newline < 0 && start > 0) start -= 1
+        const text = input.value.slice(
+            lineStart, newline < 0 ? input.value.length : newline,
+        ) + "\n"
         input.setSelectionRange(start, end)
-        return input.ownerDocument.execCommand("insertText", false, "")
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: true } : false
     })
 }
 
 /** cc: empty the caret's line for replacement, keeping its block in place
  * so the replacement text stays in it. */
-export function change_line(e: HTMLElement): boolean {
+export function change_line(e: HTMLElement): Register | false {
     if (!e) return false
     if (!e.isContentEditable) {
         return applyToElem(e, input => {
@@ -194,22 +208,25 @@ export function change_line(e: HTMLElement): boolean {
             const start = input.value.lastIndexOf("\n", caret - 1) + 1
             const newline = input.value.indexOf("\n", caret)
             const end = newline < 0 ? input.value.length : newline
+            const text = input.value.slice(start, end) + "\n"
             if (start === end) {
                 input.setSelectionRange(start, start)
-                return true
+                return { text, linewise: true }
             }
             input.setSelectionRange(start, end)
-            return input.ownerDocument.execCommand("insertText", false, "")
+            const changed = input.ownerDocument.execCommand("insertText", false, "")
+            return changed ? { text, linewise: true } : false
         })
     }
     const selection = e.ownerDocument.getSelection()
     const line = caretLine(e)
     if (!line || !selection?.focusNode || !e.contains(selection.focusNode)) return false
+    const text = line.text + "\n"
     if (line.wholeBlock && blockIsEmpty(line.block)) {
         // Nothing to empty: place the caret and let insert mode take over.
         const [node, offset] = blockBoundary(line.block, false)
         selection.setBaseAndExtent(node, offset, node, offset)
-        return true
+        return { text, linewise: true }
     }
     if (line.wholeBlock) {
         // The edit visual line change makes: selecting the whole block and
@@ -224,5 +241,6 @@ export function change_line(e: HTMLElement): boolean {
             !e.contains(startNode) || !e.contains(endNode)) return false
         selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     }
-    return e.ownerDocument.execCommand("insertText", false, "")
+    const changed = e.ownerDocument.execCommand("insertText", false, "")
+    return changed ? { text, linewise: true } : false
 }

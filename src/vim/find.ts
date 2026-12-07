@@ -13,8 +13,8 @@ import { siteReplaceText } from "./sites"
 import {
     applyOperatorSelection,
     cancelOperator,
+    EditorOutcome,
     pendingOperator,
-    YankResult,
 } from "./operator"
 
 /** The character command armed by f/t/F/T/r, completed by the
@@ -76,7 +76,7 @@ function findOperatorRange(
 export function vim_char_apply(
     e: HTMLElement,
     code?: string,
-): boolean | Promise<boolean> | "d" | "c" | YankResult | null {
+): boolean | Promise<boolean> | EditorOutcome | null {
     const kind = pendingCharKind
     pendingCharKind = null
     if (!e || code === undefined || !kind) return false

@@ -20,7 +20,8 @@ Permissions and host access:
 - `match_about_blank` supports editors created inside dynamically inserted
   about:blank iframes.
 - `clipboardWrite` is used only after a user-initiated yank, to copy the yanked
-  text to the system clipboard as a convenience. There is no clipboard read.
+  text to the system clipboard as a convenience. Deletes and changes fill the
+  in-page unnamed register only. There is no clipboard read.
 - `storage` keeps the extension's own settings locally: the global and per-site
   switches, mode-badge styling and optional keymap overrides. It is
   `browser.storage.local`, so nothing is synced or transmitted. The options

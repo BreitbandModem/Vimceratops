@@ -34,14 +34,16 @@ afterEach(() => {
 describe("delete_under_caret", () => {
     test("deletes the character after the caret", () => {
         const editor = textarea("alpha")
-        expect(delete_under_caret(editor)).toBe(true)
+        expect(delete_under_caret(editor))
+            .toMatchObject({ text: "a", linewise: false })
         expect(editor.value).toBe("lpha")
         expect(execCommand).toHaveBeenCalledWith("insertText", false, "")
     })
 
     test("deletes the last character and declines at the line end", () => {
         const editor = textarea("alpha", 4)
-        expect(delete_under_caret(editor)).toBe(true)
+        expect(delete_under_caret(editor))
+            .toMatchObject({ text: "a", linewise: false })
         expect(editor.value).toBe("alph")
 
         const atEnd = textarea("alpha", 5)
@@ -61,7 +63,8 @@ describe("delete_under_caret", () => {
         input.value = "abc"
         document.body.append(input)
         input.focus()
-        expect(delete_under_caret(input)).toBe(true)
+        expect(delete_under_caret(input))
+            .toMatchObject({ text: "a", linewise: false })
         expect(input.value).toBe("bc")
         expect(input.type).toBe("email")
     })
@@ -70,11 +73,13 @@ describe("delete_under_caret", () => {
 describe("delete_to_line_end", () => {
     test("deletes to the line end, not the buffer end", () => {
         const editor = textarea("one\ntwo", 1)
-        expect(delete_to_line_end(editor)).toBe(true)
+        expect(delete_to_line_end(editor))
+            .toMatchObject({ text: "ne", linewise: false })
         expect(editor.value).toBe("o\ntwo")
 
         const second = textarea("one\ntwo", 5)
-        expect(delete_to_line_end(second)).toBe(true)
+        expect(delete_to_line_end(second))
+            .toMatchObject({ text: "wo", linewise: false })
         expect(second.value).toBe("one\nt")
     })
 
@@ -90,7 +95,8 @@ describe("delete_to_line_end", () => {
         input.value = "123"
         document.body.append(input)
         input.focus()
-        expect(delete_to_line_end(input)).toBe(true)
+        expect(delete_to_line_end(input))
+            .toMatchObject({ text: "123", linewise: false })
         expect(input.value).toBe("")
         expect(input.type).toBe("number")
     })
@@ -99,19 +105,22 @@ describe("delete_to_line_end", () => {
 describe("delete_line", () => {
     test("deletes a middle line including its newline", () => {
         const editor = textarea("one\ntwo\nthree", 5)
-        expect(delete_line(editor)).toBe(true)
+        expect(delete_line(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(editor.value).toBe("one\nthree")
     })
 
     test("deletes the last line and the preceding newline", () => {
         const editor = textarea("one\ntwo", 5)
-        expect(delete_line(editor)).toBe(true)
+        expect(delete_line(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(editor.value).toBe("one")
     })
 
     test("empties a single-line textarea", () => {
         const editor = textarea("one", 1)
-        expect(delete_line(editor)).toBe(true)
+        expect(delete_line(editor))
+            .toMatchObject({ text: "one\n", linewise: true })
         expect(editor.value).toBe("")
     })
 
@@ -127,13 +136,15 @@ describe("delete_line", () => {
 describe("change_line", () => {
     test("empties the line but keeps its newline", () => {
         const editor = textarea("one\ntwo", 5)
-        expect(change_line(editor)).toBe(true)
+        expect(change_line(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(editor.value).toBe("one\n")
     })
 
     test("keeps an already empty line and places the caret", () => {
         const editor = textarea("one\n", 4)
-        expect(change_line(editor)).toBe(true)
+        expect(change_line(editor))
+            .toMatchObject({ text: "\n", linewise: true })
         expect(editor.value).toBe("one\n")
         expect(editor.selectionStart).toBe(4)
         expect(execCommand).not.toHaveBeenCalled()
@@ -144,14 +155,16 @@ describe("rich editors", () => {
     test("x deletes one character in a contenteditable", async () => {
         const editor = rich("<p>alpha</p>")
         caretAt(editor.querySelector("p").firstChild, 0)
-        await expect(delete_under_caret(editor)).resolves.toBe(true)
+        await expect(delete_under_caret(editor))
+            .resolves.toMatchObject({ text: "a", linewise: false })
         expect(editor.textContent).toBe("lpha")
     })
 
     test("D deletes the block's line end, not the next block", async () => {
         const editor = rich("<p>alpha beta</p><p>gamma</p>")
         caretAt(editor.querySelector("p").firstChild, 2)
-        await expect(delete_to_line_end(editor)).resolves.toBe(true)
+        await expect(delete_to_line_end(editor))
+            .resolves.toMatchObject({ text: "pha beta", linewise: false })
         expect(editor.textContent).toBe("algamma")
     })
 
@@ -159,7 +172,8 @@ describe("rich editors", () => {
         const editor = rich("<p>one</p><p>two</p>")
         const second = editor.querySelectorAll("p")[1]
         caretAt(second.firstChild, 1)
-        expect(change_line(editor)).toBe(true)
+        expect(change_line(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(second.textContent).toBe("")
         expect(editor.textContent).toBe("one")
     })
@@ -169,7 +183,8 @@ describe("rich editors", () => {
         const p = editor.querySelector("p")
         const two = p.childNodes[2] as Text
         caretAt(two, 1)
-        await expect(delete_line(editor)).resolves.toBe(true)
+        await expect(delete_line(editor))
+            .resolves.toMatchObject({ text: "two\n", linewise: true })
         expect(p.innerHTML).toBe("one<br>three")
         expect(p.textContent).toBe("onethree")
         expect(editor.querySelectorAll("p")[1].textContent).toBe("tail")
@@ -180,7 +195,8 @@ describe("rich editors", () => {
         const p = editor.querySelector("p")
         const three = p.childNodes[4] as Text
         caretAt(three, 1)
-        await expect(delete_line(editor)).resolves.toBe(true)
+        await expect(delete_line(editor))
+            .resolves.toMatchObject({ text: "three\n", linewise: true })
         expect(p.innerHTML).toBe("one<br>two")
     })
 
@@ -188,7 +204,8 @@ describe("rich editors", () => {
         const editor = rich("<p>one<br>two<br>three</p>")
         const p = editor.querySelector("p")
         caretAt(p.childNodes[0] as Text, 1)
-        await expect(delete_line(editor)).resolves.toBe(true)
+        await expect(delete_line(editor))
+            .resolves.toMatchObject({ text: "one\n", linewise: true })
         expect(p.innerHTML).toBe("two<br>three")
     })
 
@@ -196,7 +213,8 @@ describe("rich editors", () => {
         const editor = rich("<p>one<br>two<br>three</p>")
         const p = editor.querySelector("p")
         caretAt(p.childNodes[2] as Text, 1)
-        expect(change_line(editor)).toBe(true)
+        expect(change_line(editor))
+            .toMatchObject({ text: "two\n", linewise: true })
         expect(p.innerHTML).toBe("one<br><br>three")
     })
 
@@ -218,7 +236,8 @@ describe("rich editors", () => {
             .find(node => node.nodeType === Node.TEXT_NODE &&
                 node.textContent.includes("Board")) as Text
         caretAt(board, 3)
-        await expect(delete_line(editor)).resolves.toBe(true)
+        await expect(delete_line(editor))
+            .resolves.toMatchObject({ text: "Board with data\n", linewise: true })
         expect(p.textContent).not.toContain("Board")
         expect(p.textContent).toContain("4. Visualization")
     })
