@@ -1,5 +1,6 @@
 import { editorTarget, isEditableElement, noteEditor } from "../src/target"
 import { state } from "../src/state"
+import { applyStored, resetSettings } from "../src/settings"
 
 function input(attributes: Record<string, string> = {}): HTMLInputElement {
     const element = document.createElement("input")
@@ -13,6 +14,7 @@ afterEach(() => {
     document.body.innerHTML = ""
     document.getSelection()?.removeAllRanges()
     state.editor = null
+    resetSettings()
 })
 
 describe("sensitive fields", () => {
@@ -57,6 +59,21 @@ describe("sensitive fields", () => {
         expect(editorTarget(field)).toBe(field)
         noteEditor(field)
         expect(state.editor).toBe(field)
+    })
+
+    test("the opt-in includes password and payment fields", () => {
+        applyStored({ includeSensitiveFields: true })
+        expect(
+            isEditableElement(input({ type: "password", name: "password" })),
+        ).toBe(true)
+        expect(
+            isEditableElement(
+                input({ type: "text", autocomplete: "cc-number" }),
+            ),
+        ).toBe(true)
+        expect(
+            isEditableElement(input({ type: "text", name: "card_number" })),
+        ).toBe(true)
     })
 
     test("textareas and contenteditables remain editable", () => {

@@ -30,6 +30,7 @@ const entries = [
     "package-lock.json",
     "tsconfig.json",
     "README.md",
+    "COMMANDS.md",
     "SOURCE.md",
     "LICENSE",
     "NOTICE.md",

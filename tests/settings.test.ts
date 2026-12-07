@@ -1,0 +1,203 @@
+import {
+    DEFAULT_SETTINGS,
+    applyStored,
+    isEnabledFor,
+    matchesSiteRule,
+    resetSettings,
+    sanitizeSettings,
+    settings,
+    validateKeymapCommand,
+} from "../src/settings"
+
+afterEach(() => resetSettings())
+
+describe("site matching", () => {
+    test("matches an exact host, case-insensitively", () => {
+        expect(matchesSiteRule("example.com", "example.com")).toBe(true)
+        expect(matchesSiteRule("Example.COM", "example.com")).toBe(true)
+        expect(matchesSiteRule("example.com", "other.com")).toBe(false)
+    })
+
+    test("a bare host does not match its subdomains", () => {
+        expect(matchesSiteRule("docs.example.com", "example.com")).toBe(false)
+    })
+
+    test("*.host matches the domain and its subdomains", () => {
+        expect(matchesSiteRule("example.com", "*.example.com")).toBe(true)
+        expect(matchesSiteRule("docs.example.com", "*.example.com")).toBe(true)
+        expect(matchesSiteRule("notexample.com", "*.example.com")).toBe(false)
+        expect(matchesSiteRule("example.com.evil.test", "*.example.com")).toBe(
+            false,
+        )
+    })
+
+    test("accepts regex patterns with flags", () => {
+        expect(matchesSiteRule("docs.google.com", "/google\\.com$/")).toBe(
+            true,
+        )
+        expect(
+            matchesSiteRule("DOCS.GOOGLE.COM", "/google\\.com$/i"),
+        ).toBe(true)
+        expect(matchesSiteRule("example.org", "/example\\.(com|org)$/")).toBe(
+            true,
+        )
+    })
+
+    test("invalid regex and empty patterns never match", () => {
+        expect(matchesSiteRule("example.com", "/[/")).toBe(false)
+        expect(matchesSiteRule("example.com", "")).toBe(false)
+        expect(matchesSiteRule("", "example.com")).toBe(false)
+    })
+
+    test("reduces a pasted URL to its host", () => {
+        expect(
+            matchesSiteRule("docs.example.com", "https://docs.example.com/x"),
+        ).toBe(true)
+    })
+})
+
+describe("isEnabledFor", () => {
+    const policy = (
+        overrides: Partial<typeof settings> = {},
+    ): typeof settings => ({
+        ...settings,
+        ...overrides,
+    })
+
+    test("uses the default policy when no rule matches", () => {
+        expect(
+            isEnabledFor(
+                "example.com",
+                policy({ defaultEnabled: true, sites: [] }),
+            ),
+        ).toBe(true)
+        expect(
+            isEnabledFor(
+                "example.com",
+                policy({ defaultEnabled: false, sites: [] }),
+            ),
+        ).toBe(false)
+    })
+
+    test("the first matching rule wins", () => {
+        const value = policy({
+            defaultEnabled: true,
+            sites: [
+                { pattern: "docs.google.com", enabled: false },
+                { pattern: "*.google.com", enabled: true },
+            ],
+        })
+        expect(isEnabledFor("docs.google.com", value)).toBe(false)
+        expect(isEnabledFor("mail.google.com", value)).toBe(true)
+    })
+
+    test("the global switch overrides an enabled site rule", () => {
+        expect(
+            isEnabledFor(
+                "example.com",
+                policy({
+                    enabled: false,
+                    defaultEnabled: true,
+                    sites: [{ pattern: "example.com", enabled: true }],
+                }),
+            ),
+        ).toBe(false)
+    })
+})
+
+describe("sanitizeSettings", () => {
+    test("ignores unknown keys and wrong types", () => {
+        expect(
+            sanitizeSettings({
+                enabled: "yes",
+                unknown: true,
+                sites: "example.com",
+            }),
+        ).toEqual({})
+    })
+
+    test("keeps only valid site rules", () => {
+        expect(
+            sanitizeSettings({
+                sites: [
+                    { pattern: "example.com", enabled: false },
+                    { pattern: "", enabled: true },
+                    { pattern: "other.com", enabled: "no" },
+                ],
+            }).sites,
+        ).toEqual([{ pattern: "example.com", enabled: false }])
+    })
+
+    test("validates the badge position and colours", () => {
+        const clean = sanitizeSettings({
+            badgePosition: "middle",
+            badgeColours: {
+                normal: "#ff0000",
+                insert: "red",
+                visual: "#0f0",
+            },
+        })
+        expect(clean.badgePosition).toBeUndefined()
+        expect(clean.badgeColours).toEqual({
+            normal: "#ff0000",
+            visual: "#0f0",
+        })
+    })
+
+    test("drops invalid keymap entries but keeps removals", () => {
+        const clean = sanitizeSettings({
+            keymaps: {
+                normal: {
+                    j: "vim.next_line",
+                    x: "not-a-command",
+                    q: "",
+                    "": "vim.forward_char",
+                },
+                visual: { d: "vim.operator_start d" },
+                unknown: { d: "vim.operator_start d" },
+            },
+        })
+        expect(clean.keymaps).toEqual({
+            normal: { j: "vim.next_line", q: "" },
+            visual: { d: "vim.operator_start d" },
+        })
+    })
+})
+
+describe("applyStored", () => {
+    test("merges only the keys that are present", () => {
+        applyStored({ enabled: false })
+        expect(settings.enabled).toBe(false)
+        expect(settings.defaultEnabled).toBe(
+            DEFAULT_SETTINGS.defaultEnabled,
+        )
+        expect(settings.blockUnmapped).toBe(DEFAULT_SETTINGS.blockUnmapped)
+    })
+
+    test("resetSettings restores the defaults", () => {
+        applyStored({ enabled: false, sites: [{ pattern: "x.com", enabled: false }] })
+        resetSettings()
+        expect(settings.enabled).toBe(true)
+        expect(settings.sites).toEqual([])
+    })
+})
+
+describe("validateKeymapCommand", () => {
+    test.each([
+        "vim.forward_word",
+        "vim.motion line_end",
+        "mode insert",
+        "prompt_search forward",
+        "composite vim.forward_char ; mode insert",
+        "",
+    ])("accepts %s", command => {
+        expect(validateKeymapCommand(command)).toBeNull()
+    })
+
+    test.each(["mode input", "foo", "composite", "vim."])(
+        "rejects %s",
+        command => {
+            expect(validateKeymapCommand(command)).not.toBeNull()
+        },
+    )
+})

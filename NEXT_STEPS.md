@@ -16,8 +16,8 @@ source of truth for AMO signing and the permanent extension ID.
 Verified in the repo:
 
 - TypeScript clean (`npm run typecheck`).
-- **181/181** unit tests (`npm test`).
-- **55/55 e2e suites, 277/277 tests** (`npm run test:e2e`), including the
+- **207/207** unit tests (`npm test`).
+- **56/56 e2e suites, 283/283 tests** (`npm run test:e2e`), including the
   real ProseMirror/Quill/Slate sandboxes, iframes, shadow roots, hostile
   fixtures, yanks and the commandline.
 - **16/16** package smoke checks (`npm run e2e`).
@@ -43,13 +43,17 @@ What works:
   selection are restored there.
 - Cross-frame mode status: a top-frame badge for editors in iframes,
   including cross-origin frames.
-- Coexistence: guest owns Escape in insert, second Escape blurs, next key
-  reaches Tridactyl/page normal. `contrib/tridactylrc` has the unbind.
+- Settings and per-site control: options page, `browser.storage.local`, host
+  and regex rules, sensitive-field opt-in, badge styling and keymap
+  overrides.
+- Coexistence: guest owns Escape in insert, second Escape blurs (configurable),
+  next key reaches Tridactyl/page normal. `contrib/tridactylrc` has the unbind.
 
 Known limitations and accepted trade-offs:
 
-- No settings/options page. The extension matches `<all_urls>`, activates in
-  every editable field, and has no per-site disable.
+- No toolbar popup yet; the options page is the only settings surface. Settings
+  are local to the profile and there is no export/import UI.
+- A sensitive-field opt-in applies globally, not per site.
 - The commandline prompt is created in the top frame. A child frame asks
   over postMessage; the top frame renders the prompt and sends the query
   back to the requesting frame. If the top document has no content script
@@ -94,86 +98,62 @@ Do this before the first signed build; the ID is permanent.
 Acceptance: a signed unlisted XPI installs in a clean profile; Notion and
 Docs accessibility work; `LICENSE`/`NOTICE.md` are in the package.
 
-### P1. Settings and per-site control
+### P1. Settings and per-site control (done)
 
-Current behaviour is global-on-every-editable, which is too broad for a
-general-purpose add-on and for password/payment fields.
+The layer is no longer global-on-every-editable.
 
-**Scope decisions:** allow-by-default with a deny list (not opt-in per site);
-`browser.storage.local` (site lists are often per-machine, and export/import
-JSON covers portability); options page first, toolbar popup in a second step.
+**Scope decisions:** allow-by-default with a deny list; `browser.storage.local`
+(per-machine site lists; no sync); options page first, toolbar popup and
+export/import deferred; keybindings as advanced JSON only.
 
-**Settings schema** (`src/settings.ts`, all fields optional in storage so new
-defaults reach existing users):
+**Settings schema** (`src/settings.ts`; absent keys keep the current value so
+new defaults reach existing users):
 
 | Key | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Global kill switch. |
 | `defaultEnabled` | boolean | `true` | Policy for sites with no matching rule. |
-| `sites` | `{ pattern: string; enabled: boolean }[]` | `[]` | First match wins. A pattern starting with `/` is a regex; anything else is a host or `*.host` suffix match. |
+| `sites` | `{ pattern: string; enabled: boolean }[]` | `[]` | First match wins. `/regex/`, host, `*.host` or a pasted URL. |
 | `includeSensitiveFields` | boolean | `false` | Opt in to password/payment/autocomplete-hinted fields. |
-| `blockUnmapped` | boolean | `true` | Existing POC setting: swallow unmapped editing keys in normal mode. |
+| `blockUnmapped` | boolean | `true` | Swallow unmapped editing keys in normal mode. |
 | `escapeReleases` | boolean | `true` | Second Escape in normal blurs the editor back to the page/Tridactyl. |
 | `badgeEnabled` | boolean | `true` | Show the mode badge. |
 | `badgePosition` | `"bottom-right" \| "bottom-left" \| "top-right" \| "top-left"` | `"bottom-right"` | Badge corner. |
-| `badgeColours` | `Partial<Record<Mode, string>>` | current palette | Per-mode background colour; text colour auto-contrasted. |
+| `badgeColours` | `Partial<Record<Mode, string>>` | `{}` (theme palette) | Per-mode background colour; text contrast is computed. |
 | `badgeShowSuffix` | boolean | `true` | Show pending keys/counts in the badge. |
-| `fieldModeAttribute` | boolean | `true` | Publish `data-vimceratops-field-mode` for theme focus rings. |
+| `fieldModeAttribute` | boolean | `true` | Expose the active mode as `data-vimceratops-field-mode` for user styling. |
 | `debug` | boolean | `false` | `console.info` activation/release logs. |
-| `keymaps` | `Partial<Record<Mode, Record<string, string>>>` | `{}` | Advanced overrides merged over the defaults; empty command removes a mapping. |
+| `keymaps` | `Partial<Record<Mode, Record<string, string>>>` | `{}` | Overrides merged over the defaults; an empty command removes a mapping. |
 
-Deferred to later passes: `clipboardRead` (belongs to P3), a GUI keybinding
-editor, commandline/badge CSS-variable theming, per-site sensitive-field
-overrides.
+**Implemented:**
 
-**Implementation order:**
+- `src/settings.ts`: typed defaults, host/regex matching, first-match policy,
+  merge-only-present-keys, `saveSettings`, storage change subscription and a
+  `settingsReady` promise. `src/theme.ts` holds the badge palette and the
+  contrast helper.
+- Activation is gated in `content.ts` (boot waits for `settingsReady`, every
+  handler refuses a denied site) and `target.ts` (sensitive-field opt-in).
+  Key and focus handlers cannot edit a denied site.
+- `ui.ts` applies badge visibility, corner, suffix and per-mode colour at paint
+  time; the field-mode attribute is optional.
+- `keymaps.ts` rebuilds normal/visual/line/operator/insert maps after settings
+  change; keys and commands are validated before storage.
+- `extension/options.html` + `src/options.ts` cover General, Sites, Badge and
+  advanced JSON keymaps, with switch toggles, an insert-example button, inline
+  help for the field-mode attribute, and a sticky save bar with an unsaved
+  marker and **Discard changes**. The manifest declares `storage` and
+  `options_ui`; `build.mjs` bundles the page. `COMMANDS.md` is the user-facing
+  command reference linked from the page and README.
+- Tests: `tests/settings.test.ts` (matching, sanitising, merge, validation),
+  the password opt-in in `tests/target.test.ts`, and
+  `e2e/editor_settings.local.test.ts` (denied site passes keys through,
+  re-enable, sensitive opt-in, badge position/colour/visibility).
+- `extension/test.js` exposes `tri.settings` and clears settings between e2e
+  tests.
 
-1. `src/settings.ts`: defaults, typed schema, `isEnabledFor(host)`,
-   `applyStored()` (merges only present keys, so defaults and test overrides
-   survive), `loadSettings()`, `saveSettings()`, storage `onChanged`
-   subscription, and a `settingsReady` promise. Keep all pure matching in
-   exported functions for unit tests.
-2. Gate activation: `content.ts` waits for `settingsReady` before `boot()`
-   and checks `isEnabledFor(location.hostname)` in `activate()`; commands and
-   `getCurrentEditor()` return null on a denied site so no listener can edit.
-   `target.ts` consults `includeSensitiveFields` in `isSensitiveInput`.
-3. `ui.ts`: read badge settings at paint time; map `badgePosition` to
-   `left/right/top/bottom`; per-mode colours; skip the badge and/or the field
-   attribute when disabled.
-4. `keymaps.ts`: apply `keymaps` overrides after the defaults and on storage
-   changes; validate keys with `tokenizeMapKey` and commands with a small
-   whitelist (`vim.*`, `mode`, `composite`, `prompt_search`).
-5. New `extension/options.html` + `src/options.ts`: General, Sites, Badge and
-   Advanced (JSON keymaps, export/import/reset). Write through
-   `saveSettings`; show validation errors inline.
-6. Manifest/build: add `"storage"` to `permissions` and `options_ui` to
-   `extension/manifest.json`; teach `build.mjs` to bundle `options.ts` and
-   copy the page. The test build already adds `storage`.
-7. Toolbar toggle (second step): MV2 `browser_action` popup with global
-   enable/disable and "disable on this site", talking to the content script
-   through a small `runtime` message. No background page is needed for a
-   popup-only toggle.
-8. Tests:
-   - unit: includes/denies by host, `*.host` and regex rules, first-match
-     order, defaults merge, invalid stored values ignored;
-   - e2e: denied site never activates and does not swallow keys; enabling the
-     site restores editing; password field ignored by default and active with
-     the opt-in; badge colour/position setting reaches the top frame; settings
-     survive a reload. Extend `extension/test.js` so `clear("config")` also
-     removes the settings key and tests can write settings through `tri`.
-
-Files: `extension/manifest.json`, new `extension/options.html`,
-`src/options.ts`, `src/settings.ts`, `src/content.ts`, `src/target.ts`,
-`src/ui.ts`, `src/keymaps.ts`, `build.mjs`, `tests/settings.test.ts`,
-`e2e/editor_settings.local.test.ts`.
-
-Acceptance: a user can disable the extension on a site without disabling the
-browser add-on; settings survive restart; password fields stay off unless
-opted in; badge styling comes from settings; full suite green.
-
-**Open choices for the first pass:** include the keybinding overrides in the
-options UI or ship them as advanced JSON only; use `storage.local` or
-`storage.sync`; add the toolbar popup now or after the options page.
+Remaining follow-ups: MV2 `browser_action` popup (global and "disable on this
+site"), JSON export/import, a GUI keybinding editor, CSS-variable theming of
+the badge/commandline, and per-site sensitive-field overrides.
 
 
 ### P2. Cross-frame commandline (done)
@@ -297,19 +277,17 @@ network.
 
 The permanent ID (`{12592dde-4ffd-491c-bd88-4d144050e12f}`) and display name (Vimceratops) are decided.
 
-1. **Default policy**: global on with a deny list (current), or opt-in per
-   site? The current code is global on; a deny list is the smaller next step.
-2. **Password/payment fields**: excluded by default. Decide whether to add an
-   explicit opt-in setting later.
-3. **Commandline UI**: keep the in-page prompt, or build a richer command
+1. **Toolbar popup**: add the global + "disable on this site" popup, or keep
+   the options page as the only surface.
+2. **Commandline UI**: keep the in-page prompt, or build a richer command
    line with completions and `:` commands.
-4. **Docs default mode**: invest in the claim protocol/canvas path, or keep
+3. **Docs default mode**: invest in the claim protocol/canvas path, or keep
    Docs accessibility-only.
-5. **Tridactyl interface**: adopt the claim/stand-down protocol, keep the
+4. **Tridactyl interface**: adopt the claim/stand-down protocol, keep the
    static unbind, or make the unbind per-site.
-6. **Portability**: Firefox-only for now, or start the Chromium platform
-   layer after the settings work.
-7. **POC disposal**: remove `src/lib/vim` from the Tridactyl fork now, or
+5. **Portability**: Firefox-only for now, or start the Chromium platform
+   layer.
+6. **POC disposal**: remove `src/lib/vim` from the Tridactyl fork now, or
    keep until a release exists.
 
 ## Test-suite notes (for the next agent)
@@ -349,12 +327,15 @@ src/target.ts        editable resolution, sensitive-field exclusion, iframes
 src/router.ts        command metadata, registers, mode transitions
 src/commandline.ts   / and ? prompt, incl. the iframe-to-top channel
 src/ui.ts            badge + cross-frame status
+src/theme.ts         badge palette + contrast helper
+src/options.ts       options page form
 src/content.ts       listeners, activation, release, parser loop
-src/settings.ts      small host settings
+src/settings.ts      typed settings, site matching and storage
 src/testhook.ts      test-build config plumbing
-extension/           manifest, icons, test harness page
+extension/           manifest, icons, options page, test harness
 amo/                 AMO metadata, reviewer notes, screenshots
 scripts/             source archive packager
+COMMANDS.md          keymap command and motion reference
 SOURCE.md            source build instructions for AMO
 build.mjs            esbuild + manifest/icon/package copy
 tests/               unit tests, package fixture, smoke and screenshots

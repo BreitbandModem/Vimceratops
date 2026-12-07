@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vimceratops settings</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bg: #f7f6f3;
+            --surface: #ffffff;
+            --text: #1c1c1c;
+            --muted: #5c5c5c;
+            --border: #d8d5cf;
+            --accent: #1e66f5;
+            --error: #c0392b;
+            --warning: #a35f00;
+            --warning-bg: rgba(163, 95, 0, .12);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #171717;
+                --surface: #202020;
+                --text: #eeeeee;
+                --muted: #a8a8a8;
+                --border: #3a3a3a;
+                --accent: #7aa2ff;
+                --error: #ff7b6b;
+                --warning: #f6c177;
+                --warning-bg: rgba(246, 193, 119, .14);
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 32px 16px 16px;
+            background: var(--bg);
+            color: var(--text);
+            font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        main { max-width: 780px; margin: 0 auto; }
+        header h1 { margin: 0 0 4px; font-size: 24px; }
+        header p, .hint { margin: 0 0 20px; color: var(--muted); }
+        section {
+            margin: 0 0 20px;
+            padding: 18px 20px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        h2 { margin: 0 0 12px; font-size: 16px; }
+        .row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 7px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .row:last-child { border-bottom: 0; }
+        .row select { max-width: 220px; }
+        .hint { font-size: 13px; }
+        .add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+        .add-row input { flex: 1 1 260px; }
+        input[type="text"], select, textarea {
+            padding: 7px 9px;
+            color: inherit;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font: inherit;
+        }
+        textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
+        button {
+            padding: 7px 12px;
+            color: var(--text);
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font: inherit;
+            cursor: pointer;
+        }
+        button:hover { border-color: var(--accent); }
+        button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        button:disabled { opacity: .45; cursor: default; }
+        button:disabled:hover { border-color: var(--border); }
+        ul#site-list { list-style: none; margin: 0; padding: 0; }
+        #site-list li {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 7px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        #site-list li:last-child { border-bottom: 0; }
+        #site-list code { flex: 1; overflow-wrap: anywhere; }
+        .state-on { color: #2c8a3e; }
+        .state-off { color: var(--error); }
+        .empty { color: var(--muted); font-style: italic; }
+
+        /* Feature switches: the checkbox stays focusable and keeps checkbox
+           semantics; the track and thumb are purely visual. */
+        .switch { position: relative; display: inline-flex; flex: 0 0 auto; }
+        .switch input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            opacity: 0;
+            cursor: pointer;
+            z-index: 1;
+        }
+        .switch .track {
+            display: block;
+            width: 42px;
+            height: 24px;
+            border-radius: 999px;
+            background: var(--border);
+            transition: background .15s ease;
+        }
+        .switch .thumb {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+            transition: transform .15s ease;
+        }
+        .switch input:checked + .track { background: var(--accent); }
+        .switch input:checked + .track .thumb { transform: translateX(18px); }
+        .switch input:focus-visible + .track {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        details.help {
+            margin-top: 14px;
+            padding: 10px 12px;
+            border: 1px dashed var(--border);
+            border-radius: 8px;
+        }
+        details.help summary {
+            cursor: pointer;
+            color: var(--accent);
+            font-weight: 600;
+        }
+        details.help p { color: var(--muted); font-size: 13px; }
+        details.help pre {
+            overflow-x: auto;
+            padding: 10px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 12px;
+        }
+        details.help code { white-space: pre; }
+
+        #badge-colours { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px; margin-top: 14px; }
+        .colour-row { display: flex; align-items: center; gap: 10px; }
+        .colour-row label { flex: 1; }
+        .colour-row input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
+        .colour-row code { color: var(--muted); font-size: 12px; }
+        .keymap-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+        .keymap-actions .hint { margin: 0; }
+        .actions {
+            position: sticky;
+            bottom: 12px;
+            z-index: 5;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+            padding: 12px 16px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            box-shadow: 0 4px 18px rgba(0, 0, 0, .14);
+            transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        .actions.dirty {
+            border-color: var(--warning);
+            box-shadow:
+                0 4px 18px rgba(0, 0, 0, .14),
+                0 0 0 2px var(--warning-bg);
+        }
+        #status { color: var(--muted); }
+        #status.unsaved {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 11px;
+            border: 1px solid var(--warning);
+            border-radius: 999px;
+            background: var(--warning-bg);
+            color: var(--warning);
+            font-weight: 700;
+        }
+        #status.unsaved::before {
+            content: "";
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+            animation: dirty-pulse 1.6s ease-in-out infinite;
+        }
+        @keyframes dirty-pulse {
+            50% { opacity: .25; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #status.unsaved::before { animation: none; }
+        }
+        #status.error, .error { color: var(--error); }
+        .error { font-size: 13px; margin: 8px 0 0; white-space: pre-wrap; }
+        code { font-size: 13px; }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <h1>Vimceratops</h1>
+            <p>Vim editing in any text field. Settings are stored on this device.</p>
+        </header>
+        <form id="settings" autocomplete="off">
+            <section>
+                <h2>General</h2>
+                <label class="row"><span>Enable Vimceratops</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="enabled"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row"><span>Enable on sites without a rule</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="defaultEnabled"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row"><span>Include password and payment fields</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="includeSensitiveFields"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row"><span>Block unmapped editing keys in normal mode</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="blockUnmapped"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row"><span>Second Escape releases the editor</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="escapeReleases"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row"><span>Log mode changes to the console</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="debug"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+            </section>
+
+            <section>
+                <h2>Sites</h2>
+                <p class="hint">
+                    First match wins. Use <code>example.com</code> for one host,
+                    <code>*.example.com</code> for a domain and its subdomains, or
+                    <code>/regex/</code> for a regular expression. Add a rule with
+                    <em>Disabled</em> to exclude a site while the default stays on.
+                </p>
+                <div class="add-row">
+                    <input type="text" id="site-pattern" placeholder="example.com or /regex/">
+                    <select id="site-enabled">
+                        <option value="true">Enabled</option>
+                        <option value="false">Disabled</option>
+                    </select>
+                    <button type="button" id="site-add">Add rule</button>
+                </div>
+                <p id="site-error" class="error" hidden></p>
+                <ul id="site-list"></ul>
+            </section>
+
+            <section>
+                <h2>Mode badge</h2>
+                <label class="row"><span>Show the mode badge</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="badgeEnabled"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row">
+                    <span>Position</span>
+                    <select id="badgePosition">
+                        <option value="bottom-right">Bottom right</option>
+                        <option value="bottom-left">Bottom left</option>
+                        <option value="top-right">Top right</option>
+                        <option value="top-left">Top left</option>
+                    </select>
+                </label>
+                <label class="row"><span>Show pending keys and counts</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="badgeShowSuffix"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <label class="row"><span>Expose the active mode as an HTML attribute</span>
+                    <span class="switch"><input type="checkbox" role="switch" id="fieldModeAttribute"><span class="track"><span class="thumb"></span></span></span>
+                </label>
+                <details class="help">
+                    <summary>How to use the field-mode attribute</summary>
+                    <p>
+                        While an editor is active, the extension sets
+                        <code>&lt;html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char"&gt;</code>
+                        in the document that owns the editor, and removes the attribute when
+                        the editor is released. You can use it for anything: a focus ring,
+                        a caret colour, a border, a background tint or a page-level style.
+                        It is published in every frame, so an editor inside an iframe marks
+                        that iframe's own document.
+                    </p>
+                    <pre><code>html[data-vimceratops-field-mode="normal"]
+  :is(input, textarea, [contenteditable="true"]):focus {
+  box-shadow: inset 0 0 0 2px #1e66f5;
+  caret-color: #1e66f5;
+}</code></pre>
+                    <p>
+                        The value matches the badge's <code>data-mode</code>. See the
+                        <a href="https://github.com/BreitbandModem/Vimceratops#theme-hook"
+                           target="_blank" rel="noreferrer">README's theme hook</a>
+                        for more examples.
+                    </p>
+                </details>
+                <div id="badge-colours"></div>
+            </section>
+
+            <section>
+                <h2>Keymaps (advanced)</h2>
+                <p class="hint">
+                    JSON overrides, merged over the defaults. Keys use the usual map
+                    syntax (<code>gg</code>, <code>&lt;C-u&gt;</code>); commands are
+                    <code>vim.*</code>, <code>mode</code>, <code>prompt_search</code>
+                    or <code>composite</code>. An empty command removes a mapping.
+                    See the
+                    <a href="https://github.com/BreitbandModem/Vimceratops/blob/main/COMMANDS.md"
+                       target="_blank" rel="noreferrer">command reference</a>
+                    for every <code>vim.*</code> command and motion name.
+                </p>
+                <textarea id="keymaps" rows="10" spellcheck="false"></textarea>
+                <div class="keymap-actions">
+                    <button type="button" id="keymaps-example">Insert an example</button>
+                    <span class="hint">Adds <code>H</code>/<code>L</code> word motions and removes <code>%</code>.</span>
+                </div>
+                <p id="keymaps-error" class="error" hidden></p>
+            </section>
+
+            <div class="actions" id="actions">
+                <button type="submit" class="primary" id="save">Save settings</button>
+                <button type="button" id="discard" disabled>Discard changes</button>
+                <button type="button" id="reset">Reset to defaults</button>
+                <span id="status" role="status"></span>
+            </div>
+        </form>
+    </main>
+    <script src="options.js"></script>
+</body>
+</html>

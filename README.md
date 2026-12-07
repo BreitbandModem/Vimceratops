@@ -36,16 +36,23 @@ Working:
 - Escape in insert enters normal; a second Escape blurs the editor, so the
   next key is the host/page normal key. This is the coexistence handshake
   with Tridactyl.
-- Password boxes and payment-card fields are left alone by default. Other
-  text inputs, textareas and contenteditables are supported.
-- Publishes `<html data-vimceratops-field-mode="…">` in the frame that owns
-  the active editor, so a user theme can draw a mode-coloured focus ring.
+- Password boxes and payment-card fields are left alone by default, with an
+  explicit opt-in in the options page. Other text inputs, textareas and
+  contenteditables are supported.
+- Settings: global enable switch, per-site allow/deny rules, sensitive-field
+  opt-in, Escape/release and unmapped-key behaviour, badge position and
+  per-mode colours, and advanced keymap overrides. Stored locally; see
+  [Settings](#settings).
+- Exposes `<html data-vimceratops-field-mode="…">` in the frame that owns
+  the active editor as a styling hook. A user theme can draw a focus ring,
+  recolour the caret, change a border or background, or use the mode in any
+  other CSS.
 
 Verified in this repo:
 
-- 181 extracted engine unit tests pass (`npm test`).
+- 207 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  55 suites / 277 tests, including the ProseMirror, Quill and Slate editor
+  56 suites / 283 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
@@ -56,8 +63,6 @@ Verified in this repo:
 
 Not done yet:
 
-- No options page, config storage, per-site enable/disable, or blacklist.
-  The manifest matches `<all_urls>` and activates in every editable.
 - Counts repeat simple commands; operator counts are not implemented (the
   POC does not implement them either).
 - The unnamed register is the source of truth for `p`/`P`; system clipboard
@@ -65,8 +70,8 @@ Not done yet:
 - No ex command line (`:`), macros, dot-repeat or marks.
 - Default (canvas) Google Docs is unsupported; the accessibility mode is the
   supported path.
-- Password and payment fields are excluded by default; there is no opt-in
-  setting for them yet.
+- Settings live in `browser.storage.local` and are not synced between
+  profiles; there is no import/export UI yet.
 
 ## Build and run
 
@@ -100,9 +105,10 @@ sees the key.
    page.
 4. Keep `<C-o>`, `<S-Escape>` and `<Alt-Escape>` bound as escape hatches.
 
-The snippet is global because Vimceratops currently activates in every editable
-field. To use it only on specific sites, use Tridactyl's per-site `unbindurl`
-instead, for example for Google Docs:
+The Tridactyl unbind is global, because Tridactyl's own bindings are global.
+If you restrict Vimceratops to specific sites in its options page, the unbind
+is simply inert elsewhere. To scope the Tridactyl side too, use its per-site
+`unbindurl` instead, for example for Google Docs:
 
 ```vim
 unbindurl docs\.google\.com --mode=insert <Escape>
@@ -133,6 +139,39 @@ check that both settings are still on and reload the document. If you also use
 Tridactyl, source `contrib/tridactylrc` so its insert/input `Escape` does not
 steal the key.
 
+## Settings
+
+Open the options page from `about:addons` → Vimceratops → **Preferences**.
+Settings are stored in `browser.storage.local` on this device and apply to
+open tabs without a reload.
+
+- **General** — global enable switch, default policy for unmatched sites,
+  sensitive-field opt-in, unmapped-key blocking, second-Escape release and
+  debug logging.
+- **Sites** — ordered rules; the first match wins. Use `example.com` for one
+  host, `*.example.com` for a domain and its subdomains, or `/regex/` for a
+  regular expression. A rule with *Disabled* excludes a site while the
+  default stays on.
+- **Mode badge** — show/hide, corner, pending-key suffix, the optional
+  `data-vimceratops-field-mode` HTML attribute for custom styling, and the
+  background colour for each mode.
+- **Keymaps (advanced)** — JSON overrides merged over the defaults, with an
+  **Insert an example** button to start from:
+
+  ```json
+  {
+    "normal": { "<C-d>": "vim.motion half_page_down", "q": "" }
+  }
+  ```
+
+  Commands are `vim.*`, `mode`, `prompt_search` or `composite`; an empty
+  command removes a mapping. See [COMMANDS.md](COMMANDS.md) for the full
+  command and motion reference.
+
+The save bar stays visible while you scroll and marks unsaved changes until
+you save; Save is disabled while there is nothing to save. **Discard
+changes** restores the last saved settings without reloading the page.
+
 ## Release packaging
 
 The extension package is built with:
@@ -160,8 +199,9 @@ focus moves to a page control, and when the browser window loses focus.
 Content scripts run in every frame, so an editor inside an iframe publishes
 the attribute in its own document.
 
-The extension does not draw the ring itself. A theme can style it, for
-example:
+The extension does not draw a ring itself; the attribute is purely a styling
+hook. What you do with it is up to your user stylesheet: a focus ring, a caret
+colour, a border, a background tint, or a page-level theme. For example:
 
 ```css
 html[data-vimceratops-field-mode]
@@ -175,6 +215,9 @@ html[data-vimceratops-field-mode="normal"] {
 }
 ```
 
+The attribute is optional: **Settings → Mode badge → Expose the active mode as
+an HTML attribute** turns it off without touching the badge.
+
 Tridactyl's own `data-tridactyl-field-mode` is not used; the fork's editor
 and this standalone extension can therefore run side by side without
 fighting over the attribute.
@@ -182,8 +225,8 @@ fighting over the attribute.
 ## Tests
 
 ```sh
-npm test          # 181 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 55-suite / 277-test POC end-to-end suite
+npm test          # 207 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 56-suite / 283-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```
@@ -211,10 +254,14 @@ src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
 src/router.ts        command metadata, registers, mode transitions
 src/commandline.ts   top-frame / and ? prompt and iframe channel
 src/ui.ts            mode badge and cross-frame status channel
+src/settings.ts      typed settings, site matching and storage
+src/theme.ts         badge palette and text-contrast helper
+src/options.ts       options page form
 src/content.ts       listeners, activation, release, parser loop
 src/testhook.ts      test-build config plumbing (no production behaviour)
+COMMANDS.md          keymap command and motion reference
 build.mjs            esbuild bundle + manifest/icon copy
-extension/           production manifest, icons and test harness
+extension/           manifest, icons, options page and test harness
 amo/                 listing metadata, reviewer notes and screenshots
 scripts/             source archive packager
 SOURCE.md            reviewer build instructions (also inside the source zip)

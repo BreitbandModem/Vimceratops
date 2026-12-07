@@ -22,7 +22,12 @@ import { insertKeymap, modeKeymaps } from "./keymaps"
 import { dispatchExstr, setMode } from "./router"
 import { deepActiveElement, editorTarget, noteEditor } from "./target"
 import { isEditorBlockableKey } from "./vim/modes"
-import { settings } from "./settings"
+import {
+    isEnabledFor,
+    onSettingsChanged,
+    settings,
+    settingsReady,
+} from "./settings"
 import * as ui from "./ui"
 import { isCommandlineElement } from "./commandline"
 import "./testhook"
@@ -35,6 +40,13 @@ let active = false
 let pending: string[] = []
 let count = ""
 let pendingTimer = 0
+/** Whether the first storage read has completed. Key and focus handlers do
+ * nothing before it, so a denied site never briefly activates. */
+let ready = false
+
+function log(...args: unknown[]): void {
+    if (settings.debug) console.info("[vimceratops]", ...args)
+}
 
 function isEscape(event: KeyboardEvent): boolean {
     return event.key === "Escape" || (event.ctrlKey && event.key === "[")
@@ -86,13 +98,16 @@ function armPendingTimeout(): void {
 }
 
 function activate(target: HTMLElement): void {
+    // Settings may deny this site (global switch or a site rule), or may not
+    // have loaded yet. Refusing here keeps every later handler honest.
+    if (!ready || !isEnabledFor(location.hostname)) return
     noteEditor(target)
     if (active) return
     active = true
     state.mode = "insert"
     state.suffix = ""
     ui.setActive(true)
-    console.info("[vimceratops] activated", target)
+    log("activated", target)
 }
 
 function deactivate(): void {
@@ -110,9 +125,7 @@ function release(): void {
     resetPending()
     const focused = document.activeElement as HTMLElement | null
     if (focused && typeof focused.blur === "function") focused.blur()
-    console.info(
-        "[vimceratops] released; the next key belongs to the host normal mode",
-    )
+    log("released; the next key belongs to the host normal mode")
 }
 
 function handleCount(event: KeyboardEvent, token: string): boolean {
@@ -221,8 +234,12 @@ function onKeyDown(event: KeyboardEvent): void {
         if (active && isUiTarget(eventTarget)) deactivate()
         return
     }
-    if (!active) activate(target)
-    else noteEditor(target)
+    if (!active) {
+        activate(target)
+        // The site is denied or settings have not loaded: leave the key to
+        // the page instead of running the mode parser without an owner.
+        if (!active) return
+    } else noteEditor(target)
 
     // Tridactyl or the page already consumed this key. Its bindings win.
     if (event.defaultPrevented) return
@@ -231,7 +248,7 @@ function onKeyDown(event: KeyboardEvent): void {
         if (isEscape(event)) {
             swallow(event)
             setMode("normal")
-            console.info("[vimceratops] Escape INSERT -> NORMAL")
+            log("Escape INSERT -> NORMAL")
             return
         }
         const insertMatch = matchKeymap(insertKeymap, [
@@ -254,7 +271,7 @@ function onKeyDown(event: KeyboardEvent): void {
     if (state.mode === "normal" && isEscape(event)) {
         swallow(event)
         if (pending.length || count) resetPending()
-        else release()
+        else if (settings.escapeReleases) release()
         return
     }
 
@@ -342,12 +359,53 @@ document.addEventListener(
 window.addEventListener("keydown", onKeyDown, true)
 window.addEventListener("keypress", onKeyPress, true)
 
-function boot(): void {
-    const target = editorTarget(document.activeElement)
-    if (target && document.hasFocus()) activate(target)
-    ui.render()
-    console.info("[vimceratops] loaded on", location.href)
+function activateIfFocused(): void {
+    if (!ready || active || !isEnabledFor(location.hostname)) return
+    if (!document.hasFocus()) return
+    const target = editorTarget(deepActiveElement(), { selection: false })
+    if (target) activate(target)
 }
+
+function boot(): void {
+    void settingsReady.then(() => {
+        ready = true
+        activateIfFocused()
+        ui.render()
+        log("loaded on", location.href)
+    })
+}
+
+// The options page writes storage; a live tab must react without a reload.
+onSettingsChanged(() => {
+    if (!ready) return
+    if (!isEnabledFor(location.hostname)) {
+        if (active) deactivate()
+        ui.render()
+        return
+    }
+    if (!document.hasFocus()) {
+        // Another tab owns the settings change. The badge/tab is not focused;
+        // the next focus event decides whether to activate.
+        ui.render()
+        return
+    }
+    if (active) {
+        const target = editorTarget(deepActiveElement(), { selection: false })
+        if (target) {
+            noteEditor(target)
+            ui.render()
+        } else {
+            deactivate()
+        }
+        return
+    }
+    activateIfFocused()
+    ui.render()
+})
+
+// Returning to a tab where the editor kept focus: re-enter if a settings
+// change (e.g. a site being re-enabled) happened while the tab was hidden.
+window.addEventListener("focus", activateIfFocused)
 
 if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", boot, { once: true })

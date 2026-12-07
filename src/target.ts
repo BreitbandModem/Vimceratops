@@ -7,6 +7,7 @@
  */
 
 import { state } from "./state"
+import { isEnabledFor, settings } from "./settings"
 
 const TEXT_INPUT_TYPES = new Set([
     "text",
@@ -16,6 +17,7 @@ const TEXT_INPUT_TYPES = new Set([
     "tel",
     "number",
     "date",
+    "password",
 ])
 
 /** Fields where an always-on modal key layer would be surprising or unsafe:
@@ -28,6 +30,7 @@ const SENSITIVE_NAME =
     /(?:password|passwd|passcode|\bpwd\b|\bcvv\b|\bcvc\b|security[-_ ]?code|card[-_ ]?number|credit[-_ ]?card|cc[-_ ]?(?:num|number|name|exp|type)|expir(?:y|ation))/i
 
 function isSensitiveInput(input: HTMLInputElement): boolean {
+    if (settings.includeSensitiveFields) return false
     if ((input.type || "").toLowerCase() === "password") return true
     const autocomplete = (input.getAttribute("autocomplete") || "").trim()
     if (SENSITIVE_AUTOCOMPLETE.test(autocomplete)) return true
@@ -173,6 +176,9 @@ export function editorTarget(
  * fall back to the active element/selection for commands invoked by other
  * paths (tests, prompts). */
 export function getCurrentEditor(): HTMLElement | null {
+    // Defence in depth: even a command invoked outside the key handlers (a
+    // test hook, a future commandline) must not touch a denied site.
+    if (!isEnabledFor(location.hostname)) return null
     if (state.editor && state.editor.isConnected) return state.editor
     const active = deepActiveElement()
     if (isEditableElement(active)) {

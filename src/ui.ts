@@ -8,6 +8,8 @@
  */
 
 import { Mode, state } from "./state"
+import { settings } from "./settings"
+import { BADGE_COLOURS, textColourFor } from "./theme"
 
 const LABELS: Record<Mode, string> = {
     insert: "INSERT",
@@ -16,24 +18,6 @@ const LABELS: Record<Mode, string> = {
     visualline: "VISUAL LINE",
     operator: "OPERATOR",
     char: "CHAR",
-}
-
-const COLOURS: Record<Mode, string> = {
-    insert: "#40a02b",
-    normal: "#1e66f5",
-    visual: "#8839ef",
-    visualline: "#8839ef",
-    operator: "#df8e1d",
-    char: "#df8e1d",
-}
-
-const TEXT_COLOURS: Record<Mode, string> = {
-    insert: "#ffffff",
-    normal: "#ffffff",
-    visual: "#ffffff",
-    visualline: "#ffffff",
-    operator: "#111111",
-    char: "#111111",
 }
 
 const TOP = window.top === window
@@ -60,8 +44,6 @@ function ensureBadge(): HTMLDivElement | null {
     badge.id = "vimceratops-mode"
     badge.style.cssText = [
         "position:fixed",
-        "right:12px",
-        "bottom:12px",
         "z-index:2147483647",
         "font:600 11px/1.4 ui-monospace,monospace",
         "letter-spacing:.06em",
@@ -74,16 +56,33 @@ function ensureBadge(): HTMLDivElement | null {
         "white-space:nowrap",
     ].join(";")
     document.documentElement.appendChild(badge)
+    positionBadge(badge)
     return badge
 }
 
-/** Publish the mode the theme colours the focused editor ring with, or
- * clear it when no editor in this frame owns the focus. The value is the
- * guest's own mode name, matching the badge's data-mode. */
+/** Place the badge in the configured corner. All four offsets are cleared
+ * first so changing the setting at runtime does not leave a stale edge. */
+function positionBadge(element: HTMLDivElement): void {
+    element.style.left = ""
+    element.style.right = ""
+    element.style.top = ""
+    element.style.bottom = ""
+    const position = settings.badgePosition
+    if (position.includes("left")) element.style.left = "12px"
+    else element.style.right = "12px"
+    if (position.includes("top")) element.style.top = "12px"
+    else element.style.bottom = "12px"
+}
+
+
+/** Publish the active mode as a styling hook for user CSS, or clear it when
+ * no editor in this frame owns the focus. The value is the guest's own mode
+ * name, matching the badge's data-mode. */
 function syncFieldMode(mode: Mode | null): void {
     const root = document.documentElement
     if (!root) return
-    if (mode) root.dataset.vimceratopsFieldMode = mode
+    if (mode && settings.fieldModeAttribute)
+        root.dataset.vimceratopsFieldMode = mode
     else delete root.dataset.vimceratopsFieldMode
 }
 
@@ -105,14 +104,23 @@ function publish(): void {
 }
 
 function paint(mode: Mode, suffix: string): void {
+    // The badge and the theme attribute are independent: hiding the badge
+    // must not stop a user theme from drawing the focus ring.
+    syncFieldMode(mode)
+    if (!settings.badgeEnabled) {
+        if (badge) badge.style.display = "none"
+        return
+    }
     const element = ensureBadge()
     if (!element) return
-    element.textContent = `VIM ${LABELS[mode]}${suffix ? ` · ${suffix}` : ""}`
+    const detail = settings.badgeShowSuffix && suffix ? ` · ${suffix}` : ""
+    element.textContent = `VIM ${LABELS[mode]}${detail}`
     element.dataset.mode = mode
-    element.style.background = COLOURS[mode]
-    element.style.color = TEXT_COLOURS[mode]
+    const background = settings.badgeColours[mode] ?? BADGE_COLOURS[mode]
+    element.style.background = background
+    element.style.color = textColourFor(background)
     element.style.display = "block"
-    syncFieldMode(mode)
+    positionBadge(element)
 }
 
 function hide(): void {
@@ -140,7 +148,7 @@ export function render(): void {
         publish()
         return
     }
-    ensureBadge()
+    if (settings.badgeEnabled) ensureBadge()
     const fresh = external && Date.now() - external.at < EXTERNAL_TTL
     const useExternal = !!fresh && (!active || !focused)
     if (useExternal && external) {

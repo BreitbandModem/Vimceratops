@@ -10,6 +10,7 @@
 
   const CONFIG_KEY = "__vimceratopsTestConfig"
   const CLIP_KEY = "__vimceratopsTestClip"
+  const SETTINGS_KEY = "settings"
 
   const defaults = () => ({ inputmaps: {}, imaps: {}, blockUnmapped: true })
 
@@ -37,7 +38,7 @@
   }
 
   async function clear() {
-    await browser.storage.local.remove(CONFIG_KEY)
+    await browser.storage.local.remove([CONFIG_KEY, SETTINGS_KEY])
   }
 
   async function get(name, key) {
@@ -51,6 +52,18 @@
 
   window.tri = {
     config: { set, clear, get },
+    // The guest settings module reads the "settings" storage key; tests write
+    // it before navigating so the content script boots with the test policy.
+    settings: {
+      get: async () => (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] ?? null,
+      set: async (patch) => {
+        const current = (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] ?? {}
+        const next = { ...current, ...patch }
+        await browser.storage.local.set({ [SETTINGS_KEY]: next })
+        return next
+      },
+      clear: async () => browser.storage.local.remove(SETTINGS_KEY),
+    },
     excmds: {
       yank: async (text) => {
         await browser.storage.local.set({ [CLIP_KEY]: String(text) })

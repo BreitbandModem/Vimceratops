@@ -84,6 +84,30 @@ export class EditorSession {
         await setEditorConfig(this.driver, maps, config)
     }
 
+    /** The extension's options page URL. */
+    optionsUrl(): string {
+        return this.extensionUrl.replace(/[^/]*$/, "options.html")
+    }
+
+    /** Merge a guest-settings patch into `browser.storage.local` through the
+     * test page. Call before `open()` so the content script boots with it. */
+    async settings(patch: Record<string, unknown>): Promise<void> {
+        const previous = await this.driver.getCurrentUrl().catch(() => null)
+        await this.driver.get(this.extensionUrl)
+        await this.driver.wait(
+            () =>
+                this.driver.executeScript<boolean>(
+                    "return Boolean(window.tri && window.tri.settings)",
+                ),
+            10000,
+            "Timed out waiting for tri.settings on the extension page",
+        )
+        await this.driver.executeScript(
+            `return tri.settings.set(${JSON.stringify(patch)})`,
+        )
+        if (previous) await this.driver.get(previous)
+    }
+
     /** Navigate to a page, optionally focus an editor, and enter input mode
      * with the test-only F8 binding. Without an editor id there is no field
      * to report input mode for, so only the page load is awaited. */

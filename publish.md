@@ -127,7 +127,8 @@ current `none` declaration.
 - The release build has no source map. Use `npm run build:dev` for a local
   debug build with a map.
 - Password and payment fields are excluded from activation by default; keep
-  that true or update the reviewer notes.
+  that true or update the reviewer notes. The options page has an explicit
+  opt-in for them.
 
 ## Notes
 

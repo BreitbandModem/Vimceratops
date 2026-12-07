@@ -6,6 +6,7 @@
  */
 
 import { buildKeymap, Keymap } from "./keymap"
+import { onSettingsChanged, settings } from "./settings"
 import {
     editorOperatorMaps,
     editorVisualLineMaps,
@@ -87,6 +88,35 @@ export const normalMaps: Record<string, string> = {
     "<C-r>": "vim.redo",
 }
 
+/** Merge a mode's map with the user's overrides. An empty command removes
+ * the default mapping. */
+function withOverrides(
+    base: Record<string, string>,
+    overrides: Record<string, string> = {},
+): Record<string, string> {
+    const merged = { ...base }
+    for (const [key, command] of Object.entries(overrides)) {
+        if (command) merged[key] = command
+        else delete merged[key]
+    }
+    return merged
+}
+
+function buildModeKeymaps(): void {
+    modeKeymaps.normal = buildKeymap(
+        withOverrides(normalMaps, settings.keymaps.normal),
+    )
+    modeKeymaps.visual = buildKeymap(
+        withOverrides(editorVisualMaps, settings.keymaps.visual),
+    )
+    modeKeymaps.visualline = buildKeymap(
+        withOverrides(editorVisualLineMaps, settings.keymaps.visualline),
+    )
+    modeKeymaps.operator = buildKeymap(
+        withOverrides(editorOperatorMaps, settings.keymaps.operator),
+    )
+}
+
 export const modeKeymaps: Partial<Record<Mode, Keymap>> = {
     normal: buildKeymap(normalMaps),
     visual: buildKeymap(editorVisualMaps),
@@ -102,11 +132,19 @@ export let insertKeymap = buildKeymap(insertMaps)
 const defaultNormalMaps = { ...normalMaps }
 
 export function rebuildNormalKeymap(): void {
-    modeKeymaps.normal = buildKeymap(normalMaps)
+    modeKeymaps.normal = buildKeymap(
+        withOverrides(normalMaps, settings.keymaps.normal),
+    )
 }
 
 export function rebuildInsertKeymap(): void {
-    insertKeymap = buildKeymap(insertMaps)
+    insertKeymap = buildKeymap(withOverrides(insertMaps, settings.keymaps.insert))
+}
+
+/** Rebuild every map after the user's overrides change. */
+export function rebuildKeymaps(): void {
+    buildModeKeymaps()
+    rebuildInsertKeymap()
 }
 
 export function setNormalMap(key: string, command: string): void {
@@ -122,7 +160,11 @@ export function setInsertMap(key: string, command: string): void {
 export function resetKeymaps(): void {
     for (const key of Object.keys(normalMaps)) delete normalMaps[key]
     Object.assign(normalMaps, defaultNormalMaps)
-    rebuildNormalKeymap()
+    rebuildKeymaps()
     insertMaps = {}
     rebuildInsertKeymap()
 }
+
+onSettingsChanged(rebuildKeymaps)
+// Apply any override that was already in memory when this module loaded.
+rebuildKeymaps()

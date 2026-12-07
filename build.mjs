@@ -24,6 +24,7 @@ if (test) {
 }
 await cp("LICENSE", `${outdir}/LICENSE`)
 await cp("NOTICE.md", `${outdir}/NOTICE.md`)
+await cp("extension/options.html", `${outdir}/options.html`)
 await mkdir(`${outdir}/icons`, { recursive: true })
 for (const size of [16, 32, 48, 96, 128])
   await cp(
@@ -44,9 +45,9 @@ const productionTesthook = {
 }
 
 const options = {
-  entryPoints: ["src/content.ts"],
+  entryPoints: ["src/content.ts", "src/options.ts"],
   bundle: true,
-  outfile: `${outdir}/content.js`,
+  outdir,
   format: "iife",
   platform: "browser",
   target: ["firefox115"],
