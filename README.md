@@ -30,8 +30,9 @@ Working:
   Docs' accessibility mirror works; its mode label is now mirrored into the
   top frame from the hidden iframe. Default (canvas) Docs is still
   unsupported, as in the POC.
-- `/` and `?` open an in-page commandline prompt; `n`/`N`/`*`/`#` repeat the
-  search.
+- `/` and `?` open a commandline prompt in the top frame, even when the
+  editor is in a hidden or cross-origin iframe; `n`/`N`/`*`/`#` repeat the
+  search in the editor's frame.
 - Escape in insert enters normal; a second Escape blurs the editor, so the
   next key is the host/page normal key. This is the coexistence handshake
   with Tridactyl.
@@ -42,9 +43,9 @@ Working:
 
 Verified in this repo:
 
-- 180 extracted engine unit tests pass (`npm test`).
+- 181 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  54 suites / 275 tests, including the ProseMirror, Quill and Slate editor
+  55 suites / 277 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
@@ -79,6 +80,59 @@ Or load `build/manifest.json` temporarily via
 `about:debugging#/runtime/this-firefox`. `npm run build:dev` keeps a source map
 for debugging; `npm run watch` rebuilds on change.
 
+## Running next to Tridactyl
+
+Vimceratops can be installed in the same Firefox profile as Tridactyl. Both
+listen for keys in editable fields, so Tridactyl's insert and input `Escape`
+binds must be unbound; otherwise Tridactyl blurs the field before Vimceratops
+sees the key.
+
+1. Install both add-ons in the same profile.
+2. Apply the coexistence snippet, either by sourcing it or by pasting its
+   `unbind` lines into your Tridactyl config:
+
+   ```vim
+   :source /path/to/vimceratops/contrib/tridactylrc
+   ```
+
+3. In insert mode, `Escape` enters Vimceratops normal mode. A second `Escape`
+   releases the editor and the next key reaches Tridactyl normal mode or the
+   page.
+4. Keep `<C-o>`, `<S-Escape>` and `<Alt-Escape>` bound as escape hatches.
+
+The snippet is global because Vimceratops currently activates in every editable
+field. To use it only on specific sites, use Tridactyl's per-site `unbindurl`
+instead, for example for Google Docs:
+
+```vim
+unbindurl docs\.google\.com --mode=insert <Escape>
+unbindurl docs\.google\.com --mode=insert <C-[>
+unbindurl docs\.google\.com --mode=input <Escape>
+unbindurl docs\.google\.com --mode=input <C-[>
+```
+
+`contrib/tridactylrc` also hides Tridactyl's insert/input mode indicator so it
+cannot disagree with the Vimceratops badge. The guest badge (bottom right) is
+authoritative while editing. `npm run e2e:tridactyl` runs the smoke test with a
+Tridactyl artifact installed.
+
+## Google Docs (accessibility mode)
+
+Google Docs' default canvas editor is not supported. Vimceratops works in
+Docs' accessibility editor, which must be enabled first.
+
+1. Open a document on `docs.google.com`.
+2. Open **Tools → Accessibility settings**.
+3. Turn on **screen reader support** and **braille support**.
+4. Close the dialog and reload the document.
+5. Click into the document body. The Vimceratops badge should appear, and
+   `Escape` should switch from insert to normal mode.
+
+You do not need to run a screen reader for this. If the badge does not appear,
+check that both settings are still on and reload the document. If you also use
+Tridactyl, source `contrib/tridactylrc` so its insert/input `Escape` does not
+steal the key.
+
 ## Release packaging
 
 The extension package is built with:
@@ -95,29 +149,6 @@ the exact build instructions AMO reviewers need. `npm run amo:screenshots`
 regenerates the listing screenshots from `amo/screenshot.html`. The AMO
 metadata and reviewer notes live in `amo/`; the full signing checklist is in
 `publish.md`.
-
-To run next to Tridactyl, load the add-on in the same Firefox profile and
-apply the coexistence snippet in `contrib/tridactylrc` (or source it):
-
-```vim
-:source /home/matthias/git/vimceratops/contrib/tridactylrc
-```
-
-The guest owns Escape in insert mode. Tridactyl's insert/input
-`<Escape>`/`<C-[>` must be unbound or Tridactyl will unfocus before the guest
-sees the key. Keep `<C-o>`, `<S-Escape>` and `<Alt-Escape>` bound as escape
-hatches.
-
-**Remove (or stop sourcing) the old `contrib/vim-edit.rc` POC bindings**
-before using this extension. The old rc binds `inputmaps` (h/j/k/l, `dd`,
-the operators) inside Tridactyl; with the standalone engine active those
-would become a second vim engine and act twice. Tridactyl should be stock
-insert/pass-through plus the unbind snippet.
-
-`contrib/tridactylrc` hides Tridactyl's insert/input mode indicator so it
-cannot disagree with the guest badge; normal/hint/visual indicators still
-show. The guest badge (bottom right) is authoritative while editing. A
-second Escape releases the editor and the next key reaches Tridactyl normal.
 
 ## Theme hook
 
@@ -151,8 +182,8 @@ fighting over the attribute.
 ## Tests
 
 ```sh
-npm test          # 180 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 54-suite / 275-test POC end-to-end suite
+npm test          # 181 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 55-suite / 277-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```
@@ -178,7 +209,7 @@ src/keymap.ts        prefix-aware map matcher
 src/keymaps.ts       default normal/visual/line/operator maps
 src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
 src/router.ts        command metadata, registers, mode transitions
-src/commandline.ts   in-page / and ? prompt
+src/commandline.ts   top-frame / and ? prompt and iframe channel
 src/ui.ts            mode badge and cross-frame status channel
 src/content.ts       listeners, activation, release, parser loop
 src/testhook.ts      test-build config plumbing (no production behaviour)

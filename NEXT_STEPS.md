@@ -16,8 +16,8 @@ source of truth for AMO signing and the permanent extension ID.
 Verified in the repo:
 
 - TypeScript clean (`npm run typecheck`).
-- **180/180** unit tests (`npm test`).
-- **54/54 e2e suites, 275/275 tests** (`npm run test:e2e`), including the
+- **181/181** unit tests (`npm test`).
+- **55/55 e2e suites, 277/277 tests** (`npm run test:e2e`), including the
   real ProseMirror/Quill/Slate sandboxes, iframes, shadow roots, hostile
   fixtures, yanks and the commandline.
 - **16/16** package smoke checks (`npm run e2e`).
@@ -37,7 +37,10 @@ What works:
 - Google Docs: the accessibility mirror path works; the badge and
   `data-vimceratops-field-mode` are mirrored from the hidden iframe into
   the top frame. Default (canvas) Docs is still unsupported.
-- `/` and `?` open an in-page commandline prompt.
+- `/` and `?` open an in-page commandline prompt. The prompt is rendered in
+  the top frame even when the editor is in an iframe; the query is routed
+  back to the editor's frame over a postMessage channel and the caret and
+  selection are restored there.
 - Cross-frame mode status: a top-frame badge for editors in iframes,
   including cross-origin frames.
 - Coexistence: guest owns Escape in insert, second Escape blurs, next key
@@ -47,10 +50,10 @@ Known limitations and accepted trade-offs:
 
 - No settings/options page. The extension matches `<all_urls>`, activates in
   every editable field, and has no per-site disable.
-- The commandline prompt is created in the frame that owns the editor. It is
-  visible and tested in the top frame; for Docs/iframe editors it would be
-  created in the (often hidden) child frame. This is a concrete bug to fix
-  under "Cross-frame commandline".
+- The commandline prompt is created in the top frame. A child frame asks
+  over postMessage; the top frame renders the prompt and sends the query
+  back to the requesting frame. If the top document has no content script
+  (a privileged page), the child falls back to a local prompt after 500 ms.
 - Counts only repeat simple commands; operator counts are not implemented
   (the POC did not implement them either).
 - The unnamed register is the source of truth for `p`/`P`; system clipboard
@@ -96,47 +99,102 @@ Docs accessibility work; `LICENSE`/`NOTICE.md` are in the package.
 Current behaviour is global-on-every-editable, which is too broad for a
 general-purpose add-on and for password/payment fields.
 
-1. Add `browser.storage.sync` (or local) settings:
-   - global enabled/disabled,
-   - per-site allow/deny list (match style: host or regex; reuse the URL
-     matching idea from the POC, but keep it guest-owned),
-   - an opt-in for password/payment fields (they are excluded by default now).
-2. Add an options page and a toolbar toggle. The badge already shows active
-   state; a toolbar action should toggle global enable.
-3. Gate activation in `src/content.ts`/`src/target.ts` on the settings; no
-   key listeners should act on denied sites.
-4. Add tests: denied site does not activate; toggle persists; re-enabling
-   restores; a password/payment opt-in, if added.
-5. Add `"storage"` to the production manifest when the settings need it; the
-   test build currently adds it only for the e2e shim.
+**Scope decisions:** allow-by-default with a deny list (not opt-in per site);
+`browser.storage.local` (site lists are often per-machine, and export/import
+JSON covers portability); options page first, toolbar popup in a second step.
 
-Files: `extension/manifest.json`, new `options.*`, `src/content.ts`,
-`src/target.ts`, `src/settings.ts`, `build.mjs`, `e2e/`.
+**Settings schema** (`src/settings.ts`, all fields optional in storage so new
+defaults reach existing users):
+
+| Key | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Global kill switch. |
+| `defaultEnabled` | boolean | `true` | Policy for sites with no matching rule. |
+| `sites` | `{ pattern: string; enabled: boolean }[]` | `[]` | First match wins. A pattern starting with `/` is a regex; anything else is a host or `*.host` suffix match. |
+| `includeSensitiveFields` | boolean | `false` | Opt in to password/payment/autocomplete-hinted fields. |
+| `blockUnmapped` | boolean | `true` | Existing POC setting: swallow unmapped editing keys in normal mode. |
+| `escapeReleases` | boolean | `true` | Second Escape in normal blurs the editor back to the page/Tridactyl. |
+| `badgeEnabled` | boolean | `true` | Show the mode badge. |
+| `badgePosition` | `"bottom-right" \| "bottom-left" \| "top-right" \| "top-left"` | `"bottom-right"` | Badge corner. |
+| `badgeColours` | `Partial<Record<Mode, string>>` | current palette | Per-mode background colour; text colour auto-contrasted. |
+| `badgeShowSuffix` | boolean | `true` | Show pending keys/counts in the badge. |
+| `fieldModeAttribute` | boolean | `true` | Publish `data-vimceratops-field-mode` for theme focus rings. |
+| `debug` | boolean | `false` | `console.info` activation/release logs. |
+| `keymaps` | `Partial<Record<Mode, Record<string, string>>>` | `{}` | Advanced overrides merged over the defaults; empty command removes a mapping. |
+
+Deferred to later passes: `clipboardRead` (belongs to P3), a GUI keybinding
+editor, commandline/badge CSS-variable theming, per-site sensitive-field
+overrides.
+
+**Implementation order:**
+
+1. `src/settings.ts`: defaults, typed schema, `isEnabledFor(host)`,
+   `applyStored()` (merges only present keys, so defaults and test overrides
+   survive), `loadSettings()`, `saveSettings()`, storage `onChanged`
+   subscription, and a `settingsReady` promise. Keep all pure matching in
+   exported functions for unit tests.
+2. Gate activation: `content.ts` waits for `settingsReady` before `boot()`
+   and checks `isEnabledFor(location.hostname)` in `activate()`; commands and
+   `getCurrentEditor()` return null on a denied site so no listener can edit.
+   `target.ts` consults `includeSensitiveFields` in `isSensitiveInput`.
+3. `ui.ts`: read badge settings at paint time; map `badgePosition` to
+   `left/right/top/bottom`; per-mode colours; skip the badge and/or the field
+   attribute when disabled.
+4. `keymaps.ts`: apply `keymaps` overrides after the defaults and on storage
+   changes; validate keys with `tokenizeMapKey` and commands with a small
+   whitelist (`vim.*`, `mode`, `composite`, `prompt_search`).
+5. New `extension/options.html` + `src/options.ts`: General, Sites, Badge and
+   Advanced (JSON keymaps, export/import/reset). Write through
+   `saveSettings`; show validation errors inline.
+6. Manifest/build: add `"storage"` to `permissions` and `options_ui` to
+   `extension/manifest.json`; teach `build.mjs` to bundle `options.ts` and
+   copy the page. The test build already adds `storage`.
+7. Toolbar toggle (second step): MV2 `browser_action` popup with global
+   enable/disable and "disable on this site", talking to the content script
+   through a small `runtime` message. No background page is needed for a
+   popup-only toggle.
+8. Tests:
+   - unit: includes/denies by host, `*.host` and regex rules, first-match
+     order, defaults merge, invalid stored values ignored;
+   - e2e: denied site never activates and does not swallow keys; enabling the
+     site restores editing; password field ignored by default and active with
+     the opt-in; badge colour/position setting reaches the top frame; settings
+     survive a reload. Extend `extension/test.js` so `clear("config")` also
+     removes the settings key and tests can write settings through `tri`.
+
+Files: `extension/manifest.json`, new `extension/options.html`,
+`src/options.ts`, `src/settings.ts`, `src/content.ts`, `src/target.ts`,
+`src/ui.ts`, `src/keymaps.ts`, `build.mjs`, `tests/settings.test.ts`,
+`e2e/editor_settings.local.test.ts`.
 
 Acceptance: a user can disable the extension on a site without disabling the
-browser add-on; settings survive restart; full suite green.
+browser add-on; settings survive restart; password fields stay off unless
+opted in; badge styling comes from settings; full suite green.
 
-### P2. Cross-frame commandline (Docs / iframe editors)
+**Open choices for the first pass:** include the keybinding overrides in the
+options UI or ship them as advanced JSON only; use `storage.local` or
+`storage.sync`; add the toolbar popup now or after the options page.
 
-The search prompt must appear in the top frame when the active editor is in
-a child frame. The cross-frame status channel already exists; reuse it.
 
-1. Generalize `src/commandline.ts` / `src/ui.ts`:
-   - child frame requests "open commandline in top" with a message,
-   - top frame opens the prompt, collects the query, and sends it back to
-     the requesting frame (or runs the search through the originating frame),
-   - handle cancel, focus return, and selection restoration in the editor's
-     frame.
-2. Route `prompt_search` in a child frame through that channel. Keep the
-   local path for top-frame editors.
-3. Add an e2e fixture with a hidden iframe editor; assert `/` opens the
-   top-frame prompt and selects the match in the hidden editor. This is the
-   closest local stand-in for Docs.
-4. Consider the same channel for a future `:` ex commandline.
+### P2. Cross-frame commandline (done)
 
-Acceptance: `/` while editing Docs accessibility mode shows a visible prompt
-in the page and searches the hidden editor; top-frame search unchanged;
-full suite green.
+The search prompt is rendered in the top frame even when the editor is in a
+child frame.
+
+1. `src/commandline.ts` routes `openCommandline` by frame: the top frame opens
+   locally, a child posts `{__vimceratops: "vimceratops-commandline",
+   kind: "open"}` to `window.top` and receives `ack`/`result` back through the
+   same `WindowProxy`.
+2. Cancel, focus return and selection restoration run in the requesting
+   frame; the top frame only owns the visual prompt.
+3. A 500 ms ack timeout falls back to a local prompt when the top document has
+   no content script (privileged pages).
+4. `e2e/editor_commandline_frame.local.test.ts` covers `/` and cancel against
+   an offscreen iframe editor.
+5. The same channel is the natural carrier for a future `:` ex commandline.
+
+Acceptance met: `/` on an iframe editor opens the top-frame prompt and
+searches the editor's frame; top-frame search unchanged; suite green.
 
 ### P3. Clipboard, registers and counts
 
@@ -289,7 +347,7 @@ src/keymap.ts        prefix-aware matcher
 src/keymaps.ts       normal/visual/line/operator maps
 src/target.ts        editable resolution, sensitive-field exclusion, iframes
 src/router.ts        command metadata, registers, mode transitions
-src/commandline.ts   / and ? prompt
+src/commandline.ts   / and ? prompt, incl. the iframe-to-top channel
 src/ui.ts            badge + cross-frame status
 src/content.ts       listeners, activation, release, parser loop
 src/settings.ts      small host settings
