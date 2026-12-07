@@ -16,8 +16,8 @@ source of truth for AMO signing and the permanent extension ID.
 Verified in the repo:
 
 - TypeScript clean (`npm run typecheck`).
-- **207/207** unit tests (`npm test`).
-- **56/56 e2e suites, 283/283 tests** (`npm run test:e2e`), including the
+- **223/223** unit tests (`npm test`).
+- **56/56 e2e suites, 284/284 tests** (`npm run test:e2e`), including the
   real ProseMirror/Quill/Slate sandboxes, iframes, shadow roots, hostile
   fixtures, yanks and the commandline.
 - **16/16** package smoke checks (`npm run e2e`).
@@ -118,6 +118,7 @@ new defaults reach existing users):
 | `includeSensitiveFields` | boolean | `false` | Opt in to password/payment/autocomplete-hinted fields. |
 | `blockUnmapped` | boolean | `true` | Swallow unmapped editing keys in normal mode. |
 | `escapeReleases` | boolean | `true` | Second Escape in normal blurs the editor back to the page/Tridactyl. |
+| `insertEscapeKey` | string | `"Escape"` | Single key that leaves insert; remap it to pass Escape through to the page. `Ctrl-[` stays an alias. |
 | `badgeEnabled` | boolean | `true` | Show the mode badge. |
 | `badgePosition` | `"bottom-right" \| "bottom-left" \| "top-right" \| "top-left"` | `"bottom-right"` | Badge corner. |
 | `badgeColours` | `Partial<Record<Mode, string>>` | `{}` (theme palette) | Per-mode background colour; text contrast is computed. |
@@ -141,10 +142,11 @@ new defaults reach existing users):
   change; keys and commands are validated before storage.
 - `extension/options.html` + `src/options.ts` cover General, Sites, Badge and
   advanced JSON keymaps, with switch toggles, an insert-example button, inline
-  help for the field-mode attribute, and a sticky save bar with an unsaved
-  marker and **Discard changes**. The manifest declares `storage` and
-  `options_ui`; `build.mjs` bundles the page. `COMMANDS.md` is the user-facing
-  command reference linked from the page and README.
+  help for the field-mode attribute, a configurable insert-mode escape key,
+  and a sticky save bar with an unsaved marker and **Discard changes**. The
+  manifest declares `storage` and `options_ui`; `build.mjs` bundles the page.
+  `COMMANDS.md` is the user-facing command reference linked from the page and
+  README.
 - Tests: `tests/settings.test.ts` (matching, sanitising, merge, validation),
   the password opt-in in `tests/target.test.ts`, and
   `e2e/editor_settings.local.test.ts` (denied site passes keys through,

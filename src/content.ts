@@ -52,6 +52,13 @@ function isEscape(event: KeyboardEvent): boolean {
     return event.key === "Escape" || (event.ctrlKey && event.key === "[")
 }
 
+/** The key that leaves insert mode. It defaults to Escape; changing it lets
+ * Escape reach the page while editing. Ctrl-[ stays a permanent alias. */
+function isInsertEscape(event: KeyboardEvent): boolean {
+    const token = tokenFor(keyFromEvent(event))
+    return token === settings.insertEscapeKey || token === "<C-[>"
+}
+
 function eventElement(event: Event): EventTarget | null {
     const path = event.composedPath?.()
     return path && path.length ? path[0] : event.target
@@ -245,10 +252,10 @@ function onKeyDown(event: KeyboardEvent): void {
     if (event.defaultPrevented) return
 
     if (state.mode === "insert") {
-        if (isEscape(event)) {
+        if (isInsertEscape(event)) {
             swallow(event)
             setMode("normal")
-            log("Escape INSERT -> NORMAL")
+            log("insert escape -> NORMAL")
             return
         }
         const insertMatch = matchKeymap(insertKeymap, [

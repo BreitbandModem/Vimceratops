@@ -53,9 +53,9 @@ Working:
 
 Verified in this repo:
 
-- 218 extracted engine unit tests pass (`npm test`).
+- 223 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  56 suites / 283 tests, including the ProseMirror, Quill and Slate editor
+  56 suites / 284 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
@@ -150,8 +150,9 @@ Settings are stored in `browser.storage.local` on this device and apply to
 open tabs without a reload.
 
 - **General** — global enable switch, default policy for unmatched sites,
-  sensitive-field opt-in, unmapped-key blocking, second-Escape release and
-  debug logging.
+  sensitive-field opt-in, unmapped-key blocking, second-Escape release,
+  insert-mode escape key and debug logging. The insert escape key is a single
+  key; remapping it lets Escape reach the page while editing.
 - **Sites** — ordered rules; the first match wins. Use `example.com` for one
   host, `*.example.com` for a domain and its subdomains, or `/regex/` for a
   regular expression. A rule with *Disabled* excludes a site while the
@@ -229,8 +230,8 @@ fighting over the attribute.
 ## Tests
 
 ```sh
-npm test          # 207 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 56-suite / 283-test POC end-to-end suite
+npm test          # 223 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 56-suite / 284-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```

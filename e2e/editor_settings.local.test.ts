@@ -134,6 +134,57 @@ test("sensitive fields stay off until the opt-in is enabled", async () => {
     expect(await session.text("pw")).toBe("ecret")
 })
 
+test("a remapped insert escape lets Escape reach the page", async () => {
+    await session.config({ x: "vim.delete_under_caret" })
+    await session.settings({ insertEscapeKey: "<C-c>" })
+    await session.open(pages.url("/"), "editor")
+    await session.execute(`
+        const editor = document.getElementById("editor")
+        editor.value = "alpha beta"
+        editor.setSelectionRange(0, 0)
+        editor.focus()
+        window.__escapeEvents = 0
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape") window.__escapeEvents++
+        }, true)
+        return true
+    `)
+    await session.press("i")
+    await session.waitForMode("insert")
+
+    // Escape is no longer the insert escape key: the page sees it and the
+    // guest stays in insert.
+    await session.press(Key.ESCAPE)
+    await session.waitFor(
+        "the page to receive Escape",
+        async () =>
+            (await session.execute<number>("return window.__escapeEvents")) === 1,
+    )
+    expect(await fieldMode()).toBe("insert")
+
+    // The configured key leaves insert.
+    await session.driver
+        .actions()
+        .keyDown(Key.CONTROL)
+        .sendKeys("c")
+        .keyUp(Key.CONTROL)
+        .perform()
+    await session.waitForMode("input")
+    await session.press("x")
+    await session.waitForText("editor", "lpha beta")
+
+    // Ctrl-[ remains an alias.
+    await session.press("i")
+    await session.waitForMode("insert")
+    await session.driver
+        .actions()
+        .keyDown(Key.CONTROL)
+        .sendKeys("[")
+        .keyUp(Key.CONTROL)
+        .perform()
+    await session.waitForMode("input")
+})
+
 test("badge settings control position and colour", async () => {
     await session.config()
     await session.settings({
@@ -198,6 +249,7 @@ test("the options page saves settings", async () => {
         document.getElementById("enabled").checked = false
         document.getElementById("site-pattern").value = "example.com"
         document.getElementById("site-enabled").value = "false"
+        document.getElementById("insertEscapeKey").value = "gg"
         document.getElementById("site-add").click()
         return true
     `)
@@ -228,6 +280,23 @@ test("the options page saves settings", async () => {
     await session.execute(
         'document.getElementById("settings").requestSubmit(); return true',
     )
+    // A multi-key value is rejected with a field error and nothing is saved.
+    expect(
+        await session.execute<string>(
+            'return document.getElementById("status").textContent',
+        ),
+    ).toBe("Not saved.")
+    expect(
+        await session.execute<boolean>(
+            'return !document.getElementById("escape-key-error").hidden',
+        ),
+    ).toBe(true)
+
+    await session.execute(`
+        document.getElementById("insertEscapeKey").value = "<C-c>"
+        document.getElementById("settings").requestSubmit()
+        return true
+    `)
     await session.waitFor(
         "the options page to confirm the save",
         async () =>
@@ -242,6 +311,7 @@ test("the options page saves settings", async () => {
     expect(stored.sites).toEqual([{ pattern: "example.com", enabled: false }])
     expect(stored.keymaps.normal.H).toBe("vim.backward_word")
     expect(stored.keymaps.normal["%"]).toBe("")
+    expect(stored.insertEscapeKey).toBe("<C-c>")
     expect(
         await session.execute<boolean>(
             'return document.getElementById("discard").disabled',

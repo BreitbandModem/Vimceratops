@@ -9,7 +9,7 @@
  */
 
 import { Mode } from "./state"
-import { tokenizeMapKey } from "./keys"
+import { normaliseKeyToken, tokenizeMapKey } from "./keys"
 
 export type BadgePosition =
     | "bottom-right"
@@ -40,6 +40,9 @@ export interface Settings {
     blockUnmapped: boolean
     /** Second Escape in normal blurs the editor back to the page. */
     escapeReleases: boolean
+    /** Key that leaves insert mode. Remap it to pass Escape through to the
+     * page while editing. */
+    insertEscapeKey: string
     badgeEnabled: boolean
     badgePosition: BadgePosition
     /** Per-mode override of the default badge background. */
@@ -62,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
     includeSensitiveFields: false,
     blockUnmapped: true,
     escapeReleases: true,
+    insertEscapeKey: "Escape",
     badgeEnabled: true,
     badgePosition: "bottom-right",
     badgeColours: {},
@@ -172,6 +176,19 @@ export function isEnabledFor(
 
 // ------------------------------------------------------------ validation
 
+/** Validate and normalise the insert-mode escape key. Returns null for empty
+ * input, multi-key values and Alt/Meta chords (the content script passes
+ * those through to the browser by design). */
+export function normaliseEscapeKey(value: unknown): string | null {
+    if (typeof value !== "string") return null
+    const token = normaliseKeyToken(value)
+    if (!token) return null
+    // These chords are passed through by the key handler, or would never
+    // match the token the browser produces.
+    if (/^<(?:A|M)-/.test(token) || /^<C-S-/.test(token)) return null
+    return token
+}
+
 /** Validate the command half of a keymap entry. An empty command is valid and
  * means "remove this mapping". Returns an error message or null. */
 export function validateKeymapCommand(command: string): string | null {
@@ -278,6 +295,8 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         result.badgeColours = sanitizeColours(value.badgeColours)
     if (isRecord(value.keymaps))
         result.keymaps = sanitizeKeymaps(value.keymaps)
+    const escapeKey = normaliseEscapeKey(value.insertEscapeKey)
+    if (escapeKey) result.insertEscapeKey = escapeKey
     return result
 }
 

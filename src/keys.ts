@@ -154,3 +154,27 @@ export function tokenizeMapKey(mapstr: string): string[] {
     }
     return tokens
 }
+
+const KEY_ALIASES: Record<string, string> = {
+    esc: "Escape",
+    cr: "Enter",
+    space: " ",
+    spacebar: " ",
+}
+
+/** Normalise one key as written in settings: a named key with or without
+ * brackets ("Escape", "<Escape>"), a printable character ("j"), or a chord
+ * ("<C-c>"). Returns null for empty values and multi-key sequences. */
+export function normaliseKeyToken(value: string): string | null {
+    const raw = value || ""
+    if (raw === " ") return " "
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    const lower = trimmed.toLowerCase()
+    if (KEY_ALIASES[lower]) return KEY_ALIASES[lower]
+    if (/^f(?:[1-9]|1[0-2])$/.test(lower)) return lower.toUpperCase()
+    for (const name of NAMED_KEYS)
+        if (name.toLowerCase() === lower) return name
+    const tokens = tokenizeMapKey(trimmed)
+    return tokens.length === 1 ? tokens[0] : null
+}

@@ -3,11 +3,13 @@ import {
     applyStored,
     isEnabledFor,
     matchesSiteRule,
+    normaliseEscapeKey,
     resetSettings,
     sanitizeSettings,
     settings,
     validateKeymapCommand,
 } from "../src/settings"
+import { normaliseKeyToken } from "../src/keys"
 
 afterEach(() => resetSettings())
 
@@ -179,6 +181,53 @@ describe("applyStored", () => {
         resetSettings()
         expect(settings.enabled).toBe(true)
         expect(settings.sites).toEqual([])
+    })
+})
+
+describe("insert escape key", () => {
+    test("normalises named keys, chords and single characters", () => {
+        expect(normaliseKeyToken("Escape")).toBe("Escape")
+        expect(normaliseKeyToken("escape")).toBe("Escape")
+        expect(normaliseKeyToken("<Escape>")).toBe("Escape")
+        expect(normaliseKeyToken("Esc")).toBe("Escape")
+        expect(normaliseKeyToken("<C-c>")).toBe("<C-c>")
+        expect(normaliseKeyToken("<C-[>")).toBe("<C-[>")
+        expect(normaliseKeyToken("<Space>")).toBe(" ")
+        expect(normaliseKeyToken(" ")).toBe(" ")
+        expect(normaliseKeyToken("f1")).toBe("F1")
+        expect(normaliseKeyToken("j")).toBe("j")
+    })
+
+    test("rejects empty values and multi-key sequences", () => {
+        expect(normaliseKeyToken("")).toBeNull()
+        expect(normaliseKeyToken("   ")).toBeNull()
+        expect(normaliseKeyToken("gg")).toBeNull()
+    })
+
+    test("rejects Alt and Meta chords", () => {
+        expect(normaliseEscapeKey("<A-x>")).toBeNull()
+        expect(normaliseEscapeKey("<M-x>")).toBeNull()
+        expect(normaliseEscapeKey("<C-S-x>")).toBeNull()
+        expect(normaliseEscapeKey(42)).toBeNull()
+    })
+
+    test("defaults to Escape", () => {
+        expect(DEFAULT_SETTINGS.insertEscapeKey).toBe("Escape")
+    })
+
+    test("sanitises the stored value", () => {
+        expect(
+            sanitizeSettings({ insertEscapeKey: "<C-c>" }).insertEscapeKey,
+        ).toBe("<C-c>")
+        expect(
+            sanitizeSettings({ insertEscapeKey: "<Escape>" }).insertEscapeKey,
+        ).toBe("Escape")
+        expect(
+            sanitizeSettings({ insertEscapeKey: "gg" }).insertEscapeKey,
+        ).toBeUndefined()
+        expect(
+            sanitizeSettings({ insertEscapeKey: "<A-x>" }).insertEscapeKey,
+        ).toBeUndefined()
     })
 })
 

@@ -13,6 +13,7 @@ import {
     Settings,
     SiteRule,
     isValidMapKey,
+    normaliseEscapeKey,
     saveSettings,
     settings,
     settingsReady,
@@ -72,6 +73,9 @@ const siteError = byId<HTMLParagraphElement>("site-error")
 const siteList = byId<HTMLUListElement>("site-list")
 const keymapsInput = byId<HTMLTextAreaElement>("keymaps")
 const keymapsError = byId<HTMLParagraphElement>("keymaps-error")
+const escapeKeyInput = byId<HTMLInputElement>("insertEscapeKey")
+const escapeKeyError = byId<HTMLParagraphElement>("escape-key-error")
+const escapeKeyWarning = byId<HTMLParagraphElement>("escape-key-warning")
 const colourInputs = new Map<Mode, HTMLInputElement>()
 
 let rules: SiteRule[] = []
@@ -110,6 +114,18 @@ function clearDirty(message = ""): void {
 function setError(element: HTMLElement, message: string | null): void {
     element.textContent = message ?? ""
     element.hidden = !message
+}
+
+/** Clear the save error and warn when the escape key is printable: that key
+ * can no longer be typed in insert mode. */
+function updateEscapeKeyHint(): void {
+    setError(escapeKeyError, null)
+    const token = normaliseEscapeKey(escapeKeyInput.value)
+    const printable = !!token && token.length === 1
+    escapeKeyWarning.hidden = !printable
+    escapeKeyWarning.textContent = printable
+        ? `"${token === " " ? "<Space>" : token}" is printable; it will no longer type in insert mode.`
+        : ""
 }
 
 function renderSites(): void {
@@ -194,6 +210,9 @@ function render(): void {
     byId<HTMLInputElement>("fieldModeAttribute").checked =
         settings.fieldModeAttribute
     keymapsInput.value = JSON.stringify(settings.keymaps ?? {}, null, 2)
+    escapeKeyInput.value =
+        settings.insertEscapeKey === " " ? "<Space>" : settings.insertEscapeKey
+    updateEscapeKeyHint()
     rules = settings.sites.map(rule => ({ ...rule }))
     renderSites()
     renderColours()
@@ -275,7 +294,7 @@ function parseKeymaps(text: string): KeymapOverrides {
     return keymaps
 }
 
-function collect(): Partial<Settings> {
+function collect(insertEscapeKey: string): Partial<Settings> {
     const keymaps = parseKeymaps(keymapsInput.value)
     const colours: Partial<Record<Mode, string>> = {}
     for (const mode of COLOUR_MODES) {
@@ -289,6 +308,7 @@ function collect(): Partial<Settings> {
             .checked,
         blockUnmapped: byId<HTMLInputElement>("blockUnmapped").checked,
         escapeReleases: byId<HTMLInputElement>("escapeReleases").checked,
+        insertEscapeKey,
         debug: byId<HTMLInputElement>("debug").checked,
         badgeEnabled: byId<HTMLInputElement>("badgeEnabled").checked,
         badgePosition: byId<HTMLSelectElement>("badgePosition")
@@ -305,15 +325,28 @@ form.addEventListener("submit", event => {
     event.preventDefault()
     if (!dirty) return
     setError(keymapsError, null)
+    setError(escapeKeyError, null)
+    const escapeKey = normaliseEscapeKey(escapeKeyInput.value)
+    if (!escapeKey) {
+        setError(
+            escapeKeyError,
+            "Use one key: Escape, <C-c> or <C-[>. Alt, Meta and Ctrl+Shift chords are not supported.",
+        )
+        escapeKeyInput.focus()
+        setStatus("Not saved.", "error")
+        return
+    }
     let patch: Partial<Settings>
     try {
-        patch = collect()
+        patch = collect(escapeKey)
     } catch (error) {
         setError(keymapsError, (error as Error).message)
         setStatus("Not saved.", "error")
         return
     }
     void saveSettings(patch).then(() => {
+        escapeKeyInput.value = escapeKey === " " ? "<Space>" : escapeKey
+        updateEscapeKeyHint()
         clearDirty("Saved.")
         setError(keymapsError, null)
     })
@@ -321,6 +354,7 @@ form.addEventListener("submit", event => {
 
 form.addEventListener("input", markDirty)
 form.addEventListener("change", markDirty)
+escapeKeyInput.addEventListener("input", updateEscapeKeyHint)
 
 byId<HTMLButtonElement>("site-add").addEventListener("click", addRule)
 sitePattern.addEventListener("keydown", event => {
