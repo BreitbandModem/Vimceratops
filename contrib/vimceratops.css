@@ -6,7 +6,9 @@
  * label text.
  *
  * The badge's layout and colours are set inline by the extension, so visual
- * overrides need !important. The custom stylesheet is layered after those
+ * overrides need !important. The gap to the viewport edge and the line height
+ * are the exceptions: they are driven by the variables below, which a
+ * stylesheet sets directly. The custom stylesheet is layered after those
  * defaults (and after the built-in ring).
  */
 
@@ -14,6 +16,10 @@
     --vc-status-font-size: 13px;
     --vc-status-border-radius: 5px;
     --vc-status-border: 1px solid #0006;
+    /* Corner gap and text height. These two need no !important. The defaults
+       match Tridactyl's status indicator; raise the inset for a floating badge. */
+    --vimceratops-badge-inset: 2px;
+    --vimceratops-badge-line-height: normal;
 }
 
 /* Badge layout. */

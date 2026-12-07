@@ -44,6 +44,8 @@ const badge = () =>
         top: string
         right: string
         bottom: string
+        computedLeft: string
+        computedTop: string
         className: string
         opacity: string
     }>(`
@@ -58,6 +60,8 @@ const badge = () =>
             top: element.style.top,
             right: element.style.right,
             bottom: element.style.bottom,
+            computedLeft: style.left,
+            computedTop: style.top,
             className: element.className,
             opacity: element.style.opacity,
         }
@@ -201,8 +205,8 @@ test("badge settings control position and colour", async () => {
     expect(painted?.display).toBe("block")
     expect(painted?.text).toBe("VIM NORMAL")
     expect(painted?.background).toBe("rgb(255, 0, 0)")
-    expect(painted?.left).toBe("12px")
-    expect(painted?.top).toBe("12px")
+    expect(painted?.computedLeft).toBe("2px")
+    expect(painted?.computedTop).toBe("2px")
     expect(painted?.right).toBe("")
     expect(painted?.bottom).toBe("")
 
@@ -224,6 +228,7 @@ test("badge settings control position and colour", async () => {
 
 test("custom CSS and badge classes apply to the live badge", async () => {
     const css =
+        ":root { --vimceratops-badge-inset: 16px; --vimceratops-badge-line-height: 30px; }\n" +
         "#vimceratops-mode.vimceratops-badge { border-radius: 17px !important; }"
     await session.config({ x: "vim.delete_under_caret" })
     await session.settings({
@@ -241,6 +246,17 @@ test("custom CSS and badge classes apply to the live badge", async () => {
             'return getComputedStyle(document.getElementById("vimceratops-mode")).borderTopLeftRadius',
         ),
     ).toBe("17px")
+    const spacing = await session.execute<{
+        right: string
+        bottom: string
+        lineHeight: string
+    }>(`
+        const style = getComputedStyle(document.getElementById("vimceratops-mode"))
+        return { right: style.right, bottom: style.bottom, lineHeight: style.lineHeight }
+    `)
+    expect(spacing.right).toBe("16px")
+    expect(spacing.bottom).toBe("16px")
+    expect(spacing.lineHeight).toBe("30px")
     expect(
         await session.execute<string | null>(
             'return document.getElementById("vimceratops-user-style")?.textContent ?? null',

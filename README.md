@@ -226,6 +226,13 @@ defaults and a stylesheet can override them. The badge uses inline styles, so
 use `!important` to override properties it sets:
 
 ```css
+:root {
+    /* Gap to the viewport edge and text height. These two are variables, so
+       they need no !important. 2px and normal match Tridactyl. */
+    --vimceratops-badge-inset: 2px;
+    --vimceratops-badge-line-height: normal;
+}
+
 #vimceratops-mode.vimceratops-badge {
     font-size: 13px !important;
     border-radius: 5px !important;
@@ -249,7 +256,12 @@ use `!important` to override properties it sets:
 The badge has `#vimceratops-mode`, `.vimceratops-badge`, a per-mode class such
 as `.vimceratops-mode-normal`, and `data-mode`. Its text is split into
 `.vimceratops-badge-prefix`, `.vimceratops-badge-label` and
-`.vimceratops-badge-suffix`, so a theme can restyle or replace the label.
+`.vimceratops-badge-suffix`, so a theme can restyle or replace the label. The
+corner gap is `--vimceratops-badge-inset` (default `2px`, the same distance as
+Tridactyl's status indicator) and the line height is
+`--vimceratops-badge-line-height` (default `normal`); both are read at paint
+time, so setting them on `:root` in custom CSS moves and resizes the badge
+without pinning the corner picked in the options.
 
 The badge hides while the pointer is over it. It keeps pointer events for its
 own rectangle so the hover also works over iframes; clicks on that rectangle do

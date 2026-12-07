@@ -54,7 +54,8 @@ function ensureBadge(): HTMLDivElement | null {
     badge.style.cssText = [
         "position:fixed",
         "z-index:2147483647",
-        "font:600 11px/1.4 ui-monospace,monospace",
+        "font:600 11px ui-monospace,monospace",
+        "line-height:var(--vimceratops-badge-line-height,normal)",
         "letter-spacing:.06em",
         "padding:5px 9px",
         "border-radius:4px",
@@ -83,18 +84,21 @@ function ensureBadge(): HTMLDivElement | null {
     return badge
 }
 
-/** Place the badge in the configured corner. All four offsets are cleared
- * first so changing the setting at runtime does not leave a stale edge. */
+/** Place the badge in the configured corner. The gap to the viewport edge is
+ * `--vimceratops-badge-inset` (default 2px, matching Tridactyl's status
+ * indicator). All four offsets are cleared first so changing the setting at
+ * runtime does not leave a stale edge. */
 function positionBadge(element: HTMLDivElement): void {
     element.style.left = ""
     element.style.right = ""
     element.style.top = ""
     element.style.bottom = ""
+    const inset = "var(--vimceratops-badge-inset, 2px)"
     const position = settings.badgePosition
-    if (position.includes("left")) element.style.left = "12px"
-    else element.style.right = "12px"
-    if (position.includes("top")) element.style.top = "12px"
-    else element.style.bottom = "12px"
+    if (position.includes("left")) element.style.left = inset
+    else element.style.right = inset
+    if (position.includes("top")) element.style.top = inset
+    else element.style.bottom = inset
 }
 
 /** Publish the active mode as a styling hook for user CSS and the built-in

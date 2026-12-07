@@ -391,8 +391,12 @@
                 </div>
                 <p class="hint">
                     Applied after the badge settings above. Use
-                    <code>!important</code> to override the badge's position,
-                    colours or size. Empty means off. The playground above
+                    <code>!important</code> to override the badge's colours or
+                    size. The corner gap and text height are variables:
+                    <code>--vimceratops-badge-inset</code> (default
+                    <code>2px</code>) and
+                    <code>--vimceratops-badge-line-height</code> (default
+                    <code>normal</code>). Empty means off. The playground above
                     shows the result live. This editor runs Vimceratops too:
                     press <kbd>Escape</kbd> for normal mode.
                 </p>
@@ -400,8 +404,11 @@
                     While an editor is active, the extension always sets
                     <code>&lt;html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char"&gt;</code>
                     and <code>--vimceratops-mode-colour</code> in the document
-                    that owns it. The built-in ring uses the same hook, and
-                    external user stylesheets can use it too.
+                    that owns it. The badge also reads
+                    <code>--vimceratops-badge-inset</code> and
+                    <code>--vimceratops-badge-line-height</code> at paint time.
+                    The built-in ring uses the same hook, and external user
+                    stylesheets can use it too.
                 </p>
                 <textarea id="customCss" rows="12" spellcheck="false"
                           data-vimceratops-editor
@@ -423,7 +430,13 @@
                         <code>.vimceratops-badge-label</code> and
                         <code>.vimceratops-badge-suffix</code>.
                     </p>
-                    <pre><code>#vimceratops-mode.vimceratops-badge {
+                    <pre><code>:root {
+  /* Gap to the viewport edge; 2px matches Tridactyl. */
+  --vimceratops-badge-inset: 2px;
+  --vimceratops-badge-line-height: normal;
+}
+
+#vimceratops-mode.vimceratops-badge {
   font-size: 13px !important;
   border-radius: 5px !important;
 }
