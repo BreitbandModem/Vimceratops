@@ -135,6 +135,11 @@ cannot disagree with the Vimceratops badge. The guest badge (bottom right) is
 authoritative while editing. `npm run e2e:tridactyl` runs the smoke test with a
 Tridactyl artifact installed.
 
+A planned optional host interface (`ping`, `mode`, `unfocus`, `hint`) for
+deterministic handoff and Tridactyl hints is described in
+[`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). Until it is implemented,
+the unbind above remains required.
+
 ## Google Docs (accessibility mode)
 
 Google Docs' default canvas editor is not supported. Vimceratops works in
@@ -361,6 +366,7 @@ src/options.ts       options page form
 src/content.ts       listeners, activation, release, parser loop
 src/testhook.ts      test-build config plumbing (no production behaviour)
 COMMANDS.md          keymap command and motion reference
+TRIDACTYL_INTERFACE.md  planned narrow Tridactyl host API
 build.mjs            esbuild bundle + manifest/icon copy
 extension/           manifest, icons, options page and test harness
 amo/                 listing metadata, reviewer notes and screenshots

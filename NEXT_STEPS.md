@@ -1,7 +1,8 @@
 # Next steps — Vimceratops
 
-Snapshot: 2026-12-06. This is the handover/roadmap for the standalone Vim
-editor extension at `~/git/vimceratops`.
+Snapshot: 2026-12-06; Tridactyl host API design added 2026-12-08. This is the
+handover/roadmap for the standalone Vim editor extension at
+`~/git/vimceratops`.
 
 The extraction is complete enough to use daily on Notion, and Docs' hidden
 accessibility editor works with the mode label now mirrored into the top
@@ -66,8 +67,10 @@ Known limitations and accepted trade-offs:
 - No `:` ex command line, macros, dot-repeat, or marks.
 - Default (canvas) Google Docs is unsupported.
 - The recommended rc hides Tridactyl's insert/input indicator so it cannot
-  disagree with the guest badge. The static global Escape unbind remains; a
-  claim/stand-down protocol would remove it.
+  disagree with the guest badge. The static global Escape unbind remains. The
+  planned narrow Tridactyl host API replaces the blur-based release and adds
+  host hints; a claim/stand-down protocol is deferred, because current
+  evidence does not justify its persistent ownership state.
 - Firefox-only: `openOrClosedShadowRoot`, the page-realm synthetic-key
   dispatcher and MV2 manifest need a platform layer for Chromium.
 - The production bundle resolves `./testhook` to a no-op module, so it has no
@@ -209,25 +212,47 @@ searches the editor's frame; top-frame search unchanged; suite green.
 Acceptance: `3j`/`3x` work; `d3w` deletes three words; `p` reads the system
 clipboard when permitted; full suite green.
 
-### P4. Docs default mode / Tridactyl claim protocol (optional, larger)
+### P4. Tridactyl host API (narrow)
 
-Only needed if you want default (canvas) Docs or a cleaner coexistence.
+Design: see [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). This replaces
+the earlier claim/stand-down proposal for the current feature set.
 
-1. Prototype the Tridactyl handshake from the plan: guest announces claim /
-   release via a small DOM event or attribute, Tridactyl switches to its
-   ignore/guest state and optionally shows the guest label.
-2. With Tridactyl stood down, the guest can own keys on non-editable/canvas
-   surfaces and use the synthetic-key channel for Docs default mode.
-3. Keep the current blur-release path as the fallback when no handshake is
-   available.
-4. Add a Tridactyl-side test and a guest-side test; keep the interface
-   versioned and document the spoofing/trust model.
-5. Once the handshake is reliable, remove the global insert/input Escape
-   unbind from the recommended setup (or make it a per-site fallback).
+1. Add a versioned external interface in the Tridactyl fork:
+   `ping`, `mode <string>`, `unfocus` and `hint`. Validate `sender.id`
+   against the permanent Vimceratops ID, scope the call to the sender's tab,
+   and run it in the top frame. Do not expose `js`, `native`, raw `composite`
+   strings or `hint -F`.
+2. Keep `mode` and `unfocus` vanilla. The client composes them; the API does
+   not enforce a release policy. Every call returns post-state
+   (`ok`, `mode`, `editable`, `hintActive`) so the client can verify the
+   sequence.
+3. Add the guest client and the `f` mapping in `visual`/`visualline`:
+   - run Tridactyl `hint`, await selection/cancel, then restore the source
+     editor, selection direction and visual mode;
+   - suspend the guest's key/focus/mouse handlers while hint mode owns the
+     keyboard;
+   - fall back cleanly when Tridactyl is absent or unpatched.
+4. Replace the blur-only release with `unfocus` + `mode normal` (plus the
+   guest's exact-editor blur as a fallback), and check `editable` in the
+   response. The static insert/input Escape unbind remains.
+5. Tests: Tridactyl-side sender/command rejection and hint lifecycle; guest
+   unit tests for selection snapshot/restore and unavailable-host fallback;
+   coexistence smoke/e2e with the patched artifacts.
 
-Acceptance: a canvas Docs spike moves the caret without corrupting the
-document; Tridactyl's status ring matches the guest; the static unbind is no
-longer required.
+Acceptance: `f` in visual/visualline opens Tridactyl hints; after selection or
+cancellation the source editor is focused with the same selection and mode;
+keys during hint are not double-handled; `unfocus` + `mode normal` returns
+`editable: false`; missing/unpatched Tridactyl fails safely; full suites green.
+
+#### Deferred: Docs default mode / claim protocol
+
+Not on the current roadmap. Accessibility Docs works, Tridactyl normal/visual
+modes work without it, and a claim handshake would not by itself make the DOM
+engine work on a canvas editor. The claim protocol also adds persistent,
+failure-prone ownership state and a spoofable signal. Revisit only if a
+concrete feature needs the guest to own non-editable/canvas keys; even then,
+prefer a narrow one-way "guest is active in this editable" message before a
+bidirectional claim/release protocol.
 
 ### P5. Feature growth and parity extras
 
@@ -296,17 +321,25 @@ network.
 
 The permanent ID (`{12592dde-4ffd-491c-bd88-4d144050e12f}`) and display name (Vimceratops) are decided.
 
+Also decided:
+
+- **Docs default mode**: keep Docs accessibility-only. Do not invest in the
+  claim/canvas path unless a concrete feature requires guest-owned canvas
+  keys.
+- **Tridactyl interface**: adopt the narrow host API in
+  [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) (`ping`, `mode`,
+  `unfocus`, `hint`). Keep the static insert/input Escape unbind; no
+  claim/stand-down protocol.
+
+Open:
+
 1. **Toolbar popup**: add the global + "disable on this site" popup, or keep
    the options page as the only surface.
 2. **Commandline UI**: keep the in-page prompt, or build a richer command
    line with completions and `:` commands.
-3. **Docs default mode**: invest in the claim protocol/canvas path, or keep
-   Docs accessibility-only.
-4. **Tridactyl interface**: adopt the claim/stand-down protocol, keep the
-   static unbind, or make the unbind per-site.
-5. **Portability**: Firefox-only for now, or start the Chromium platform
+3. **Portability**: Firefox-only for now, or start the Chromium platform
    layer.
-6. **POC disposal**: remove `src/lib/vim` from the Tridactyl fork now, or
+4. **POC disposal**: remove `src/lib/vim` from the Tridactyl fork now, or
    keep until a release exists.
 
 ## Test-suite notes (for the next agent)
@@ -355,6 +388,7 @@ extension/           manifest, icons, options page, test harness
 amo/                 AMO metadata, reviewer notes, screenshots
 scripts/             source archive packager
 COMMANDS.md          keymap command and motion reference
+TRIDACTYL_INTERFACE.md  narrow Tridactyl host API design
 SOURCE.md            source build instructions for AMO
 build.mjs            esbuild + manifest/icon/package copy
 tests/               unit tests, package fixture, smoke and screenshots

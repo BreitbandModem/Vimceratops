@@ -5,8 +5,10 @@ gate.
 
 This is the implementation plan for making Vimceratops reliable on Notion by
 adopting the useful parts of Vimtion's approach. It complements
-[NEXT_STEPS.md](NEXT_STEPS.md), which remains the general roadmap, and
-[COMMANDS.md](COMMANDS.md), which is the user-facing command reference.
+[NEXT_STEPS.md](NEXT_STEPS.md), which remains the general roadmap,
+[COMMANDS.md](COMMANDS.md), which is the user-facing command reference, and
+[TRIDACTYL_INTERFACE.md](TRIDACTYL_INTERFACE.md), which defines the narrow
+Tridactyl host API.
 
 ## Why this plan exists
 
@@ -583,6 +585,10 @@ Notion work.
   - `Escape` and Backspace cancel; an invalid prefix resets.
 - Add settings for the hint key and alphabet; default `gl` so `f` stays
   find-char.
+- If the Tridactyl host API from
+  [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) is available, `f` in
+  visual/visual-line mode can call Tridactyl's hint mode instead; this guest
+  hint mode remains the self-contained fallback and the default for `gl`.
 - Tests: label generation, filtering, link click, button click, Escape, and
   hidden elements.
 
