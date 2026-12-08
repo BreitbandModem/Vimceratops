@@ -160,8 +160,10 @@ function jiraHistory(
     e: HTMLElement,
     operation: "undo" | "redo",
 ): boolean | null {
-    // Jira Cloud keeps redo on Ctrl+Y; native execCommand redo misses it.
-    return operation === "redo" ? dispatchSiteKey(e, "redo") : null
+    // Jira's ProseMirror serves undo from its own keymap, not from native
+    // execCommand (which reports false and changes nothing). Redo is on
+    // Ctrl+Y in Jira Cloud, unlike the generic Ctrl+Shift+Z.
+    return dispatchSiteKey(e, operation)
 }
 
 function notionHistory(

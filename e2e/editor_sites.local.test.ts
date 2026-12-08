@@ -212,6 +212,40 @@ const pages = new EditorPages({
         <script>window.ready = true</script>
         </body>`,
     "/blocks": blocksPage,
+    "/async-history": `<!doctype html><body>
+        <div data-block-id="a" class="notion-selectable">
+            <div contenteditable="true" data-content-editable-leaf="true"
+                 id="leaf">world</div>
+        </div>
+        <script>
+        (() => {
+            const leaf = document.getElementById("leaf")
+            window.accepted = []
+            window.restores = 0
+            window.place = (start, end = start) => {
+                leaf.focus()
+                const node = leaf.firstChild
+                getSelection().setBaseAndExtent(node, start, node, end)
+                return true
+            }
+            window.text = () => leaf.textContent
+            document.addEventListener("keydown", event => {
+                if (!event.ctrlKey || event.key.toLowerCase() !== "z") return
+                window.accepted.push(event.shiftKey ? "redo" : "undo")
+                event.preventDefault()
+                // Notion applies its history on a later task and restores
+                // the selection that existed just before the edit.
+                setTimeout(() => {
+                    leaf.textContent = "hello world"
+                    window.restores++
+                    const node = leaf.firstChild
+                    getSelection().setBaseAndExtent(node, 0, node, 5)
+                }, 30)
+            })
+            window.ready = true
+        })()
+        </script>
+        </body>`,
     "/wrapped": `<!doctype html><body>
         <div data-block-id="w" class="notion-selectable">
             <div contenteditable="true" data-content-editable-leaf="true"
@@ -525,6 +559,25 @@ test("Notion-like undo and redo use the page's own history keys", async () => {
     await session.waitFor("redo to reach Notion", async () =>
         (await session.execute<string[]>("return window.accepted")).includes("redo"))
     expect(await session.execute("return window.rejected")).toEqual([])
+})
+
+test("Notion-like async undo restores text with a collapsed caret", async () => {
+    await session.config({ u: "vim.undo" })
+    await session.driver.get(pages.url("/async-history"))
+    await session.waitFor("the async history page", async () =>
+        session.execute<boolean>("return Boolean(window.ready)"))
+    await session.execute("return window.place(0)")
+    await session.press(Key.F8)
+    await session.waitForMode("input")
+    await session.press("u")
+    await session.waitFor("undo to restore asynchronously", async () =>
+        (await session.execute<number>("return window.restores")) === 1)
+    await session.waitFor("the restored range to collapse", async () =>
+        session.execute<boolean>("return getSelection().isCollapsed"))
+    expect(await session.execute<string>("return window.text()"))
+        .toBe("hello world")
+    expect(await session.execute<number>("return getSelection().focusOffset"))
+        .toBe(0)
 })
 
 test("Notion-like dd clears the block and lets the page remove it", async () => {

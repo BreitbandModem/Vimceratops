@@ -53,7 +53,7 @@ afterEach(async () => {
     if (hasSandboxes) await session.reset()
 })
 
-async function openSandbox(path: string, id: string) {
+async function openSandbox(path: string, id: string, host?: string) {
     if (!pages) throw new Error("Editor sandboxes are not built")
     await session.config(
         {
@@ -67,10 +67,14 @@ async function openSandbox(path: string, id: string) {
             i: "mode insert",
             v: "mode editorvisual",
             V: "vim.visual_line_start",
+            u: "vim.undo",
+            R: "vim.redo",
         },
         { inputmodeblockunmapped: "true" },
     )
-    await session.driver.get(pages.url(path))
+    const url = pages.url(path)
+    await session.driver.get(
+        host ? url.replace("127.0.0.1", host) : url)
     await session.waitFor(`${path} to boot`, () =>
         session.execute<boolean>("return Boolean(window.ready)"), 15000)
     await session.driver.findElement(By.id(id)).click()
@@ -162,4 +166,34 @@ sandboxTest("Slate accepts x through the same beforeinput path", async () => {
     await session.press("x")
     await waitForText("cde")
     expect(await docJSON()).toContain('"code":true')
+})
+
+sandboxTest("Jira's own history keys restore text and collapse the caret", async () => {
+    // ProseMirror ignores native execCommand and owns undo/redo behind its
+    // own Ctrl+Z/Ctrl+Y keymap. Its history restores the pre-edit range, so
+    // u/R must both undo and leave a plain caret in normal mode.
+    await openSandbox("/jira", "pm-editor", "jira.atlassian.net")
+    await place("second item", 3)
+    await session.press("x")
+    await waitForText("secnd item")
+
+    await session.press("u")
+    await waitForText("second item")
+    await session.waitFor("undo to leave a collapsed ProseMirror selection",
+        async () => {
+            const selection = JSON.parse(
+                await session.execute<string>("return window.selectionJSON()"),
+            )
+            return selection.anchor === selection.head
+        })
+
+    await session.press("R")
+    await waitForText("secnd item")
+    await session.waitFor("redo to leave a collapsed ProseMirror selection",
+        async () => {
+            const selection = JSON.parse(
+                await session.execute<string>("return window.selectionJSON()"),
+            )
+            return selection.anchor === selection.head
+        })
 })

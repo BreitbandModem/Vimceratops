@@ -98,6 +98,10 @@ export async function getDriver() {
     if (!env["HEADED"]) {
         options.addArguments("--headless")
     }
+    // Serve the Jira sandbox from its real hostname so the Jira site policy
+    // matches, without depending on external DNS or HTTPS.
+    options.setPreference("network.dns.localDomains", "jira.atlassian.net")
+    options.setPreference("network.stricttransportsecurity.preloadlist", false)
     const driver = new Builder()
         .forBrowser(Browser.FIREFOX)
         .setFirefoxOptions(options)

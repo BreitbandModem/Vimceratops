@@ -62,9 +62,9 @@ Working:
 
 Verified in this repo:
 
-- 234 extracted engine unit tests pass (`npm test`).
+- 241 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  58 suites / 301 tests, including the ProseMirror, Quill and Slate editor
+  58 suites / 303 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).

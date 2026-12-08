@@ -73,7 +73,7 @@ describe("site policies", () => {
         expect(jira?.match(editor)).toBe(false)
     })
 
-    test("Jira redo uses its own Ctrl+Y key", () => {
+    test("Jira history uses its own Ctrl+Z and Ctrl+Y keys", () => {
         const jira = sitePolicies.find(policy => policy.id === "jira")
         document.body.innerHTML =
             '<div contenteditable="true" class="ProseMirror" id="jira"></div>'
@@ -81,13 +81,19 @@ describe("site policies", () => {
         const events: KeyboardEvent[] = []
         editor.addEventListener("keydown", event => {
             events.push(event as KeyboardEvent)
-            if (event.key === "y") event.preventDefault()
+            if (event.key === "z" || event.key === "y")
+                event.preventDefault()
         })
+        // ProseMirror's keymap owns both: native execCommand reports false
+        // and changes nothing.
+        expect(jira?.history?.(editor, "undo")).toBe(true)
         expect(jira?.history?.(editor, "redo")).toBe(true)
-        const main = events.find(event => event.key === "y")
-        expect(main?.ctrlKey).toBe(true)
-        expect(main?.keyCode).toBe(89)
-        expect(jira?.history?.(editor, "undo")).toBeNull()
+        const undo = events.find(event => event.key === "z")
+        expect(undo?.ctrlKey).toBe(true)
+        expect(undo?.keyCode).toBe(90)
+        const redo = events.find(event => event.key === "y")
+        expect(redo?.ctrlKey).toBe(true)
+        expect(redo?.keyCode).toBe(89)
     })
 
     test("leaves ordinary fields on the DOM path", () => {

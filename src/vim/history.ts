@@ -5,6 +5,15 @@ import { isTextInput } from "../editor_utils"
 import { state } from "../state"
 import { siteHistory } from "./sites"
 
+/** How long an undo/redo may take to publish its restored selection on a
+ * page that owns its own history. A trusted key or click ends the wait
+ * earlier: from then on the page's caret belongs to the user, not to us. */
+const RESTORED_SELECTION_WINDOW_MS = 1000
+
+let collapseTimer: ReturnType<typeof setTimeout> | undefined
+let collapseDoc: Document | null = null
+let collapseEditor: HTMLElement | null = null
+
 /** Firefox restores the selection that existed just before an undone edit:
  * our deletes select their range first, so undo comes back with the
  * restored text selected. In normal mode that is not a Vim selection, and
@@ -26,31 +35,87 @@ function collapseRestoredSelection(e: HTMLElement): void {
     const selection = e.ownerDocument.getSelection()
     if (!selection || selection.isCollapsed || !selection.rangeCount) return
     const range = selection.getRangeAt(0)
-    if (!e.contains(range.startContainer) || !e.contains(range.endContainer))
-        return
+    // Notion can restore a range across blocks: the caret still belongs at
+    // the range start even when its end lies outside this editing leaf.
+    if (!e.contains(range.startContainer)) return
     selection.collapse(range.startContainer, range.startOffset)
+}
+
+function stopRestoredSelectionGuard(): void {
+    if (collapseTimer !== undefined) {
+        clearTimeout(collapseTimer)
+        collapseTimer = undefined
+    }
+    if (collapseDoc) {
+        collapseDoc.removeEventListener(
+            "selectionchange", onRestoredSelectionChange)
+        collapseDoc.removeEventListener("keydown", onGuardTakeover, true)
+        collapseDoc.removeEventListener("mousedown", onGuardTakeover, true)
+    }
+    collapseDoc = null
+    collapseEditor = null
+}
+
+/** A real key or click means the user has taken the caret back; page-owned
+ * history may restore its selection without any synthetic input of its own. */
+function onGuardTakeover(event: Event): void {
+    if (event.isTrusted) stopRestoredSelectionGuard()
+}
+
+function onRestoredSelectionChange(): void {
+    if (!collapseEditor || state.mode !== "normal" ||
+        !collapseEditor.isConnected) {
+        stopRestoredSelectionGuard()
+        return
+    }
+    collapseRestoredSelection(collapseEditor)
+}
+
+/** Collapse a range that undo/redo restored, waiting briefly for pages such
+ * as Notion and Docs that apply their history on a later task. Only a plain
+ * normal-mode caret is ours to enforce: visual/insert selections are the
+ * user's. */
+function guardRestoredSelection(e: HTMLElement): void {
+    if (state.mode !== "normal" || !e.isConnected) return
+    stopRestoredSelectionGuard()
+    // Synchronous history (native fields, ProseMirror) is already done.
+    collapseRestoredSelection(e)
+    collapseEditor = e
+    collapseDoc = e.ownerDocument
+    collapseDoc.addEventListener("selectionchange", onRestoredSelectionChange)
+    collapseDoc.addEventListener("keydown", onGuardTakeover, true)
+    collapseDoc.addEventListener("mousedown", onGuardTakeover, true)
+    collapseTimer = setTimeout(
+        stopRestoredSelectionGuard, RESTORED_SELECTION_WINDOW_MS)
+}
+
+function historyCommand(
+    e: HTMLElement,
+    operation: "undo" | "redo",
+): boolean {
+    if (!e) return false
+    const site = siteHistory(e, operation)
+    if (site !== null) {
+        // A site hook may apply its history asynchronously, and may also
+        // consume the native command itself (ProseMirror), so do not gate
+        // the collapse on the result.
+        guardRestoredSelection(e)
+        return site
+    }
+    if (e !== e.ownerDocument.activeElement &&
+        !e.contains(e.ownerDocument.activeElement))
+        return false
+    const changed = e.ownerDocument.execCommand(operation)
+    guardRestoredSelection(e)
+    return changed
 }
 
 /** Use the focused editor's native undo history. */
 export function undo(e: HTMLElement): boolean {
-    if (!e) return false
-    const site = siteHistory(e, "undo")
-    if (site !== null) return site
-    if (e !== e.ownerDocument.activeElement && !e.contains(e.ownerDocument.activeElement))
-        return false
-    const changed = e.ownerDocument.execCommand("undo")
-    if (changed && state.mode === "normal") collapseRestoredSelection(e)
-    return changed
+    return historyCommand(e, "undo")
 }
 
 /** Reapply an edit from the focused editor's native undo history. */
 export function redo(e: HTMLElement): boolean {
-    if (!e) return false
-    const site = siteHistory(e, "redo")
-    if (site !== null) return site
-    if (e !== e.ownerDocument.activeElement && !e.contains(e.ownerDocument.activeElement))
-        return false
-    const changed = e.ownerDocument.execCommand("redo")
-    if (changed && state.mode === "normal") collapseRestoredSelection(e)
-    return changed
+    return historyCommand(e, "redo")
 }
