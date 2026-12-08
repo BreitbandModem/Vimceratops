@@ -1,6 +1,7 @@
 # Notion hardening plan
 
-Snapshot: 2026-12-07. Status: proposed.
+Snapshot: 2026-12-08. Status: proposed; phases 1-2 gated on a measurement
+gate.
 
 This is the implementation plan for making Vimceratops reliable on Notion by
 adopting the useful parts of Vimtion's approach. It complements
@@ -21,12 +22,13 @@ Vimtion and Vimceratops solve different problems:
 Vimtion is much deeper on Notion. Vimceratops has the better architecture.
 This plan imports Vimtion's operational patterns, not its structure.
 
-What to adopt:
+Candidate patterns from Vimtion:
 
-- a typeahead queue for asynchronous edits;
-- a short-lived caret guard against Notion's relocation of the selection;
-- a `beforeinput` safety net outside insert mode;
-- real-Notion-shaped tests and invariants;
+- a typeahead queue for asynchronous edits, **if Phase 0 justifies it**;
+- a short-lived caret guard against Notion's relocation of the selection,
+  **if Phase 0 justifies it**;
+- a `beforeinput` safety net outside insert mode (cheap; do it);
+- real-Notion-shaped tests and invariants, scoped to observed failures;
 - targeted Notion hooks for surface scoping, nested blocks, toggles, and rich
   linewise clipboard data.
 
@@ -38,20 +40,42 @@ What not to adopt:
 - Notion class-name selectors scattered through commands;
 - background colours as visual selection state.
 
+## Evidence and gating
+
+On 2026-12-08 the phase 1-3 reproduction scripts were run against a **short**
+Notion page and none of the failures reproduced. That is useful evidence, not
+a completed test:
+
+- a short page does not virtualise blocks or re-render them around the caret,
+  and usually has no tables, code blocks, database rows, or side peek;
+- Vimceratops uses the DOM selection as its source of truth and sends the
+  page's own arrow keys at block boundaries, so it fights Notion far less
+  than Vimtion does;
+- the asynchronous windows in Vimceratops are short: `deleteRichSelection` and
+  `openLine` yield about one page turn, while Vimtion's block cut waits on
+  Notion's clipboard pipeline.
+
+Therefore phases 1 and 2 are **deferred behind Phase 0**, which measures
+whether the failures occur on a long, hostile page and with real key repeat.
+Phase 3 stays: it is a small, independent safety net.
+
 ## Principles
 
 1. **Keep the `SitePolicy` seam.** Site knowledge lives in
    `src/vim/sites.ts`. Commands and the router stay site-agnostic.
-2. **Robustness before features.** The queue, caret guard, and input guard
-   come before counts, dot-repeat, and link hints.
-3. **No new global state.** Extend `src/state.ts` deliberately; do not add a
+2. **Measure before hardening.** Phases 1 and 2 are gated behind the Phase 0
+   instrumentation. Do not add a queue or caret guard until a real Notion
+   failure is observed, or a new feature makes the async window longer.
+3. **Robustness before features.** When a queue or guard is justified, it
+   comes before counts, dot-repeat, and link hints.
+4. **No new global state.** Extend `src/state.ts` deliberately; do not add a
    second mode object.
-4. **Opt-in for Notion risks.** Gate new behaviour behind a policy field or a
+5. **Opt-in for Notion risks.** Gate new behaviour behind a policy field or a
    setting so generic editors do not inherit it.
-5. **Every phase is shippable.** Each phase ends with a green
+6. **Every phase is shippable.** Each phase ends with a green
    `typecheck`/unit/e2e run and a manual Notion check.
 
-## Current gaps
+## Candidate gaps
 
 | Gap | Impact | Phase |
 | --- | --- | --- |
@@ -68,13 +92,100 @@ What not to adopt:
 | No link hints | Keyboard navigation stops at links | 8 |
 | Search has no visible matches or match count | Hard to use `/` | 9 |
 
+The first three rows are **unconfirmed on current Vimceratops**. The short-page
+attempt did not reproduce them; see [Evidence and gating](#evidence-and-gating).
+They stay in this plan as measured hypotheses, not established bugs.
+
 ## Milestones
 
-- **A: Notion robustness.** Phases 1-4.
+- **A0: Measurement gate.** Phase 0.
+- **A1: Cheap safety.** Phase 3.
+- **A2: Conditional core hardening.** Phases 1-2 only when Phase 0 finds the
+  failure; otherwise defer them until a Notion feature needs them.
+- **A3: Tests.** Phase 4, scoped to observed failures and the long-page
+  protocol.
 - **B: Vim completeness.** Phases 5-6.
 - **C: Notion depth.** Phases 7a-7c, then decide on 7d/7e.
 - **D: UX.** Phases 8-9.
 - **E: Portability.** Phase 10, only if Chrome distribution is a goal.
+
+---
+
+## Phase 0 - Measurement gate
+
+**Goal:** decide, with evidence, whether phases 1 and 2 are needed. This phase
+changes no default production behaviour.
+
+**Status:** next. Phase 3 can proceed in parallel because it is independent.
+
+**Files:** `src/router.ts`; `src/content.ts`; optionally
+`src/settings.ts`. No new engine modules.
+
+### 0.1 Instrumentation
+
+Add debug-only instrumentation behind the existing `settings.debug` flag:
+
+- `runCommand`: log the command name, whether it returned a promise, and its
+  duration with `performance.now()`;
+- while a command is in flight, log every trusted keydown, the command it
+  arrived under, and the gap since the previous key;
+- in observe-only mode, log any `selectionchange` within 400 ms of a command
+  with no trusted keydown, pointer press, wheel, or touch since. Do **not**
+  restore the caret: this measures the phase 2 trigger, it is not the guard.
+
+Do not ship the logs by default. Keep them behind `settings.debug` or remove
+the instrumentation when the phase closes.
+
+### 0.2 Hostile-page protocol
+
+Build one page on `notion.com` with:
+
+- 150+ paragraph blocks, scrolled to the middle so the top is unmounted;
+- a simple table with about 20 rows and 3 columns;
+- a code block with 10 lines;
+- a 3-level nested list;
+- a callout, a toggle with children, and a to-do;
+- a database with about 20 rows, one row open in side peek;
+- one page mention or link.
+
+Use a real keyboard; do not rely on Playwright synthetic keys. Use the page
+for a day, then run these focus sessions.
+
+**Phase 1 probes**
+
+- `dd` then `j` at about 40 ms, 20 times.
+- `o` then a 10-character word immediately, 20 times.
+- Hold `x` for one second; also `x`, 40 ms, `x`.
+- `yy` then `p`, and `2yy`/`3yy` then `p`, at about 40 ms.
+- Repeat after `u`, after Enter created a block, and after closing the slash
+  menu.
+
+**Phase 2 probes**
+
+- Click into a line, then `j` within about 40 ms, 10 times.
+- Hold `j`/`k` for two seconds on the long page; watch for backward jumps and
+  stalls.
+- Table: `j` 20 times, then `k`; one row per press.
+- Code block: `j` in, `j` to the last line, `j` out, `k` back in, `k` out.
+- Side peek: `j`/`k` in the peek, click the frame, then back to the peek.
+- Scroll far, then `j`/`k`; watch for the selection jumping.
+
+### 0.3 Decision gate
+
+| Measurement | Decision |
+| --- | --- |
+| No keydowns arrive while commands run at 40 ms gaps | Drop Phase 1 for now |
+| Keys arrive in flight only for multi-line puts or slow pages | Scope Phase 1 to those commands |
+| No stray selection moves after motions | Drop Phase 2 for now |
+| Stray moves on tables, code blocks, or side peek | Implement the conservative Phase 2 guard |
+| A leaked `beforeinput` occurs | Keep Phase 3 |
+
+Record the result in the evidence log at the bottom of this file. If no
+failure is observed, phases 1 and 2 stay documented but unscheduled; the next
+work is phase 3, then the observable features in milestones B-D.
+
+**Acceptance:** a written result with command durations and observed stray
+moves, produced without changing default behaviour.
 
 ---
 
@@ -85,6 +196,11 @@ replayed in order against the post-command caret. `ddj`, `o` plus fast typing,
 and `dd` followed by `x` must behave as if typed slowly.
 
 **Files:** new `src/busy.ts`; `src/content.ts`; `src/router.ts`.
+
+> **Status: deferred pending Phase 0.** Implement this only if Phase 0 records
+> keys arriving while an edit is in flight at realistic typing speeds. It also
+> becomes relevant if a later Notion feature (7d/7e) adds multi-step async
+> edits. The design below is kept for that case.
 
 ### 1.1 Busy state module
 
@@ -191,6 +307,11 @@ put it back for a short window unless the user acted.
 **Files:** new `src/caret-guard.ts`; `src/vim/sites.ts`; `src/router.ts`;
 `src/content.ts`.
 
+> **Status: deferred pending Phase 0.** Implement this only if Phase 0 records
+> a stray selection move after a motion. Start with the conservative version:
+> arm only after caret-only line motions, compare element identity first, and
+> add exact-offset restoration only if a reproduction requires it.
+
 ### 2.1 Policy field and module
 
 - Add `caretGuardMs?: number` to `SitePolicy`; set `notion: 400`.
@@ -228,6 +349,9 @@ Improvement over Vimtion: cancel the guard on any trusted keydown,
 **Goal:** a key that escapes the keydown path cannot type into the document
 outside insert mode.
 
+**Status: recommended now.** This is cheap, independent of phases 1-2, and
+can be done before or alongside Phase 0.
+
 **Files:** `src/content.ts`; unit tests.
 
 - Add a capture `beforeinput` listener.
@@ -244,15 +368,27 @@ or operator mode.
 
 ## Phase 4 - Notion-shaped tests and invariants
 
-**Goal:** exercise mutation and selection races offline, and provide an
-optional real-Notion smoke path.
+**Goal:** turn the Phase 0 protocol and any observed failure into offline
+coverage, and provide an optional real-Notion smoke path.
+
+**Status: re-scoped.** This phase no longer assumes the phase 1/2 failures
+exist. Start with the Phase 0 result. Build the async fixture only for a
+failure that is observed, or when a later Notion feature (7d/7e) adds
+multi-step async work.
 
 **Files:** `e2e/notion_async_fixture.ts` (new) or an extension of
 `e2e/editor_fixture.ts`; new local e2e specs; `e2e/utils.ts`.
 
-### 4.1 Async/block fixture
+### 4.0 Observed-failure coverage
 
-A Notion-shaped page with:
+If Phase 0 finds a failure, add one focused spec per failure before building a
+broad fixture. If Phase 0 finds nothing, add only the long-page checklist and
+the invariant helper; do not simulate races that have not occurred.
+
+### 4.1 Async/block fixture (conditional)
+
+Build this when a real async race is observed, or when phase 7d/7e adds
+multi-step Notion operations. A Notion-shaped page with:
 
 - `[data-block-id]` blocks with `[contenteditable]` leaves;
 - nested lists, a code block, empty blocks, and a page-title wrapper;
@@ -279,8 +415,9 @@ Port the spirit of Vimtion's `test/cursor-invariant.ts`:
 - Document a manual checklist in this file and in `NEXT_STEPS.md` for
   environments without a test workspace.
 
-**Acceptance:** the offline suite covers the races; the real-Notion suite is
-documented and skipped in CI.
+**Acceptance:** Phase 0's long-page protocol is recorded; any observed failure
+has a focused spec; the optional real-Notion suite is documented and skipped
+in CI.
 
 ---
 
@@ -328,7 +465,8 @@ router still repeats simple commands such as `3x`.
 
 ## Phase 6 - Dot-repeat
 
-**Goal:** `.` repeats the last change, including insert text and async edits.
+**Goal:** `.` repeats the last change, including insert text. Async edits are
+covered only if Phase 1 is active.
 
 **Files:** new `src/dot-repeat.ts`; `src/keymaps.ts`; `src/content.ts`.
 
@@ -341,8 +479,9 @@ router still repeats simple commands such as `3x`.
 - Handle `.` specially: it is a command in normal mode for a non-text change,
   but literal insert text after `i`/`a`/`o`/`c`.
 - Add `.: "vim.repeat_last_change"` to `normalMaps` so users can remap it.
-- `repeat_last_change` enqueues the recorded snapshots through the Phase 1
-  queue.
+- `repeat_last_change` replays the recorded snapshots. If Phase 1 is active,
+  route them through its queue; if Phase 1 stays deferred, replay
+  synchronously and defer dot-repeat after `o`/`O` until the queue exists.
 - Tests: `x`, `dw`, `cw` plus text and Escape, `dd`, `3x`, `A` plus text; no
   recording in the sidebar, comments, or database cells.
 
@@ -423,7 +562,9 @@ seam:
 - sidebar navigation;
 - page-link selection.
 
-Start these only after Phases 1-4 are solid.
+Start these after Phase 0 and Phase 3, and after the core Vim features in
+milestone B. Revisit phases 1-2 when these features add multi-step async
+Notion work.
 
 ---
 
@@ -453,9 +594,9 @@ Start these only after Phases 1-4 are solid.
   (`::highlight()`) for all matches plus the current one; show `[2/5]` in the
   badge; `Esc` clears. Never wrap ranges in the editor DOM.
 - **Clipboard read for `p`/`P`:** add the `clipboardRead` permission and a
-  privacy note; prefer the typed register, fall back to
-  `navigator.clipboard.readText()`, and route the async read through the busy
-  queue.
+  privacy note; prefer the typed register and fall back to
+  `navigator.clipboard.readText()`. Serialise the async read with a small
+  helper, or the Phase 1 queue when it exists.
 - **IME, CJK, and graphemes:** test `isComposing` and keyCode 229,
   `Intl.Segmenter` for emoji and CJK word motions, and ensure the caret guard
   and replay never split surrogate pairs.
@@ -478,10 +619,11 @@ Only if Chrome distribution is a goal.
 
 | Phase | Unit | e2e fixture | Real Notion (manual/optional) |
 | --- | --- | --- | --- |
-| 1 | busy state, replay order | delayed Backspace/Enter | `ddj`, `o` + type, `ddx` |
-| 2 | guard arm/restore/cancel | async caret relocation | table `j`/`k`, code block, peek |
+| 0 | timing/log helper (optional) | none | long-page protocol |
+| 1 (conditional) | busy state, replay order | delayed Backspace/Enter | `ddj`, `o` + type, `ddx` |
+| 2 (conditional) | guard arm/restore/cancel | async caret relocation | table `j`/`k`, code block, peek |
 | 3 | beforeinput modes | leaked-key scenario | type over visual-line selection |
-| 4 | invariant helper | full Notion-shaped page | optional `NOTION_E2E` suite |
+| 4 | invariant helper | full Notion-shaped page (only if observed) | optional `NOTION_E2E` suite |
 | 5 | operator counts | counts across blocks | `3dw`, `3dd`, `c2w` |
 | 6 | recorder lifecycle | change replay | `.` after `cw`, `dd`, `A` |
 | 7a | surface selection | frame/peek/sidebar | split view |
@@ -491,7 +633,9 @@ Only if Chrome distribution is a goal.
 
 ## Manual Notion checklist
 
-Run after each milestone, on a real `notion.com` page:
+Use the long, hostile page from Phase 0; a short page cannot exercise these
+paths. Run the Phase 0 protocol before deciding on phases 1-2, then run this
+checklist after each milestone:
 
 - `ddj`, `dd` then `x`, `o` plus fast typing.
 - `j`/`k` through paragraphs, a table, a code block, and an empty block.
@@ -513,6 +657,14 @@ Run after each milestone, on a real `notion.com` page:
 3. **Rich clipboard:** is preserving mentions and formatting required for
    daily use, or can 7d wait?
 4. **Phase 7e order:** database rows, side peek, sidebar, or page links first?
+5. **Phase 1-2 outcome:** after Phase 0, do we schedule them, scope them to
+   specific commands, or leave them deferred until 7d/7e?
+
+## Evidence log
+
+- 2026-12-08: short-page variants of the Phase 0 probes were run on a Notion
+  page; none of the phase 1-3 failures reproduced. Added Phase 0 and deferred
+  phases 1-2 behind its measurement gate. Phase 3 kept as cheap insurance.
 
 ## Verification commands
 
@@ -533,10 +685,11 @@ pgrep -af '^/usr/lib/firefox/firefox --marionette --headless'
 
 ## Status
 
-- [ ] Phase 1 - Async typeahead queue
-- [ ] Phase 2 - Caret guard for Notion
-- [ ] Phase 3 - `beforeinput` safety net
-- [ ] Phase 4 - Notion-shaped tests and invariants
+- [ ] Phase 0 - Measurement gate (next)
+- [ ] Phase 1 - Async typeahead queue (deferred pending Phase 0)
+- [ ] Phase 2 - Caret guard for Notion (deferred pending Phase 0)
+- [ ] Phase 3 - `beforeinput` safety net (recommended now)
+- [ ] Phase 4 - Notion-shaped tests and invariants (re-scoped to observed failures)
 - [ ] Phase 5 - Operator counts
 - [ ] Phase 6 - Dot-repeat
 - [ ] Phase 7a - Surface and unit scoping
