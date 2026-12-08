@@ -20,6 +20,13 @@ editor is in a hidden or cross-origin iframe.
 Working:
 
 - Insert/normal modes in inputs, textareas and contenteditables.
+- Mouse-selecting text in normal mode enters visual mode automatically, as
+  does extending it with Shift+arrows/Home/End/PageUp/PageDown. `d`/`c`/`y`
+  and motions then act on that selection; clicking to collapse it returns to
+  normal. Insert mode is untouched, so selecting there still replaces text
+  normally.
+- `u`/redo restore native editor history and leave the cursor at the start
+  of the restored range, with no leftover selection.
 - The extracted block model: logical lines, `j`/`k`, `0`/`^`/`$`, `w`/`b`,
   `gg`/`G`, `D`, `x`, `dd`, `o`/`O`, visual/visual-line modes, operators and
   text objects.
@@ -57,7 +64,7 @@ Verified in this repo:
 
 - 234 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  56 suites / 291 tests, including the ProseMirror, Quill and Slate editor
+  58 suites / 301 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).

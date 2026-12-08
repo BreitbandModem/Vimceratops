@@ -45,6 +45,13 @@ test("u and redo restore a textarea edit without losing focus", async () => {
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("hello ")
     await driver.actions().sendKeys("u").perform()
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("hello world")
+    // Native undo restores the selection that preceded the deletion. In
+    // normal mode that must become a plain caret at the restored range's
+    // start, as Vim leaves it, not a lingering visual range.
+    expect(await driver.executeScript<[number, number]>(`
+        const editor = document.getElementById("plain")
+        return [editor.selectionStart, editor.selectionEnd]
+    `)).toEqual([6, 6])
     await driver.actions().sendKeys(Key.F10).perform()
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("hello ")
     expect(await driver.executeScript<boolean>('return document.activeElement?.id === "plain"')).toBe(true)
@@ -65,6 +72,10 @@ test("u and redo restore rich-text markup and reapply the deletion", async () =>
     expect(deleted).not.toBe(before)
     await driver.actions().sendKeys("u").perform()
     expect(await driver.executeScript<string>('return document.getElementById("rich").innerHTML')).toBe(before)
+    expect(await driver.executeScript<{ collapsed: boolean; offset: number }>(`
+        const selection = document.getSelection()
+        return { collapsed: selection.isCollapsed, offset: selection.anchorOffset }
+    `)).toEqual({ collapsed: true, offset: 0 })
     await driver.actions().sendKeys(Key.F10).perform()
     expect(await driver.executeScript<string>('return document.getElementById("rich").innerHTML')).toBe(deleted)
 })

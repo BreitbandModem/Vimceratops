@@ -21,6 +21,7 @@ import { Keymap, matchKeymap } from "./keymap"
 import { insertKeymap, modeKeymaps } from "./keymaps"
 import { dispatchExstr, setMode } from "./router"
 import { deepActiveElement, editorTarget, noteEditor } from "./target"
+import { isTextInput } from "./editor_utils"
 import { isEditorBlockableKey } from "./vim/modes"
 import {
     applyStored,
@@ -40,6 +41,20 @@ const UI_TARGETS =
     '[role="dialog"], [role="toolbar"], [role="listbox"], input, select, ' +
     "textarea, iframe, frame"
 
+/** Keys whose Shift-modified form extends a selection in a text field. The
+ * browser applies the selection after the keydown handlers finish, so the
+ * check runs on the next task. */
+const SELECTION_KEYS = new Set([
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+])
+
 let active = false
 let pending: string[] = []
 let count = ""
@@ -47,6 +62,9 @@ let pendingTimer = 0
 /** Whether the first storage read has completed. Key and focus handlers do
  * nothing before it, so a denied site never briefly activates. */
 let ready = false
+/** The editor a primary-button press started in. The mouseup handler uses
+ * it to tell a selection this layer should own from one made on the page. */
+let mouseDownEditor: HTMLElement | null = null
 
 function log(...args: unknown[]): void {
     if (settings.debug) console.info("[vimceratops]", ...args)
@@ -92,6 +110,51 @@ function isBodyTarget(target: EventTarget | null): boolean {
 function isUiTarget(target: EventTarget | null): boolean {
     const element = target as Element | null
     return !!element?.closest?.(UI_TARGETS)
+}
+
+/** Whether the editor currently holds a non-collapsed selection. Text
+ * fields expose their own selection; rich editors use the document's,
+ * which must be wholly inside this editor. */
+function hasEditorSelection(editor: HTMLElement): boolean {
+    if (isTextInput(editor)) {
+        try {
+            return editor.selectionStart !== null &&
+                editor.selectionEnd !== null &&
+                editor.selectionStart !== editor.selectionEnd
+        } catch (_) {
+            // Some input types have no selection API.
+            return false
+        }
+    }
+    if (!editor.isContentEditable) return false
+    const selection = editor.ownerDocument.getSelection()
+    if (!selection || selection.isCollapsed) return false
+    const { anchorNode, focusNode } = selection
+    return !!anchorNode && !!focusNode &&
+        editor.contains(anchorNode) && editor.contains(focusNode)
+}
+
+/** Enter visual mode for a selection the user just made. The selection itself
+ * is the visual range; only the mode needs to catch up. */
+function enterVisualForSelection(
+    editor: HTMLElement,
+    source: "mouse" | "keyboard",
+): boolean {
+    if (!active || state.mode !== "normal" || state.editor !== editor)
+        return false
+    if (!editor.isConnected || !hasEditorSelection(editor)) return false
+    resetPending()
+    setMode("visual")
+    log(`${source} selection -> VISUAL`)
+    return true
+}
+
+/** Shift+Arrow updates the selection after the keydown handlers run. Check
+ * on the next task, when the browser has moved the selection ends. */
+function scheduleKeyboardSelectionCheck(editor: HTMLElement): void {
+    setTimeout(() => {
+        enterVisualForSelection(editor, "keyboard")
+    }, 0)
 }
 
 function swallow(event: KeyboardEvent): void {
@@ -141,6 +204,7 @@ function activate(target: HTMLElement): void {
 function deactivate(): void {
     if (!active) return
     active = false
+    mouseDownEditor = null
     state.mode = "insert"
     ui.setActive(false)
     resetPending()
@@ -148,6 +212,7 @@ function deactivate(): void {
 
 function release(): void {
     active = false
+    mouseDownEditor = null
     state.mode = "insert"
     ui.setActive(false)
     resetPending()
@@ -307,6 +372,17 @@ function onKeyDown(event: KeyboardEvent): void {
     const token = tokenFor(key)
     if (handleCount(event, token)) return
     handleMappedKey(event, key, token)
+
+    // A Shift-modified navigation key extends the native selection. If the
+    // key map did not consume it, enter visual once the browser has applied
+    // the range, so d/c/y act on it like a mouse selection.
+    if (
+        state.mode === "normal" &&
+        event.shiftKey &&
+        SELECTION_KEYS.has(event.key) &&
+        !event.defaultPrevented
+    )
+        scheduleKeyboardSelectionCheck(target)
 }
 
 function onKeyPress(event: KeyboardEvent): void {
@@ -347,8 +423,41 @@ document.addEventListener(
         const eventTarget = eventElement(event)
         if (isCommandlineElement(eventTarget)) return
         const target = editorTarget(eventTarget, { selection: false })
+        // Only a primary-button press inside an editor can start a selection
+        // this layer owns. The mouseup handler consumes this marker.
+        mouseDownEditor = event.button === 0 ? target : null
         if (target) activate(target)
         else if (active) deactivate()
+    },
+    true,
+)
+
+document.addEventListener(
+    "mouseup",
+    event => {
+        const startedIn = mouseDownEditor
+        mouseDownEditor = null
+        if (!startedIn || !active || event.button !== 0) return
+        if (isCommandlineElement(eventElement(event))) return
+        if (!startedIn.isConnected) return
+
+        // A mouse selection in normal mode becomes visual, so the next key
+        // acts on it: d deletes it, y yanks it, motions extend it. Insert
+        // mode stays insert: dragging there still replaces text normally.
+        if (state.mode === "normal") {
+            enterVisualForSelection(startedIn, "mouse")
+            return
+        }
+
+        // Clicking to collapse a visual selection exits visual, as Escape
+        // would. Without this the badge would keep claiming VISUAL while the
+        // next d starts an operator on a collapsed caret.
+        if (state.mode === "visual" || state.mode === "visualline") {
+            if (hasEditorSelection(startedIn)) return
+            resetPending()
+            setMode("normal")
+            log("mouse collapse -> NORMAL")
+        }
     },
     true,
 )
