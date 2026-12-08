@@ -122,6 +122,19 @@ describe("bracketTarget", () => {
         expect(bracketTarget(text, 10)).toBe(2)
     })
 
+    test("% matches a bracket the caret sits just after", () => {
+        // A textarea caret is an insertion point, so it can rest after the
+        // opening bracket rather than on it.
+        expect(bracketTarget(text, 3)).toBe(11)
+        expect(bracketTarget(text, 11)).toBe(2)
+    })
+
+    test("the bracket right behind the caret wins over a later one", () => {
+        // From after the first pair, do not scan ahead to the second.
+        expect(bracketTarget("(a) (b)", 1)).toBe(3)
+        expect(bracketTarget("(a) (b)", 3)).toBe(0)
+    })
+
     test("a line without brackets misses", () => {
         expect(bracketTarget("no brackets", 0)).toBeNull()
     })

@@ -186,6 +186,25 @@ test("% jumps to the matching bracket and includes it for operators", async () =
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("a  e")
 })
 
+test("% matches when the caret sits just after a bracket", async () => {
+    const driver = await getDriver()
+    await open(driver, "plain")
+    await driver.executeScript(`
+        const editor = document.getElementById("plain")
+        editor.value = "a (b (c) d) e"
+        editor.setSelectionRange(3, 3)
+    `)
+    await driver.actions().sendKeys("%").perform()
+    expect(await plainCaret(driver)).toBe(11)
+    await driver.executeScript(`
+        const editor = document.getElementById("plain")
+        editor.value = "a (b (c) d) e"
+        editor.setSelectionRange(11, 11)
+    `)
+    await driver.actions().sendKeys("%").perform()
+    expect(await plainCaret(driver)).toBe(2)
+})
+
 test("paragraph motions use blank lines in textareas", async () => {
     const driver = await getDriver()
     await open(driver, "plain")

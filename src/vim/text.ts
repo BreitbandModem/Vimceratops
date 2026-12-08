@@ -260,13 +260,19 @@ export function lineStarts(text: string): number[] {
 }
 
 export function bracketTarget(text: string, caret: number): number | null {
+    const brackets = "()[]{}"
     const [, lineEnd] = lineBounds(text, caret)
     let index = -1
     for (let i = caret; i < lineEnd; i++)
-        if ("()[]{}".includes(text[i])) {
+        if (brackets.includes(text[i])) {
             index = i
             break
         }
+    // The browser caret is an insertion point between characters, so a
+    // bracket right behind it belongs to the caret too. One right before
+    // a bracket still wins, as an auto-paired () puts the caret between.
+    if (index !== caret && caret > 0 && brackets.includes(text[caret - 1]))
+        index = caret - 1
     if (index < 0) return null
     const char = text[index]
     const opens = "([{"
