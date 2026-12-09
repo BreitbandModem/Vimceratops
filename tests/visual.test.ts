@@ -31,6 +31,7 @@ import {
     visual_line_put,
     visual_line_start,
     visual_line_swap_ends,
+    visual_line_to_char,
     visual_line_yank,
     visual_motion,
     visual_next_line,
@@ -228,6 +229,39 @@ describe("visual line mode", () => {
         expect(selection(editor)).toEqual([4, 8, "forward"])
     })
 
+    test("extends a character selection over both of its lines", () => {
+        const editor = textarea("one\ntwo\nthree", 1, 6)
+        expect(visual_line_start(editor)).toBe(true)
+        expect(selection(editor)).toEqual([0, 8, "forward"])
+    })
+
+    test("keeps a backward character selection's direction", () => {
+        const editor = textarea("one\ntwo\nthree", 1, 6, "backward")
+        expect(visual_line_start(editor)).toBe(true)
+        expect(selection(editor)).toEqual([0, 8, "backward"])
+    })
+
+    test("extends within one line to that whole line", () => {
+        const editor = textarea("one\ntwo", 1, 2)
+        expect(visual_line_start(editor)).toBe(true)
+        expect(selection(editor)).toEqual([0, 4, "forward"])
+    })
+
+    test("v returns to a characterwise selection without the last newline", () => {
+        const editor = textarea("one\ntwo\nthree", 5, 5)
+        visual_line_start(editor)
+        visual_line_next(editor)
+        expect(visual_line_to_char(editor)).toBe(true)
+        expect(selection(editor)).toEqual([4, 13, "forward"])
+    })
+
+    test("v keeps the line selection's direction", () => {
+        const editor = textarea("one\ntwo\nthree", 1, 6, "backward")
+        visual_line_start(editor)
+        expect(visual_line_to_char(editor)).toBe(true)
+        expect(selection(editor)).toEqual([0, 7, "backward"])
+    })
+
     test("moves to the document end and swaps the active end", () => {
         const editor = textarea("one\ntwo\nthree", 5, 5)
         visual_line_start(editor)
@@ -407,6 +441,47 @@ describe("rich editors", () => {
         expect(document.getSelection().focusOffset).toBe(0)
     })
 
+    test("V extends a rich-text character selection to whole blocks", () => {
+        const editor = paragraphEditor("<p>one</p><p>two</p><p>three</p>")
+        const blocks = editor.querySelectorAll("p")
+        document.getSelection().setBaseAndExtent(
+            blocks[0].firstChild, 1, blocks[1].firstChild, 2)
+        expect(visual_line_start(editor)).toBe(true)
+        const text = document.getSelection().toString()
+        expect(text).toContain("one")
+        expect(text).toContain("two")
+        expect(text).not.toContain("three")
+    })
+
+    test("V maps an element-level anchor onto its block's line", () => {
+        const editor = paragraphEditor(
+            "<p><strong>one</strong> two</p><p>three</p>")
+        const blocks = editor.querySelectorAll("p")
+        const strong = editor.querySelector("strong")
+        document.getSelection().setBaseAndExtent(
+            strong, 1, blocks[1].firstChild, 2)
+        expect(visual_line_start(editor)).toBe(true)
+        const text = document.getSelection().toString()
+        expect(text).toContain("one")
+        expect(text).toContain("two")
+        expect(text).toContain("three")
+    })
+
+    test("v returns rich-text lines to a characterwise selection", () => {
+        const editor = paragraphEditor("<p>one</p><p>two</p><p>three</p>")
+        const blocks = editor.querySelectorAll("p")
+        caretAt(blocks[1].firstChild, 1)
+        expect(visual_line_start(editor)).toBe(true)
+        expect(visual_line_next(editor)).toBe(true)
+        expect(visual_line_to_char(editor)).toBe(true)
+        const range = document.getSelection().getRangeAt(0)
+        expect(document.getSelection().isCollapsed).toBe(false)
+        expect(range.startContainer).toBe(blocks[1].firstChild)
+        expect(range.startOffset).toBe(0)
+        expect(range.endContainer).toBe(blocks[2].firstChild)
+        expect(range.endOffset).toBe("three".length)
+    })
+
     test("line deselect collapses into the focus block", () => {
         const editor = paragraphEditor("<p>one</p><p>two</p>")
         const blocks = editor.querySelectorAll("p")
@@ -460,6 +535,25 @@ describe("rich editors", () => {
         expect(visual_line_next(first)).toBe(true)
         expect(document.getSelection().toString()).toContain("one")
         expect(document.getSelection().toString()).toContain("two two")
+    })
+
+    test("V spans Notion leaves from the anchor's block", () => {
+        document.body.innerHTML =
+            '<div data-block-id="a"><div contenteditable="true" ' +
+            'data-content-editable-leaf="true" id="a">one</div></div>' +
+            '<div data-block-id="b"><div contenteditable="true" ' +
+            'data-content-editable-leaf="true" id="b">two two</div></div>' +
+            '<div data-block-id="c"><div contenteditable="true" ' +
+            'data-content-editable-leaf="true" id="c">three</div></div>'
+        const first = document.getElementById("a")
+        const second = document.getElementById("b")
+        document.getSelection().setBaseAndExtent(
+            first.firstChild, 1, second.firstChild, 2)
+        expect(visual_line_start(first)).toBe(true)
+        const text = document.getSelection().toString()
+        expect(text).toContain("one")
+        expect(text).toContain("two two")
+        expect(text).not.toContain("three")
     })
 
     test("line mode splits hard breaks and block boundaries", () => {

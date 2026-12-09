@@ -95,6 +95,40 @@ export function lineIndexAt(
         line.block === block && offset >= line.start && offset <= line.end)
 }
 
+/** The index in `lines` of an arbitrary DOM point. Unlike blockCaretAt it
+ * works across the separate leaves of a multi-root editor (Notion), and an
+ * element-level point between blocks lands on the block after it, or the
+ * last line before it at the end. */
+export function lineIndexAtDomPoint(
+    lines: EditorLine[],
+    node: Node,
+    offset: number,
+): number {
+    const block = lines.find(line =>
+        line.block === node || line.block.contains(node))?.block
+    if (block) {
+        const model = buildBlockText(block, { node, offset })
+        if (model.caretTextOffset >= 0)
+            return lineIndexAt(lines, block, model.caretTextOffset)
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return -1
+    // A point on an ancestor element between its children: the first line
+    // block at or after the offset, or the last one before it.
+    const find = (child: Node | undefined, last: boolean): number => {
+        if (!child) return -1
+        const found = lines
+            .map((line, index) => ({ line, index }))
+            .filter(({ line }) =>
+                line.block === child || line.block.contains(child) ||
+                child.contains(line.block))
+        return found.length
+            ? (last ? found[found.length - 1] : found[0]).index
+            : -1
+    }
+    const following = find(node.childNodes[offset], false)
+    return following >= 0 ? following : find(node.childNodes[offset - 1], true)
+}
+
 /** The editor element the current selection belongs to. Notion can leave
  * the recorded focus target on its `.whenContentEditable` wrapper while
  * the real caret lives in an inner leaf; selection-anchored commands must

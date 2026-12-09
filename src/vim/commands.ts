@@ -96,6 +96,7 @@ export const vimCommands = {
     visual_line_previous: visual.visual_line_previous,
     visual_line_motion: visual.visual_line_motion,
     visual_line_swap_ends: visual.visual_line_swap_ends,
+    visual_line_to_char: visual.visual_line_to_char,
     visual_forward_word: visual.visual_forward_word,
     visual_backward_word: visual.visual_backward_word,
     visual_delete: visual.visual_delete,
@@ -153,6 +154,7 @@ export const vimCommandMeta: Record<string, CommandMeta> = {
     redo: { native: "redo" },
     // Mode transitions.
     visual_line_start: { enter: "visualline" },
+    visual_line_to_char: { enter: "visual" },
     open_below: { enter: "insert", native: "open_below" },
     open_above: { enter: "insert", native: "open_above" },
     operator_start: { enter: "operator" },

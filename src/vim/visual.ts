@@ -43,6 +43,7 @@ import {
     lineContentEnd,
     lineContentStart,
     lineIndexAt,
+    lineIndexAtDomPoint,
     lineTextEnd,
     lineTextStart,
     lineUnitFor,
@@ -652,28 +653,45 @@ function visualLineStructure(
     return editorLineAtCaret(editor)
 }
 
-/** Begin selecting the whole logical line containing the caret. */
+/** Begin selecting whole logical lines: the focus's line, extended to the
+ * selection anchor's line when a character selection is active (`V` from
+ * visual mode). A collapsed caret still starts on its own line. */
 export function visual_line_start(e: HTMLElement): boolean {
     if (!e) return false
-    let index = 0
+    let anchor = 0
+    let focus = 0
     let lines: EditorLine[] | undefined
     let multiRoot = false
     const editor = caretEditor(e)
     if (editor.isContentEditable) {
         const lineCaret = visualLineStructure(e, editor)
         if (!lineCaret) return false
-        index = lineCaret.index
+        focus = lineCaret.index
+        anchor = focus
         lines = lineCaret.lines
         multiRoot = !!lineCaret.multiRoot
+        const selection = editor.ownerDocument.getSelection()
+        if (selection && !selection.isCollapsed && selection.anchorNode) {
+            const index = lineIndexAtDomPoint(
+                lines, selection.anchorNode, selection.anchorOffset)
+            if (index >= 0) anchor = index
+        }
     } else {
-        index = applyToElem(editor, input => {
-            if (!isTextInput(input)) return -1
-            return lineStarts(input.value).findIndex((start, i, starts) =>
-                start <= input.selectionStart && (starts[i + 1] ?? Infinity) > input.selectionStart)
+        const indices = applyToElem(editor, input => {
+            if (!isTextInput(input)) return null
+            if (input.selectionStart === null || input.selectionEnd === null)
+                return null
+            const starts = lineStarts(input.value)
+            const at = (offset: number) => starts.findIndex((start, i) =>
+                start <= offset && (starts[i + 1] ?? Infinity) > offset)
+            const ends = inputSelectionEnds(input)
+            return { anchor: at(ends.anchor), focus: at(ends.focus) }
         })
-        if (index < 0) return false
+        if (!indices || indices.focus < 0) return false
+        focus = indices.focus
+        anchor = indices.anchor < 0 ? focus : indices.anchor
     }
-    const state: LineSelection = { anchor: index, focus: index, root: editor, lines, multiRoot }
+    const state: LineSelection = { anchor, focus, root: editor, lines, multiRoot }
     lineSelections.set(e, state)
     activeLineSelection = { document: editor.ownerDocument, state }
     return renderLineSelection(e)
@@ -718,6 +736,58 @@ export function visual_line_swap_ends(e: HTMLElement): boolean {
         state.reversed = false
     }
     return renderLineSelection(e)
+}
+
+/** Convert the selected whole lines back to a characterwise selection
+ * covering their text: `v` from visual-line mode, as in Vim. The last
+ * line's newline is not part of a characterwise selection. */
+export function visual_line_to_char(e: HTMLElement): boolean {
+    const state = e && lineSelectionFor(e)
+    if (!state) return false
+    const editor = state.root || caretEditor(e)
+    const backward = state.focus < state.anchor ||
+        (state.focus === state.anchor && state.reversed)
+    if (editor.isContentEditable) {
+        const lines = state.lines || editorLines(editor)
+        const bounds = lineSelectionBounds(state, lines.length)
+        const first = lines[bounds.first]
+        const last = lines[bounds.last]
+        if (!first || !last) return false
+        const keyOnly = siteKeyOnly(editor)
+        const [startNode, startOffset] = keyOnly
+            ? lineTextStart(first)
+            : lineContentStart(first)
+        const [endNode, endOffset] = keyOnly
+            ? lineTextEnd(last)
+            : lineContentEnd(last)
+        if (!startNode || !endNode ||
+            !startNode.isConnected || !endNode.isConnected) return false
+        const selection = editor.ownerDocument.getSelection()
+        if (!selection) return false
+        if (backward)
+            selection.setBaseAndExtent(endNode, endOffset, startNode, startOffset)
+        else
+            selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
+    } else {
+        const converted = applyToElem(editor, input => {
+            if (!isTextInput(input)) return false
+            const starts = lineStarts(input.value)
+            const bounds = lineSelectionBounds(state, starts.length)
+            const start = starts[bounds.first]
+            if (start === undefined) return false
+            const next = starts[bounds.last + 1]
+            const end = next === undefined ? input.value.length : next - 1
+            input.setSelectionRange(Math.min(start, end), Math.max(start, end),
+                backward ? "backward" : "forward")
+            return true
+        })
+        if (!converted) return false
+    }
+    lineSelections.delete(e)
+    lineSelections.delete(editor)
+    if (activeLineSelection?.document === editor.ownerDocument)
+        activeLineSelection = null
+    return true
 }
 
 export function visualWord(e: HTMLElement, direction: "forward" | "backward"): boolean {

@@ -154,11 +154,12 @@ variants are `i…`; the `around` variants are `a…`.
 
 | Command | Description |
 | --- | --- |
-| `vim.visual_line_start` | Enter visual-line mode (`V`). |
+| `vim.visual_line_start` | Enter visual-line mode over the focus line, and the anchor's line too when a visual selection is active (`V`). |
 | `vim.visual_line_next` | Extend one line down. |
 | `vim.visual_line_previous` | Extend one line up. |
 | `vim.visual_line_motion <motion>` | Extend by a named motion. |
 | `vim.visual_line_swap_ends` | Swap the selection ends. |
+| `vim.visual_line_to_char` | Return to characterwise visual mode (`v`). |
 | `vim.visual_line_change` | Change the selected lines (`c`). |
 | `vim.visual_line_delete` | Delete the selected lines (`d`/`x`). |
 | `vim.visual_line_yank` | Yank the selected lines (`y`). |

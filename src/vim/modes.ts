@@ -48,6 +48,8 @@ export const editorVisualMaps: Record<string, string> = {
         k: "vim.visual_previous_line",
         l: "vim.visual_forward_char",
         o: "vim.visual_swap_ends",
+        // Convert to linewise over both ends' lines, as Vim's V does.
+        V: "vim.visual_line_start",
         w: "vim.visual_forward_word",
         b: "vim.visual_backward_word",
         e: "vim.visual_motion word_end",
@@ -101,6 +103,8 @@ export const editorVisualLineMaps: Record<string, string> = {
         gg: "vim.visual_line_motion document_start",
         G: "vim.visual_line_motion document_end",
         o: "vim.visual_line_swap_ends",
+        // Convert the selected lines back to a characterwise selection.
+        v: "vim.visual_line_to_char",
         d: "vim.visual_line_delete",
         x: "vim.visual_line_delete",
         c: "vim.visual_line_change",
