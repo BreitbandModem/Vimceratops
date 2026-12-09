@@ -64,6 +64,11 @@ async function openSandbox(path: string, id: string, host?: string) {
             x: "vim.delete_under_caret",
             d: "vim.operator_start d",
             c: "vim.operator_start c",
+            y: "vim.operator_start y",
+            p: "vim.put_after",
+            P: "vim.put_before",
+            o: "vim.open_below",
+            O: "vim.open_above",
             i: "mode insert",
             v: "mode editorvisual",
             V: "vim.visual_line_start",
@@ -91,6 +96,25 @@ async function place(needle: string, offset = 0) {
 
 const docJSON = () => session.execute<string>("return window.docJSON()")
 const docText = () => session.execute<string>("return window.docText()")
+
+/** Slack's app behaviour around the composer: a plain Enter posts and clears
+ * the message, while Shift+Enter is the line break Quill inserts itself. The
+ * sandboxes model editor frameworks, not site chrome, so the harness adds it. */
+async function slackSendsOnEnter(): Promise<void> {
+    await session.execute(`
+        window.sent = []
+        window.sentCount = () => window.sent.length
+        document.getElementById("editor").addEventListener("keydown", event => {
+            if (event.key !== "Enter" || event.shiftKey) return
+            event.preventDefault()
+            event.stopImmediatePropagation()
+            window.sent.push(window.quill.getText().replace(/\\n$/, ""))
+            window.quill.setText("")
+            window.quill.setSelection(0, 0, "silent")
+        }, true)
+        return true
+    `)
+}
 
 const waitForText = async (text: string) => {
     await session.waitFor(`model text ${JSON.stringify(text)}`, async () =>
@@ -196,4 +220,38 @@ sandboxTest("Jira's own history keys restore text and collapse the caret", async
             )
             return selection.anchor === selection.head
         })
+})
+
+sandboxTest("o opens a line in a Slack composer without sending", async () => {
+    await openSandbox("/slack", "editor")
+    await slackSendsOnEnter()
+    await place("world", 3)
+    await session.press("o")
+    await session.waitForMode("insert")
+    await session.press("NEW")
+    await waitForText("NEW")
+    expect(await session.execute<number>("return window.sentCount()")).toBe(0)
+})
+
+sandboxTest("O opens a line above in a Slack composer without sending", async () => {
+    await openSandbox("/slack", "editor")
+    await slackSendsOnEnter()
+    await place("second line", 0)
+    await session.press("O")
+    await session.waitForMode("insert")
+    await session.press("NEW")
+    await waitForText("NEW")
+    expect(await session.execute<number>("return window.sentCount()")).toBe(0)
+})
+
+sandboxTest("linewise p in a Slack composer does not send", async () => {
+    await openSandbox("/slack", "editor")
+    await slackSendsOnEnter()
+    await place("second line", 0)
+    await session.press("y")
+    await session.waitForMode("editoroperator")
+    await session.press("y")
+    await session.press("p")
+    await waitForText("second line\nsecond line")
+    expect(await session.execute<number>("return window.sentCount()")).toBe(0)
 })

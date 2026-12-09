@@ -31,6 +31,7 @@ import {
     dispatchSyntheticInsert,
     dispatchSyntheticKey,
 } from "./dom"
+import { OpenLineNewline, settings, siteOpenLineNewline } from "../settings"
 
 /** A Vim operation that may fall back to native keys on a key-only site. */
 export type SemanticKey =
@@ -61,6 +62,9 @@ export interface SitePolicy {
     id: string
     /** The DOM model is unusable here; native keys are the only channel. */
     keyOnly?: boolean
+    /** The newline `o`/`O` should insert here. Absent means the global
+     * setting; `paragraph` keeps a site's Enter-splits-a-block behaviour. */
+    openLineNewline?: OpenLineNewline
     /** Overrides of the generic semantic-to-key table. */
     keys?: Partial<Record<SemanticKey, SyntheticKey | SyntheticKey[]>>
     /** Operations that should use keys even when the windowed DOM model
@@ -101,8 +105,8 @@ const genericKeys: Record<SemanticKey, SyntheticKey[]> = {
     delete_char: [{ key: "Delete" }],
     delete_backward_char: [{ key: "Backspace" }],
     delete_to_line_end: [{ key: "End", shiftKey: true }, { key: "Backspace" }],
-    open_below: [{ key: "End" }, { key: "Enter" }],
-    open_above: [{ key: "Home" }, { key: "Enter" }],
+    open_below: [{ key: "End" }, { key: "Enter", shiftKey: true }],
+    open_above: [{ key: "Home" }, { key: "Enter", shiftKey: true }],
     undo: [{ key: "z", ctrlKey: true }],
     redo: [{ key: "y", ctrlKey: true }],
 }
@@ -201,7 +205,17 @@ function docsOpenLine(
     e: HTMLElement,
     before: boolean,
 ): Promise<boolean> | null {
-    return dispatchSiteSequence(e, before ? "open_above" : "open_below")
+    const newline = openLineKeyFor(e)
+    // Docs splits at the line start but leaves the caret in the pushed down
+    // line; ArrowUp moves it into the new empty line above.
+    return dispatchSiteKeys(
+        e,
+        before
+            ? [{ key: "Home" }, newline, { key: "ArrowUp" }]
+            : [{ key: "End" }, newline],
+        undefined,
+        true,
+    )
 }
 
 function docsInsertText(
@@ -265,11 +279,6 @@ const docs: SitePolicy = {
     // The accessibility mirror is windowed around the caret: only the
     // page's own Ctrl+Home/End reaches the document's true edges.
     preferKeys: ["document_start", "document_end"],
-    keys: {
-        // Docs splits at the line start but leaves the caret in the pushed
-        // down line; ArrowUp moves it into the new empty line above.
-        open_above: [{ key: "Home" }, { key: "Enter" }, { key: "ArrowUp" }],
-    },
     history: docsHistory,
     openLine: docsOpenLine,
     insertText: docsInsertText,
@@ -278,6 +287,8 @@ const docs: SitePolicy = {
 
 const jira: SitePolicy = {
     id: "jira",
+    // Jira's editor splits blocks with Enter; Shift+Enter is a soft break.
+    openLineNewline: "paragraph",
     keys: {
         redo: [{ key: "y", ctrlKey: true }],
     },
@@ -320,6 +331,30 @@ export function siteKeyOnly(e: HTMLElement | null | undefined): boolean {
     return !!sitePolicy(e)?.keyOnly
 }
 
+function documentHost(e: HTMLElement): string {
+    try {
+        return e.ownerDocument.defaultView?.location.hostname ?? ""
+    } catch (_) {
+        return ""
+    }
+}
+
+/** The newline `o`/`O` insert here: a user's per-site rule first, then the
+ * site's built-in policy, then the global setting. */
+export function openLineNewlineFor(e: HTMLElement): OpenLineNewline {
+    return siteOpenLineNewline(documentHost(e))
+        ?? sitePolicy(e)?.openLineNewline
+        ?? settings.openLineNewline
+}
+
+/** The synthetic key that opens a line: Shift+Enter for a soft break,
+ * Enter for a paragraph split. */
+export function openLineKeyFor(e: HTMLElement): SyntheticKey {
+    return openLineNewlineFor(e) === "soft"
+        ? { key: "Enter", shiftKey: true }
+        : { key: "Enter" }
+}
+
 /** The editable leaf blocks of a multi-root editor, in document order.
  * Visual-line mode needs the whole document, not only the focused leaf. */
 export function siteLineBlocks(e: HTMLElement | null | undefined): HTMLElement[] | null {
@@ -338,6 +373,10 @@ function policyKeys(e: HTMLElement, op: SemanticKey): SyntheticKey[] {
     const policy = sitePolicy(e)
     const override = policy?.keys?.[op]
     if (override) return Array.isArray(override) ? override : [override]
+    // O/o resolve their newline at call time: the global default can be
+    // overridden per site.
+    if (op === "open_below") return [{ key: "End" }, openLineKeyFor(e)]
+    if (op === "open_above") return [{ key: "Home" }, openLineKeyFor(e)]
     return genericKeys[op] || []
 }
 
@@ -391,15 +430,6 @@ export function dispatchPreferredSiteKey(
     op: SemanticKey,
 ): boolean {
     return !!sitePolicy(e)?.preferKeys?.includes(op) && dispatchSiteKey(e, op)
-}
-
-/** Dispatch a multi-key semantic operation, yielding a page turn between
- * steps so the page can read the caret/selection each step produced. */
-function dispatchSiteSequence(
-    e: HTMLElement,
-    op: SemanticKey,
-): Promise<boolean> {
-    return dispatchSiteKeys(e, policyKeys(e, op), undefined, true)
 }
 
 /** Run a site's O/o hook, or null when it has no special channel. */

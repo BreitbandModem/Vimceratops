@@ -3,6 +3,7 @@ import {
     dispatchPreferredSiteKey,
     dispatchSiteBoundaryKey,
     dispatchSiteKey,
+    openLineNewlineFor,
     siteDeleteLine,
     siteInsertText,
     siteKeyOnly,
@@ -12,6 +13,7 @@ import {
     sitePolicy,
     siteReplaceText,
 } from "../src/vim/sites"
+import { resetSettings, settings } from "../src/settings"
 
 function docsMirror(): { frame: HTMLIFrameElement; mirror: HTMLElement } {
     const frame = document.createElement("iframe")
@@ -202,5 +204,24 @@ describe("site policies", () => {
         expect(events.filter(event => event.key !== "Control")
             .map(event => `${event.key}:${event.ctrlKey}`))
             .toEqual(["ArrowRight:true"])
+    })
+})
+
+describe("open-line newline resolution", () => {
+    afterEach(() => resetSettings())
+
+    test("uses the global default, a built-in policy, then a site rule", () => {
+        const editor = document.createElement("div")
+        editor.setAttribute("contenteditable", "true")
+        document.body.append(editor)
+
+        expect(openLineNewlineFor(editor)).toBe("soft")
+        settings.openLineNewline = "paragraph"
+        expect(openLineNewlineFor(editor)).toBe("paragraph")
+
+        settings.sites = [
+            { pattern: "localhost", enabled: true, openLineNewline: "soft" },
+        ]
+        expect(openLineNewlineFor(editor)).toBe("soft")
     })
 })

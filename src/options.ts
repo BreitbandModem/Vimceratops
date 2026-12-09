@@ -15,6 +15,7 @@ import {
     SiteRule,
     isValidMapKey,
     normaliseEscapeKey,
+    normaliseOpenLineNewline,
     saveSettings,
     settings,
     settingsReady,
@@ -56,8 +57,10 @@ const discard = byId<HTMLButtonElement>("discard")
 const save = byId<HTMLButtonElement>("save")
 const sitePattern = byId<HTMLInputElement>("site-pattern")
 const siteEnabled = byId<HTMLSelectElement>("site-enabled")
+const siteNewline = byId<HTMLSelectElement>("site-newline")
 const siteError = byId<HTMLParagraphElement>("site-error")
 const siteList = byId<HTMLUListElement>("site-list")
+const openLineNewlineSelect = byId<HTMLSelectElement>("openLineNewline")
 const keymapsInput = byId<HTMLTextAreaElement>("keymaps")
 const keymapsError = byId<HTMLParagraphElement>("keymaps-error")
 const escapeKeyInput = byId<HTMLInputElement>("insertEscapeKey")
@@ -123,6 +126,9 @@ function playgroundPatch(): Partial<Settings> {
         includeSensitiveFields: byId<HTMLInputElement>("includeSensitiveFields")
             .checked,
         blockUnmapped: byId<HTMLInputElement>("blockUnmapped").checked,
+        openLineNewline:
+            normaliseOpenLineNewline(openLineNewlineSelect.value) ??
+            DEFAULT_SETTINGS.openLineNewline,
         escapeReleases: byId<HTMLInputElement>("escapeReleases").checked,
         debug: byId<HTMLInputElement>("debug").checked,
         badgeEnabled: byId<HTMLInputElement>("badgeEnabled").checked,
@@ -223,6 +229,26 @@ function renderSites(): void {
             markDirty()
         })
 
+        const newline = document.createElement("select")
+        newline.title = "Open-line newline for this site"
+        for (const [value, label] of [
+            ["", "Default newline"],
+            ["soft", "Soft line break"],
+            ["paragraph", "Paragraph"],
+        ] as const) {
+            const option = document.createElement("option")
+            option.value = value
+            option.textContent = label
+            newline.append(option)
+        }
+        newline.value = rule.openLineNewline ?? ""
+        newline.addEventListener("change", () => {
+            const value = normaliseOpenLineNewline(newline.value)
+            if (value) rule.openLineNewline = value
+            else delete rule.openLineNewline
+            markDirty()
+        })
+
         const remove = document.createElement("button")
         remove.type = "button"
         remove.textContent = "Remove"
@@ -232,7 +258,7 @@ function renderSites(): void {
             markDirty()
         })
 
-        item.append(pattern, toggle, remove)
+        item.append(pattern, toggle, newline, remove)
         siteList.append(item)
     }
 }
@@ -272,6 +298,7 @@ function render(): void {
     byId<HTMLInputElement>("includeSensitiveFields").checked =
         settings.includeSensitiveFields
     byId<HTMLInputElement>("blockUnmapped").checked = settings.blockUnmapped
+    openLineNewlineSelect.value = settings.openLineNewline
     byId<HTMLInputElement>("escapeReleases").checked = settings.escapeReleases
     byId<HTMLInputElement>("debug").checked = settings.debug
     byId<HTMLInputElement>("badgeEnabled").checked = settings.badgeEnabled
@@ -318,8 +345,12 @@ function addRule(): void {
         setError(siteError, "That rule already exists.")
         return
     }
-    rules.push({ pattern, enabled: siteEnabled.value === "true" })
+    const rule: SiteRule = { pattern, enabled: siteEnabled.value === "true" }
+    const newline = normaliseOpenLineNewline(siteNewline.value)
+    if (newline) rule.openLineNewline = newline
+    rules.push(rule)
     sitePattern.value = ""
+    siteNewline.value = ""
     renderSites()
     markDirty()
 }
@@ -378,6 +409,9 @@ function collect(insertEscapeKey: string): Partial<Settings> {
         includeSensitiveFields: byId<HTMLInputElement>("includeSensitiveFields")
             .checked,
         blockUnmapped: byId<HTMLInputElement>("blockUnmapped").checked,
+        openLineNewline:
+            normaliseOpenLineNewline(openLineNewlineSelect.value) ??
+            DEFAULT_SETTINGS.openLineNewline,
         escapeReleases: byId<HTMLInputElement>("escapeReleases").checked,
         insertEscapeKey,
         debug: byId<HTMLInputElement>("debug").checked,
@@ -461,6 +495,7 @@ function resetSection(section: SectionName): void {
             defaults.includeSensitiveFields
         byId<HTMLInputElement>("blockUnmapped").checked =
             defaults.blockUnmapped
+        openLineNewlineSelect.value = defaults.openLineNewline
         byId<HTMLInputElement>("escapeReleases").checked =
             defaults.escapeReleases
         byId<HTMLInputElement>("debug").checked = defaults.debug
@@ -474,6 +509,7 @@ function resetSection(section: SectionName): void {
         renderSites()
         sitePattern.value = ""
         siteEnabled.value = "true"
+        siteNewline.value = ""
         setError(siteError, null)
     } else if (section === "appearance") {
         const defaults = DEFAULT_SETTINGS

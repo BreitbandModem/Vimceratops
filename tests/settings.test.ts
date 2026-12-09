@@ -5,9 +5,11 @@ import {
     isEnabledFor,
     matchesSiteRule,
     normaliseEscapeKey,
+    normaliseOpenLineNewline,
     resetSettings,
     sanitizeSettings,
     settings,
+    siteOpenLineNewline,
     validateKeymapCommand,
 } from "../src/settings"
 import { normaliseKeyToken } from "../src/keys"
@@ -129,6 +131,43 @@ describe("sanitizeSettings", () => {
                 ],
             }).sites,
         ).toEqual([{ pattern: "example.com", enabled: false }])
+    })
+
+    test("validates the open-line newline", () => {
+        expect(sanitizeSettings({ openLineNewline: "paragraph" }).openLineNewline)
+            .toBe("paragraph")
+        expect(sanitizeSettings({ openLineNewline: "soft" }).openLineNewline)
+            .toBe("soft")
+        expect(sanitizeSettings({ openLineNewline: "hard" }).openLineNewline)
+            .toBeUndefined()
+        expect(normaliseOpenLineNewline("paragraph")).toBe("paragraph")
+        expect(normaliseOpenLineNewline("")).toBeNull()
+    })
+
+    test("keeps a valid per-site newline override", () => {
+        expect(
+            sanitizeSettings({
+                sites: [
+                    { pattern: "example.com", enabled: true, openLineNewline: "paragraph" },
+                    { pattern: "other.com", enabled: true, openLineNewline: "nope" },
+                ],
+            }).sites,
+        ).toEqual([
+            { pattern: "example.com", enabled: true, openLineNewline: "paragraph" },
+            { pattern: "other.com", enabled: true },
+        ])
+    })
+
+    test("resolves the open-line newline from the first matching rule", () => {
+        const value = {
+            sites: [
+                { pattern: "*.example.com", enabled: true, openLineNewline: "paragraph" as const },
+                { pattern: "example.com", enabled: true, openLineNewline: "soft" as const },
+            ],
+        }
+        expect(siteOpenLineNewline("docs.example.com", value)).toBe("paragraph")
+        expect(siteOpenLineNewline("example.com", value)).toBe("paragraph")
+        expect(siteOpenLineNewline("other.com", value)).toBeNull()
     })
 
     test("validates the badge position and colours", () => {

@@ -2,22 +2,25 @@
  * `putOverUnits` and `selectUnitContent` are shared with visual mode.
  * Re-exported by `editor.ts`. */
 
-import { applyToElem, isTextInput, isTextArea, isHTMLElement } from "../editor_utils"
+import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
 import { inputCaret } from "./caret"
 import {
+    EditorLine,
+    EditorLineCaret,
     blockBoundary,
-    blockIsEmpty,
     caretBlock,
     deleteRichSelection,
     dispatchSyntheticKey,
+    editorLineAtCaret,
+    editorLines,
     firstEditorBlock,
     lastEditorBlock,
-    lineUnit,
+    lineContentEnd,
+    lineContentStart,
     previousLineBlock,
     unitContentEnd,
-    unitIsEmpty,
 } from "./dom"
-import { siteInsertText, siteOpenLine } from "./sites"
+import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteOpenLine } from "./sites"
 
 /** Insert through the site's write channel when it has one, otherwise the
  * browser's native editing command. */
@@ -110,11 +113,37 @@ export function selectUnitContent(e: HTMLElement, unit: HTMLElement) {
     selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
 }
 
+function pageTurn(): Promise<void> {
+    return new Promise<void>(resolve => setTimeout(resolve, 0))
+}
+
+/** The editor's non-blank line texts, for the "did the page send or clear
+ * the editor instead of opening a line?" guard. */
+function nonBlankLines(lines: EditorLine[]): string[] {
+    return lines.map(line => line.text.trim()).filter(text => text.length > 0)
+}
+
+/** Opening a line only ever adds one; losing text means the page did
+ * something else, such as sending a chat message. */
+function textPreserved(before: EditorLine[], after: EditorLine[]): boolean {
+    const expected = nonBlankLines(before)
+    if (!expected.length) return true
+    const present = nonBlankLines(after)
+    return expected.every(text => present.includes(text))
+}
+
+/** True when the caret is on the line the operation opened. For O a page
+ * that kept the caret on the pushed-down text line counts too: the opened
+ * blank line is the one immediately above it. */
+function openedLine(caret: EditorLineCaret, before: boolean): boolean {
+    if (caret.lines[caret.index]?.blank) return true
+    return before && caret.index > 0 && !!caret.lines[caret.index - 1]?.blank
+}
+
 function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
     if (!e) return false
     if (e.isContentEditable) {
-        // Key-only pages open the line at their own caret: Home/End then
-        // Enter. The DOM split cannot see their internal caret reliably.
+        // Sites with their own caret and keys (Docs) open the line themselves.
         const siteOpen = siteOpenLine(e, before)
         if (siteOpen !== null) return siteOpen
         const selection = e.ownerDocument.getSelection()
@@ -127,87 +156,109 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
         ] as const
         const block = caretBlock(e)
         if (!block) return false
-        const previous = before ? previousLineBlock(e, block) : null
+        const caret = editorLineAtCaret(e)
+        const line = caret?.lines[caret.index] ?? null
+        // A paragraph split opens between blocks, so enter at the end of the
+        // preceding block and let the page land in the new line. A soft break
+        // stays in the current block, so open at the current line's edge.
+        const previous = before && openLineNewlineFor(e) === "paragraph" &&
+            (!line || line.firstInBlock)
+            ? previousLineBlock(e, block)
+            : null
+        const restore = () => {
+            const [anchorNode, anchorOffset, focusNode, focusOffset] = original
+            if (anchorNode?.isConnected && focusNode?.isConnected)
+                selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+        }
         return (async () => {
             // Pages such as Jira keep their own editor caret and update it from
             // selectionchange events, not directly from the DOM selection.
             // Move inside text, yield one page turn, then give them the key.
-            // For O/P with a line above, enter at the end of that line: the
+            // For O/P with a block above, enter at the end of that block: the
             // page's caret then lands in the new line by itself.
-            const target = previous || block
-            const [boundaryNode, boundaryOffset] =
-                blockBoundary(target, previous ? true : !before)
+            const [boundaryNode, boundaryOffset] = previous
+                ? blockBoundary(previous, true)
+                : line
+                    ? before
+                        ? line.firstInBlock
+                            ? blockBoundary(block, false)
+                            : lineContentStart(line)
+                        : line.lastInBlock
+                            ? blockBoundary(block, true)
+                            : lineContentEnd(line)
+                    : blockBoundary(block, !before)
             selection.setBaseAndExtent(boundaryNode, boundaryOffset, boundaryNode, boundaryOffset)
-            await new Promise<void>(resolve => setTimeout(resolve, 0))
+            await pageTurn()
             if (!selection.focusNode || !e.contains(selection.focusNode)) {
-                selection.setBaseAndExtent(...original)
+                restore()
                 return false
             }
-            const oldBlock = block.previousElementSibling
-            const oldUnit = lineUnit(block).previousElementSibling
+            const at = editorLineAtCaret(e)
+            const beforeLines = at?.lines ?? null
             const html = e.innerHTML
-            const cancelled = dispatchSyntheticKey(e, "Enter")
-            if (!cancelled) await new Promise<void>(resolve => setTimeout(resolve, 0))
-            if (cancelled || e.innerHTML !== html) {
-                if (before && !previous) {
-                    // No line above to split: the page split at the caret
-                    // instead, pushing the text down into a new block and
-                    // leaving the caret with it, as ProseMirror does. The
-                    // opened line is the empty block or unit directly above
-                    // the caret's: move into it. Dispatching ArrowUp moved
-                    // nothing, because no editor acts on an arrow key that
-                    // the browser itself did not move the caret for.
-                    await new Promise<void>(resolve => setTimeout(resolve, 0))
-                    const focus = caretBlock(e)
-                    const settled = focus ? blockIsEmpty(focus) : false
-                    let opened: HTMLElement | null = null
-                    if (!settled && focus) {
-                        for (const candidate of [
-                            focus.previousElementSibling,
-                            lineUnit(focus).previousElementSibling,
-                        ]) {
-                            if (isHTMLElement(candidate) &&
-                                candidate !== oldBlock && candidate !== oldUnit &&
-                                unitIsEmpty(candidate)) {
-                                opened = candidate
-                                break
-                            }
-                        }
-                    }
-                    if (!settled && !opened) {
-                        // The page's split has a shape we do not recognize.
-                        // Restore the selection and decline rather than
-                        // paste into the middle of a line. Any line the page
-                        // opened is its own Enter result.
-                        selection.setBaseAndExtent(...original)
-                        return false
-                    }
-                    if (opened) {
-                        const [node, offset] =
-                            blockBoundary(firstEditorBlock(opened), false)
-                        selection.setBaseAndExtent(node, offset, node, offset)
-                        // Let the page read the new selection before a
-                        // caller inserts the pasted text.
-                        await new Promise<void>(resolve => setTimeout(resolve, 0))
-                    }
+            const cancelled = dispatchSyntheticKey(e, openLineKeyFor(e))
+            await pageTurn()
+            // A canceling handler may apply its edit on the next page turn.
+            if (cancelled && e.innerHTML === html) await pageTurn()
+            const changed = e.innerHTML !== html
+            const afterLines = editorLines(e)
+            // A send or a clear removes the editor's text; opening a line
+            // only adds one. Never mistake a send for an opened line.
+            if (beforeLines && !textPreserved(beforeLines, afterLines)) {
+                restore()
+                return false
+            }
+            const after = editorLineAtCaret(e)
+            // Outcome check: exactly one new line on the requested side, with
+            // the caret on or beside it. This accepts both a paragraph split
+            // and a soft line break inserted by the page's own handler.
+            if ((cancelled || changed) && beforeLines && after &&
+                afterLines.length === beforeLines.length + 1 &&
+                openedLine(after, before)) {
+                if (before && !after.lines[after.index].blank) {
+                    // The page left the caret with the pushed-down text; the
+                    // opened line is immediately above it.
+                    const [node, offset] = lineContentStart(after.lines[after.index - 1])
+                    selection.setBaseAndExtent(node, offset, node, offset)
+                    await pageTurn()
                 }
                 return true
             }
-            // Splitting a nested block would flatten lists or tables. Leave
-            // those to editor-aware pages and decline here if ignored.
+            // The page reacted in a shape the line model does not recognise
+            // (asynchronous or key-only editor): trust the reaction, but only
+            // after the text-preservation guard above.
+            if (cancelled || changed) return true
+
+            // The page ignored the key: use the browser's own paragraph split
+            // at the boundary the caret was moved to. Plain contenteditables
+            // ignore synthetic keys, so this is their only editing channel.
             if (block.parentNode !== e) {
-                selection.setBaseAndExtent(...original)
+                restore()
                 return false
+            }
+            // A line that is only part of a block is a soft line: splitting
+            // the block would move text across the block boundary, so insert
+            // the line break itself at the boundary.
+            if (line && !line.wholeBlock) {
+                if (!e.ownerDocument.execCommand("insertLineBreak")) {
+                    restore()
+                    return false
+                }
+                return true
             }
             const oldNext = block.nextElementSibling
             const blockCount = e.children.length
             const offset = before ? 0 : block.childNodes.length
             selection.setBaseAndExtent(block, offset, block, offset)
-            if (!e.ownerDocument.execCommand("insertParagraph")) return false
+            if (!e.ownerDocument.execCommand("insertParagraph")) {
+                restore()
+                return false
+            }
             const inserted = before ? block : block.nextElementSibling
             if (!inserted || inserted.parentNode !== e ||
                 e.children.length !== blockCount + 1 || block.nextElementSibling === oldNext) {
                 e.ownerDocument.execCommand("undo")
+                restore()
                 return false
             }
             selection.setBaseAndExtent(inserted, 0, inserted, 0)

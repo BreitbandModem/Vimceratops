@@ -15,6 +15,7 @@ const server = createServer((_request, response) => {
         <textarea id="source"></textarea>
         <script>
             window.enterCount = 0
+            window.softCount = 0
             const editors = ["rich", "plainRich", "pmRich"].map(id => document.getElementById(id))
             // Emulate an editor that reads its caret from selectionchange events
             // rather than directly from the DOM at keydown time, and that - like
@@ -37,8 +38,21 @@ const server = createServer((_request, response) => {
                 const selection = document.getSelection()
                 const node = window.pageCaret.node
                 const element = node.nodeType === 1 ? node : node.parentElement
-                const block = element.closest("p,li,h1,h2,h3,h4,h5,h6,div,pre,blockquote")
+                const block = element.closest("p,h1,h2,h3,h4,h5,h6,div,li,pre,blockquote")
                 event.preventDefault()
+                if (event.shiftKey) {
+                    // A soft line break, as a real editor inserts for Shift+Enter.
+                    const br = document.createElement("br")
+                    const caret = document.createRange()
+                    caret.setStart(window.pageCaret.node, window.pageCaret.offset)
+                    caret.collapse(true)
+                    caret.insertNode(br)
+                    const parent = br.parentNode
+                    const index = Array.prototype.indexOf.call(parent.childNodes, br)
+                    selection.setBaseAndExtent(parent, index + 1, parent, index + 1)
+                    window.softCount++
+                    return
+                }
                 window.enterCount++
                 const caret = document.createRange()
                 caret.setStart(window.pageCaret.node, window.pageCaret.offset)
@@ -78,7 +92,18 @@ afterAll(async () => {
 })
 afterEach(quitDrivers)
 
-async function openEditor(driver: Driver) {
+async function openEditor(
+    driver: Driver,
+    newline: "paragraph" | "soft" = "paragraph",
+    settings: Record<string, unknown> = {},
+) {
+    await driver.executeScript(
+        `return tri.settings.set(${JSON.stringify({
+            openLineNewline: newline,
+            sites: [],
+            ...settings,
+        })})`,
+    )
     await driver.executeScript(`
         return (async () => {
             await tri.config.set("imaps", "<F8>", "mode input")
@@ -267,4 +292,59 @@ test("linewise P above the first list item pastes into the empty item the page o
     expect(await driver.executeScript<number>('return window.enterCount')).toBe(1)
     expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#pmRich li")].map(li => li.textContent)'))
         .toEqual(["NEW", "rows", "hem"])
+})
+
+test("o sends Shift+Enter to a soft-newline editor", async () => {
+    const driver = await getDriver()
+    await openEditor(driver, "soft")
+    await driver.executeScript(`
+        const text = document.querySelector("#rich strong").firstChild
+        document.getSelection().setBaseAndExtent(text, 2, text, 2)
+    `)
+    await driver.actions().sendKeys("o").perform()
+    await driver.actions().sendKeys("NEW").perform()
+    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
+    expect(await driver.executeScript<number>('return window.enterCount')).toBe(0)
+    expect(await driver.executeScript<string>('return document.querySelector("#rich > p").textContent'))
+        .toBe("alphaNEW")
+})
+
+test("O keeps the current block and lands on the soft line above", async () => {
+    const driver = await getDriver()
+    await openEditor(driver, "soft")
+    await driver.findElement(By.id("plainRich")).click()
+    await driver.actions().sendKeys(Key.F8).perform()
+    await driver.executeScript(`
+        const text = document.querySelectorAll("#plainRich p")[1].firstChild
+        document.getSelection().setBaseAndExtent(text, 1, text, 1)
+    `)
+    await driver.actions().sendKeys("O").perform()
+    await driver.actions().sendKeys("NEW").perform()
+    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
+    expect(await driver.executeScript<number>('return window.enterCount')).toBe(0)
+    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)'))
+        .toEqual(["one", "NEWtwo"])
+})
+
+test("a site rule overrides the global open-line newline", async () => {
+    const driver = await getDriver()
+    await openEditor(driver, "soft", {
+        sites: [{
+            pattern: "127.0.0.1",
+            enabled: true,
+            openLineNewline: "paragraph",
+        }],
+    })
+    await driver.findElement(By.id("plainRich")).click()
+    await driver.actions().sendKeys(Key.F8).perform()
+    await driver.executeScript(`
+        const text = document.querySelectorAll("#plainRich p")[1].firstChild
+        document.getSelection().setBaseAndExtent(text, 1, text, 1)
+    `)
+    await driver.actions().sendKeys("O").perform()
+    await driver.actions().sendKeys("NEW").perform()
+    expect(await driver.executeScript<number>('return window.enterCount')).toBe(1)
+    expect(await driver.executeScript<number>('return window.softCount')).toBe(0)
+    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)'))
+        .toEqual(["one", "NEW", "two"])
 })

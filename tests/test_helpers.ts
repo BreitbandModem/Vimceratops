@@ -84,6 +84,18 @@ export function installExecCommand(doc: Document = document): jest.Mock {
             selection.setBaseAndExtent(opened, 0, opened, 0)
             return true
         }
+        if (command === "insertLineBreak") {
+            range.deleteContents()
+            const br = doc.createElement("br")
+            range.insertNode(br)
+            // Browsers add a filler break so a line opened at the end of a
+            // block stays visible.
+            if (!br.nextSibling) br.after(doc.createElement("br"))
+            const parent = br.parentNode as Node
+            const index = Array.prototype.indexOf.call(parent.childNodes, br)
+            selection.setBaseAndExtent(parent, index + 1, parent, index + 1)
+            return true
+        }
         return false
     })
     Object.defineProperty(doc, "execCommand", {

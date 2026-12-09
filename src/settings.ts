@@ -17,12 +17,22 @@ export type BadgePosition =
     | "top-right"
     | "top-left"
 
+/** How `o`/`O` open a line: a soft line break (Shift+Enter, the default) or a
+ * paragraph split (Enter). Chat composers send on Enter, so the soft break is
+ * the only safe global default. */
+export type OpenLineNewline = "soft" | "paragraph"
+
+export const OPEN_LINE_NEWLINES: OpenLineNewline[] = ["soft", "paragraph"]
+
 export interface SiteRule {
     /** A host (`example.com`), a subdomain suffix (`*.example.com`) or a
      * regex (`/example\.(com|org)/`). */
     pattern: string
     /** Whether the guest activates on matching sites. */
     enabled: boolean
+    /** Override the global open-line newline on this site. Absent means the
+     * site keeps the default (or its built-in policy). */
+    openLineNewline?: OpenLineNewline
 }
 
 export type KeymapOverrides = Partial<Record<Mode, Record<string, string>>>
@@ -38,6 +48,8 @@ export interface Settings {
     includeSensitiveFields: boolean
     /** Swallow unmapped editing keys in normal mode. */
     blockUnmapped: boolean
+    /** Key sequence `o`/`O` send to open a line. */
+    openLineNewline: OpenLineNewline
     /** Second Escape in normal blurs the editor back to the page. */
     escapeReleases: boolean
     /** Key that leaves insert mode. Remap it to pass Escape through to the
@@ -65,6 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
     sites: [],
     includeSensitiveFields: false,
     blockUnmapped: true,
+    openLineNewline: "soft",
     escapeReleases: true,
     insertEscapeKey: "Escape",
     badgeEnabled: true,
@@ -182,6 +195,24 @@ export function isEnabledFor(
     return value.defaultEnabled
 }
 
+/** The first matching site rule, or null. */
+export function siteRuleFor(
+    host: string,
+    value: Pick<Settings, "sites"> = settings,
+): SiteRule | null {
+    for (const rule of value.sites || [])
+        if (matchesSiteRule(host, rule.pattern)) return rule
+    return null
+}
+
+/** The open-line override of the first matching site rule, or null. */
+export function siteOpenLineNewline(
+    host: string,
+    value: Pick<Settings, "sites"> = settings,
+): OpenLineNewline | null {
+    return siteRuleFor(host, value)?.openLineNewline ?? null
+}
+
 // ------------------------------------------------------------ validation
 
 /** Validate and normalise the insert-mode escape key. Returns null for empty
@@ -233,6 +264,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
+/** Validate the select value for the open-line newline. */
+export function normaliseOpenLineNewline(value: unknown): OpenLineNewline | null {
+    return typeof value === "string" &&
+        (OPEN_LINE_NEWLINES as string[]).includes(value)
+        ? value as OpenLineNewline
+        : null
+}
+
 function sanitizeSites(value: unknown): SiteRule[] {
     if (!Array.isArray(value)) return []
     const rules: SiteRule[] = []
@@ -241,7 +280,10 @@ function sanitizeSites(value: unknown): SiteRule[] {
         const pattern = typeof entry.pattern === "string" ? entry.pattern.trim() : ""
         if (!pattern || pattern.length > 500) continue
         if (typeof entry.enabled !== "boolean") continue
-        rules.push({ pattern, enabled: entry.enabled })
+        const rule: SiteRule = { pattern, enabled: entry.enabled }
+        const newline = normaliseOpenLineNewline(entry.openLineNewline)
+        if (newline) rule.openLineNewline = newline
+        rules.push(rule)
     }
     return rules
 }
@@ -295,6 +337,8 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         if (typeof value[key] === "boolean") result[key] = value[key]
 
     if (Array.isArray(value.sites)) result.sites = sanitizeSites(value.sites)
+    const openLineNewline = normaliseOpenLineNewline(value.openLineNewline)
+    if (openLineNewline) result.openLineNewline = openLineNewline
     if (
         typeof value.badgePosition === "string" &&
         (BADGE_POSITIONS as string[]).includes(value.badgePosition)

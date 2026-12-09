@@ -17,6 +17,8 @@ import {
     rich,
     textarea,
 } from "./test_helpers"
+import { blockLines } from "../src/vim/dom"
+import { settings } from "../src/settings"
 
 beforeEach(() => {
     installExecCommand()
@@ -27,6 +29,7 @@ afterEach(() => {
     removeExecCommand()
     removeContentEditable()
     removeSelectionModify()
+    settings.openLineNewline = "soft"
     document.getSelection()?.removeAllRanges()
     document.body.innerHTML = ""
 })
@@ -148,7 +151,7 @@ describe("rich editors", () => {
         expect(paragraph.textContent).toBe("oXne")
     })
 
-    test("open_below splits a block and leaves an empty line below", async () => {
+    test("open_below splits a paragraph when the page ignores the key", async () => {
         const editor = rich("<p>one</p>")
         const paragraph = editor.querySelector("p")
         caretAt(paragraph.firstChild, 1)
@@ -159,7 +162,7 @@ describe("rich editors", () => {
         ])
     })
 
-    test("open_above splits a block and leaves an empty line above", async () => {
+    test("open_above splits a paragraph when the page ignores the key", async () => {
         const editor = rich("<p>one</p>")
         const paragraph = editor.querySelector("p")
         caretAt(paragraph.firstChild, 1)
@@ -168,6 +171,69 @@ describe("rich editors", () => {
             "",
             "one",
         ])
+    })
+
+    test("opens a line at a soft line inside a block", async () => {
+        const editor = rich("<p>one<br>two</p>")
+        const paragraph = editor.querySelector("p")
+        caretAt(paragraph.firstChild, 1)
+        await expect(open_below(editor)).resolves.toBe(true)
+        expect(blockLines(paragraph).map(line => line.text)).toEqual([
+            "one",
+            "",
+            "two",
+        ])
+    })
+
+    test("sends Shift+Enter to a page-owned editor and accepts its soft break", async () => {
+        const editor = rich("<p>one</p>")
+        const paragraph = editor.querySelector("p")
+        const seen: string[] = []
+        editor.addEventListener("keydown", event => {
+            seen.push(`${event.key}:${event.shiftKey}`)
+            if (event.key !== "Enter") return
+            event.preventDefault()
+            document.execCommand("insertLineBreak")
+        })
+        caretAt(paragraph.firstChild, 1)
+        await expect(open_below(editor)).resolves.toBe(true)
+        expect(seen).toContain("Enter:true")
+        expect(blockLines(paragraph).map(line => line.text)).toEqual([
+            "one",
+            "",
+        ])
+    })
+
+    test("sends plain Enter to a paragraph-mode editor", async () => {
+        settings.openLineNewline = "paragraph"
+        const editor = rich("<p>one</p>")
+        const paragraph = editor.querySelector("p")
+        const seen: string[] = []
+        editor.addEventListener("keydown", event => {
+            seen.push(`${event.key}:${event.shiftKey}`)
+            if (event.key !== "Enter") return
+            event.preventDefault()
+            document.execCommand("insertParagraph")
+        })
+        caretAt(paragraph.firstChild, 1)
+        await expect(open_below(editor)).resolves.toBe(true)
+        expect(seen).toContain("Enter:false")
+        expect([...editor.children].map(child => child.textContent)).toEqual([
+            "one",
+            "",
+        ])
+    })
+
+    test("declines when the page clears the editor instead of opening a line", async () => {
+        const editor = rich("<p>one</p>")
+        const paragraph = editor.querySelector("p")
+        editor.addEventListener("keydown", event => {
+            if (event.key !== "Enter") return
+            event.preventDefault()
+            editor.replaceChildren()
+        })
+        caretAt(paragraph.firstChild, 1)
+        await expect(open_below(editor)).resolves.toBe(false)
     })
 
     test("linewise put into the only unit", async () => {

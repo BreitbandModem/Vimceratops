@@ -18,6 +18,7 @@ const mirrorPage = `<!doctype html><body>
     window.rejected = []
     window.accepted = []
     window.inserted = null
+    window.enterShift = null
     const codes = {
         Backspace: 8, Enter: 13, Home: 36, End: 35,
         ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
@@ -39,6 +40,7 @@ const mirrorPage = `<!doctype html><body>
             return
         }
         window.accepted.push(event.key)
+        if (event.key === "Enter") window.enterShift = event.shiftKey
         const selection = getSelection()
         if (event.key === "Backspace") {
             if (!selection.isCollapsed) selection.deleteFromDocument()
@@ -288,6 +290,7 @@ async function docsState() {
         accepted: string[]
         inserted: string | null
         caret: number
+        enterShift: boolean | null
     }>(`
         const frame = document.getElementById("eventtarget")
         const doc = frame.contentDocument
@@ -298,6 +301,7 @@ async function docsState() {
             accepted: doc.defaultView.accepted,
             inserted: doc.defaultView.inserted,
             caret: selection.focusOffset,
+            enterShift: doc.defaultView.enterShift,
         }
     `)
 }
@@ -366,7 +370,7 @@ test("Docs-like r deletes through the page before inserting", async () => {
     expect((await docsState()).rejected).toEqual([])
 })
 
-test("Docs-like O uses the page's own Home and Enter", async () => {
+test("Docs-like O uses the page's own Home and Shift+Enter", async () => {
     await session.config({ O: "vim.open_above" })
     await openDocs(3)
     await session.press("O")
@@ -375,6 +379,7 @@ test("Docs-like O uses the page's own Home and Enter", async () => {
     const state = await docsState()
     expect(state.rejected).toEqual([])
     expect(state.accepted).toEqual(expect.arrayContaining(["Home", "Enter", "ArrowUp"]))
+    expect(state.enterShift).toBe(true)
     expect(state.caret).toBe(0)
 })
 
