@@ -257,10 +257,11 @@ and `src/selection.ts`:
    user's maps and runs the command. No command text crosses the channel. The
    guest merges the keys after its own overrides, so external exact bindings
    win and normal-mode `f` remains find-char when only `externalvisualmaps.f`
-   is set. Cached keys refresh on activation and clear on deactivate/release.
-5. Release uses `unfocus` + `mode normal` (after blurring the exact editor and
+   is set. Cached keys refresh on activation and window refocus, and clear on
+   deactivate/release.
+6. Release uses `unfocus` + `mode normal` (after blurring the exact editor and
    the deep active element) and checks `editable` in the response.
-6. Tests cover protocol validation, sender rejection, tab scoping, key
+7. Tests cover protocol validation, sender rejection, tab scoping, key
    canonicalisation/filtering, external-map precedence and execution, safe
    hint-flag validation and fallback, the hint lifecycle and guest selection
    restore/fallback. A real integration smoke runs both extensions together,

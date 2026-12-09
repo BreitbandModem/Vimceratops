@@ -1,4 +1,4 @@
-/** Run a Tridactyl action from guest normal or visual mode.
+/** Run a Tridactyl action from a guest normal, visual or visual-line mode.
  *
  * The guest keeps its own mode and selection while Tridactyl owns the
  * keyboard. The editor stays focused so the live selection survives; every
@@ -27,6 +27,9 @@ export interface HostActionContext {
     setSuspended(suspended: boolean): void
     /** Restore the guest's own mode after the round trip. */
     setMode(mode: Mode): void
+    /** The page replaced the source editor while the action ran, so the guest
+     * must leave the stale active state instead of restoring into it. */
+    onEditorLost?(): void
 }
 
 export async function runHostAction(context: HostActionContext): Promise<void> {
@@ -47,6 +50,11 @@ export async function runHostAction(context: HostActionContext): Promise<void> {
             else focusEditor(editor)
             if (line) restoreLineSelection(editor, line)
             context.setMode(mode)
+        } else {
+            // The page re-rendered the editor away. Focusout was suppressed
+            // while the host owned the keyboard, so nothing else will clear
+            // the stale active state.
+            context.onEditorLost?.()
         }
         context.setSuspended(false)
     }

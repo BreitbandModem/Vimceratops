@@ -84,6 +84,7 @@ test("does not restore into an editor that was replaced", async () => {
     const editor = textarea("alpha", 1, 4)
 
     const setMode = jest.fn()
+    const onEditorLost = jest.fn()
     await runHostAction({
         editor,
         mode: "visual",
@@ -92,9 +93,11 @@ test("does not restore into an editor that was replaced", async () => {
         },
         setSuspended: jest.fn(),
         setMode,
+        onEditorLost,
     })
 
     expect(setMode).not.toHaveBeenCalled()
+    expect(onEditorLost).toHaveBeenCalledTimes(1)
 })
 
 test("snapshots and restores the internal visual-line state", () => {

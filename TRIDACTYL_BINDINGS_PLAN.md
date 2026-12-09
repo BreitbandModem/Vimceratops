@@ -119,8 +119,8 @@ and converts it to safe `hint` arguments:
 - `selector` → `-c` (or `-C` when `includeDefaultHintables` is true)
 - `excludeSelector` → `-x`
 - `textFilter` → `-f`
-- when a selector is present, append `-J` so JavaScript-only hintables outside
-  the selector are not added
+- with `-c`, append `-J` so JavaScript-only hintables outside the selector are
+  not added; `-C` keeps the defaults, so it omits `-J`
 
 No `hintArgs` capability flag is needed while the API is early and both sides
 are updated together. Old hosts reject the arguments and the guest can fall

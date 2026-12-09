@@ -1,4 +1,4 @@
-/** Guest client for the narrow Tridactyl host interface.
+/** Guest client for the optional Tridactyl external interface.
  *
  * The interface is optional: a missing, unpatched or disabled Tridactyl makes
  * every request fail quickly, and the caller falls back to the guest's own

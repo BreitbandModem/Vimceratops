@@ -13,9 +13,10 @@ export function hintArgsForRule(rule: HintRule | null): string[] {
     const args: string[] = []
     if (rule.selector) {
         args.push(rule.includeDefaultHintables ? "-C" : "-c", rule.selector)
-        // A selector is meant to be the complete target set; do not add
-        // JS-only hintables outside it.
-        args.push("-J")
+        // With -c the selector replaces the default targets, so drop
+        // JavaScript-only hintables outside it. -C keeps the defaults,
+        // including those, alongside the selector.
+        if (!rule.includeDefaultHintables) args.push("-J")
     }
     if (rule.excludeSelector) args.push("-x", rule.excludeSelector)
     if (rule.textFilter) args.push("-f", rule.textFilter)

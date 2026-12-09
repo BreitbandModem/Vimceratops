@@ -10,14 +10,14 @@ test("a selector alone becomes -c with JavaScript hints disabled", () => {
     ])
 })
 
-test("includeDefaultHintables selects -C", () => {
+test("includeDefaultHintables selects -C and keeps JavaScript hints", () => {
     expect(
         hintArgsForRule({
             pattern: "x",
             selector: ".toolbar",
             includeDefaultHintables: true,
         }),
-    ).toEqual(["-C", ".toolbar", "-J"])
+    ).toEqual(["-C", ".toolbar"])
 })
 
 test("excludeSelector and textFilter are included", () => {
@@ -42,7 +42,6 @@ test("all fields compose in a stable order", () => {
     ).toEqual([
         "-C",
         ".toolbar",
-        "-J",
         "-x",
         ".ignored",
         "-f",

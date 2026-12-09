@@ -1,8 +1,8 @@
 /** Guest entry point: key listeners, mode parsing, activation and release.
  *
  * Coexistence model (validated against Tridactyl):
- * - Tridactyl stays in insert (its pass-through state); this extension
- *   never asks it to change mode.
+ * - Tridactyl stays in insert (its pass-through state) while the guest edits;
+ *   the guest only asks for a mode change on release, after blurring.
  * - The user unbinds insert/input <Escape>/<C-[> in Tridactyl, or does not
  *   run Tridactyl at all.
  * - Escape in guest insert enters guest normal; Escape in guest normal blurs
@@ -297,6 +297,7 @@ async function runGuestHostAction(
             run,
             setSuspended: suspendForHost,
             setMode,
+            onEditorLost: deactivate,
         })
     } catch (error) {
         hostOwnsKeyboard = false
@@ -698,8 +699,16 @@ onSettingsChanged(() => {
 })
 
 // Returning to a tab where the editor kept focus: re-enter if a settings
-// change (e.g. a site being re-enabled) happened while the tab was hidden.
-window.addEventListener("focus", activateIfFocused)
+// change (e.g. a site being re-enabled) happened while the tab was hidden,
+// and refetch Tridactyl's external binds so a config change made while the
+// editor stayed focused is picked up without a reload.
+window.addEventListener("focus", () => {
+    if (active) {
+        if (!hostOwnsKeyboard) void refreshExternalBindings()
+        return
+    }
+    activateIfFocused()
+})
 
 if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", boot, { once: true })

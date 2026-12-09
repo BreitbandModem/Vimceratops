@@ -382,8 +382,9 @@ interface HintRule {
 
 The guest converts the rule into safe arguments:
 
-- `selector` → `-c` (or `-C` when `includeDefaultHintables` is true), plus
-  `-J`;
+- `selector` → `-c`, plus `-J` so JavaScript-only hintables outside the
+  selector are not added (or `-C` when `includeDefaultHintables` is true,
+  which keeps the defaults and therefore omits `-J`);
 - `excludeSelector` → `-x`;
 - `textFilter` → `-f`.
 
