@@ -1,80 +1,81 @@
 # Tridactyl host interface
 
-Snapshot: 2026-12-08. Status: proposed; not implemented. The host side is
-expected to live in the local Tridactyl fork first; upstreaming it is a
-separate decision.
+Snapshot: 2026-12-09. Status: implemented on the Vimceratops `main` branch
+against Tridactyl's keymap-only external API.
 
-This document defines the narrow external interface between Vimceratops (the
-guest) and Tridactyl (the host). It replaces the earlier claim/stand-down
-proposal for the current feature set.
+This document defines the optional interface between Vimceratops (the guest)
+and Tridactyl (the host). It replaces the earlier `mode`/`unfocus`/`hint`
+proposal. Tridactyl exposes only a small key-invocation surface; the user owns
+the commands in Tridactyl's external binding maps.
 
 ## Purpose
 
-The interface exists for two concrete jobs:
+1. **Host hints from visual mode.** In `visual` or `visualline`, the user's
+   Tridactyl binding can run `hint`. When the hint is selected or cancelled,
+   Vimceratops restores the source editor, the selection (including direction)
+   and the visual mode.
+2. **Deterministic release to the host.** The guest can ask Tridactyl to run a
+   user-configured `release` binding, typically `unfocus` followed by
+   `mode normal`, instead of relying only on a blur.
+3. **Site-specific Tridactyl bindings.** The user can add arbitrary bindings
+   to Tridactyl's `external*` maps. The guest discovers the keys, merges them
+   into its normal/visual/visual-line maps, and runs them by context and key.
 
-1. **Host hints from visual mode.** In `visual` or `visualline`, `f` asks
-   Tridactyl to run its normal hint mode. When the hint is selected or
-   cancelled, Vimceratops restores the source editor, the selection (including
-   direction) and the visual mode.
-2. **Deterministic release to the host.** The guest can hand the keyboard back
-   to Tridactyl normal mode explicitly, instead of relying on a blur and hoping
-   Tridactyl switches modes on the next key.
-
-The interface is deliberately small. It is not a claim/stand-down protocol, a
-remote command palette, or a general `excmd` endpoint.
+The interface is deliberately small. It is not a remote command palette and
+never accepts command text from the client.
 
 ## Design principles
 
-- **Selected commands only.** The interface exposes four commands: `ping`,
-  `mode`, `unfocus` and `hint`.
-- **Vanilla semantics.** `mode` and `unfocus` call Tridactyl's existing
-  commands with their existing behaviour. The client is responsible for
-  choosing a sensible sequence, just as a user is responsible for a sensible
-  bind.
-- **No JavaScript, no arbitrary commands.** No `js`, `jsb`, `native`,
-  `exclaim`, `shell`, raw `composite` strings, or `hint -F` callbacks cross the
-  interface.
-- **Every call reports the resulting host state.** The client can verify that
-  its sequence achieved what it intended.
+- **Key-only.** Clients send a context and a canonical key. Tridactyl resolves
+  the key against maps the user configured with `bind`/`bindurl`.
+- **Discovery, not hard-coding.** The guest fetches the keys the user exposed,
+  instead of maintaining a separate list of host commands.
+- **Awaited completion.** `runbinding` resolves only after the binding
+  finishes. A hint binding therefore gives the guest the completion signal it
+  needs to restore focus and selection.
 - **The guest owns its own mode.** Tridactyl does not learn about
-  Vimceratops's visual/visual-line state. The guest suspends itself while
-  Tridactyl hint mode owns the keyboard, then restores its own state.
+  Vimceratops's visual/visual-line state.
+- **No code paths.** No `js`, `jsb`, `native`, `exclaim`, `shell`, raw
+  `composite` strings, hint arguments or hint callbacks cross the interface.
+  A user binding may of course use any Tridactyl command, because the user
+  wrote it in their own config.
 
 ## Non-goals
 
+- Direct `hint`, `mode` or `unfocus` commands in the API.
+- Hint arguments or hint target results.
 - Claim/stand-down, guest ownership of non-editable/canvas surfaces, or
-  synthetic-key support for default (canvas) Google Docs. These are deferred;
-  see [Why not claim/stand-down](#why-not-claimstand-down).
-- Exposing the full Tridactyl command language or a generic remote-control API.
+  synthetic-key support for default (canvas) Google Docs.
+- A guest hint implementation.
 - Replacing `focusinput` or asking Tridactyl to restore the guest's selection.
-  The guest knows the exact editor and selection and restores them itself.
-- A guest hint implementation. That remains the fallback described in
-  [NOTION_PLAN.md](NOTION_PLAN.md) Phase 8.
 
 ## Transport and trust
 
 - Tridactyl listens with `browser.runtime.onMessageExternal` in its background
   script.
-- Firefox does not support `externally_connectable`, so Tridactyl must validate
+- Firefox does not support `externally_connectable`, so Tridactyl validates
   the sender itself. Only `sender.id` equal to the permanent Vimceratops ID
-  `{12592dde-ffd-491c-bd88-4d144050e12f}` is accepted. A development ID can be
-  added behind a test/development setting, never enabled in a release build.
+  `{12592dde-4ffd-491c-bd88-4d144050e12f}` is accepted.
 - Messages are scoped to the sender's tab with `sender.tab.id`; a caller cannot
-  choose another tab. Host commands run in the top frame of that tab, because
-  that is where Tridactyl's controller lives. Tridactyl is not present in
-  cross-origin child frames.
-- Envelopes are versioned and shape-checked: `api === "vimceratops"`,
-  `version === 1`, a known `command`, and a string array for `args` with a
-  length cap. Unknown commands, versions, or argument types are rejected.
+  choose another tab. Tridactyl forwards the command to the top frame of that
+  tab, where its content controller and external maps live. Tridactyl is not
+  present in cross-origin child frames.
+- Envelopes are versioned and shape-checked: `api === "tridactyl"`,
+  `version === 1`, a known command, and a string array for `args` with length
+  caps. Unknown commands, versions, or argument types are rejected.
 - Unauthorized senders are ignored. The handler does not fall back to a
   different sender or tab.
 
 Tridactyl has more than one published ID depending on the build. The guest
-tries, in order or by configuration:
+tries, in order:
 
+- `tridactyl.vim.fork@bidlingmeyer.dev.xpi` (local development fork)
 - `tridactyl.vim@cmcaine.co.uk` (stable AMO build)
 - `tridactyl.vim.betas@cmcaine.co.uk` (beta build)
 - `tridactyl.vim.betas.nonewtab@cmcaine.co.uk` (beta without new-tab page)
+
+The order lives in `src/host.ts` and can be adjusted if a profile needs a
+different preference.
 
 ## API
 
@@ -84,279 +85,181 @@ Request:
 
 ```json
 {
-  "api": "vimceratops",
+  "api": "tridactyl",
   "version": 1,
-  "command": "mode",
-  "args": ["normal"]
+  "command": "bindings",
+  "args": ["normal", "visual", "visualline"]
 }
 ```
 
-Response, common shape:
-
-```json
-{
-  "ok": true,
-  "mode": "normal",
-  "editable": false,
-  "hintActive": false
-}
-```
-
-`mode`, `editable` and `hintActive` are read by Tridactyl after the command
-has run. `editable` uses Tridactyl's own `isTextEditable` check on the deep
-active element. On failure, `ok` is false and `error` describes the reason.
+Success is always `{ "ok": true, ... }`; errors are
+`{ "ok": false, "error": "..." }`.
 
 ### `ping`
 
-No arguments. Returns capabilities and version:
+No arguments. Returns the API and the supported commands:
 
 ```json
 {
   "ok": true,
-  "api": "vimceratops",
+  "api": "tridactyl",
   "version": 1,
-  "commands": ["mode", "unfocus", "hint"]
+  "commands": ["ping", "bindings", "runbinding"]
 }
 ```
 
-The guest uses this for feature detection and fallback. A missing Tridactyl,
-an unpatched Tridactyl, or a disabled/superignored tab must fail this call
-rather than blocking the editor.
+The guest uses `bindings` as its availability probe; `ping` exists for
+compatibility checks and future clients. A missing, unpatched or disabled host
+must fail rather than block the editor.
 
-### `mode X`
+### `bindings [contexts]`
 
-Calls Tridactyl's existing `mode` command with the string `X`.
-
-- No semantic whitelist: `X` is passed through as a string, as it is today.
-  Useful values are `normal`, `insert`, `ignore` and `input`; `hint` is
-  special (see below). `visual`, `gobble` and `nmode` are Tridactyl internals
-  and are not useful for host handoff.
-- `mode hint` remains available as vanilla behaviour, but it starts hinting
-  and returns immediately. It has no completion signal. Use `hint` instead.
-- A mode change does not change focus. Tridactyl's controller re-derives
-  insert/normal from the key target on the next keypress. Therefore
-  `mode normal` while the editor still has focus is temporary: the next key
-  will put Tridactyl back into `insert`.
-- The correct release sequence is `unfocus` first, then `mode normal`, and the
-  client must check `editable` in the response.
-
-Example:
-
-```json
-{ "api": "vimceratops", "version": 1, "command": "mode", "args": ["normal"] }
-```
-
-### `unfocus`
-
-Calls Tridactyl's existing `unfocus` command. No arguments.
-
-- Blurs Tridactyl's deep active element.
-- Resets Tridactyl hint state.
-- Does not change the mode itself.
-
-Example:
-
-```json
-{ "api": "vimceratops", "version": 1, "command": "unfocus", "args": [] }
-```
-
-### `hint`
-
-Starts Tridactyl's normal hint mode and resolves when the hint is selected or
-cancelled. No arguments in version 1.
-
-- `hint` is mode-agnostic: it sets Tridactyl's hint mode regardless of whether
-  Tridactyl currently considers itself insert or normal.
-- It returns after the selected hint's action has run.
-- Cancellation (Escape/`hint.reset`) and "no hint targets" both resolve with
-  `status: "cancelled"`.
-- The result must be serializable. Do not return a DOM element.
-
-Example response:
+Takes 1–8 context names (`^[A-Za-z0-9_-]{1,32}$`) and returns the canonical
+keys configured in `externalmaps` plus `external<context>maps`:
 
 ```json
 {
   "ok": true,
-  "status": "selected",
-  "target": { "tag": "A", "id": "", "href": "https://example.com/" },
-  "mode": "normal",
-  "editable": true,
-  "hintActive": false
+  "bindings": {
+    "normal": ["gs"],
+    "visual": ["f"],
+    "visualline": ["F"]
+  }
 }
 ```
 
-`status` is one of `selected`, `cancelled` or `unavailable`. `target` is
-present only for `selected`, and only for fields that are safe to serialize.
-The raw element may be used inside Tridactyl to perform the action, but it is
-not sent over the message channel.
+Only keys cross the channel. External maps never inherit from `nmaps`; explicit
+keydown/keyup binds (`<D-…>`, `<U-…>`) and the inheritance marker are filtered
+out. Keys are canonicalised, de-duplicated and sorted.
 
-Safe hint flags (`-b`, for example) can be added later if needed. Version 1
-accepts no hint arguments so that no callback/eval path exists.
+### `runbinding [context, key]`
+
+Takes exactly two strings. The host canonicalises the key, finds the matching
+entry in the merged external map for that context, and runs its command with
+`controller.acceptExCmd(command, "content")`.
+
+```json
+{
+  "ok": true,
+  "handled": true
+}
+```
+
+`acceptExCmd` awaits async commands, so a `hint` binding resolves only when the
+hint is selected or cancelled. A stale or unknown key answers
+`{ "ok": true, "handled": false }`. `handled` only says that a key resolved:
+Tridactyl logs command errors and still reports `handled: true`, so the
+response does not prove that the command succeeded.
+
+## External binding namespaces
+
+The user configures the host side with normal `bind`/`bindurl`:
+
+```vim
+" Optional deterministic handoff. `externalhost` is the host-protocol
+" namespace; the guest never requests it during discovery.
+bind --mode=externalhost release composite unfocus | mode normal
+
+" Host hints from the guest's visual modes.
+bind --mode=externalvisual f hint
+bind --mode=externalvisualline F hint
+
+" Per-site narrowing, e.g. Slack's formatting buttons.
+bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
+```
+
+`contrib/tridactylrc` ships these suggested mappings. They are inert on a stock
+Tridactyl build: `bind --mode=external` writes an ordinary `externalmaps`
+config entry that only the patched host reads.
+
+Actions in `externalhostmaps` are protocol calls, not guest keys. The guest
+never includes `host` in `bindings`, so the `release` binding never becomes a
+`r e l e a s e` prefix in the guest maps. It calls `runbinding host release`
+directly from its release path.
+
+These are binding namespaces, not live Tridactyl modes. Tridactyl may stay in
+insert or any other state. The guest requests contexts `normal`, `visual` and
+`visualline`; `externalmaps` is shared and `external<context>maps` overrides it
+per key. `externalhostmaps` is reserved for direct protocol calls and is not
+part of discovery. URL scoping uses the top frame's URL.
 
 ## Client usage
 
-### Hint from visual mode
+### Discovery
 
-1. Map `f` in `visual` and `visualline` to a guest command such as
-   `tridactyl.hint`. Normal-mode `f` remains find-char.
-2. Before calling `hint`, snapshot:
-   - for `<input>`/`<textarea>`: `selectionStart`, `selectionEnd`,
-     `selectionDirection`;
-   - for contenteditable: `anchorNode`, `anchorOffset`, `focusNode`,
-     `focusOffset`, so the selection's direction is preserved;
-   - the guest mode (`visual` or `visualline`);
-   - the visual-line state where applicable.
-3. Set a `hostHint` suspension flag. While it is set, the guest must not parse
-   keys, swallow hint labels, or deactivate on focus/mouse events. The guest
-   should keep focus in the editor so the live selection survives; Tridactyl's
-   window-level hint listener still receives the keys.
-4. Await `hint`.
-5. On `selected`, `cancelled`, `unavailable` or an error, clear the flag. If
-   the source editor is still connected, focus it, restore the saved selection,
-   and restore the saved mode. Do not call `focusinput`.
+1. When an editor activates, call
+   `bindings ["normal", "visual", "visualline"]`.
+2. Merge each returned key into the matching guest map as
+   `tridactyl.runbinding <context> <key>`.
+3. External exact bindings override guest exact bindings; external prefixes
+   participate in the normal matcher.
+4. Clear the cached keys on deactivate or release. Refetch on the next
+   activation or window focus; changing Tridactyl config while the guest stays
+   focused does not need a reload.
 
-Tridactyl's hint action may focus the clicked target or blur the editor; the
-guest's saved selection and focus restore are what make the round trip safe.
-If the editor has been replaced or the tab navigated, skip restoration.
+The guest does not hard-code protocol keys: the `f`/`F` hint mappings come from
+the user's external maps, so normal-mode `f` remains find-char.
 
-### Release to the host
+### Running a host binding
 
-Recommended sequence:
+1. A guest key matches an external key.
+2. Snapshot the editor selection (including direction), the visual-line state
+   and the guest mode.
+3. Set `hostOwnsKeyboard`. The guest stops parsing keys and ignores
+   focus/mouse events; it still `preventDefault`s editing keys without
+   stopping propagation, so Tridactyl's window listener receives them.
+4. Call `runbinding <context> <key>` and await the response.
+5. In `finally`, restore focus, selection, visual-line state and mode, then
+   clear `hostOwnsKeyboard`. If the source editor was replaced, leave the stale
+   active state instead of restoring into it.
 
-1. The guest blurs its exact editor (`state.editor`). This is a fallback for
-   wrappers that defeat `unfocus` (for example some Notion overlays).
-2. Call `unfocus`.
-3. Call `mode normal`.
-4. Inspect the post-state. If `editable` is still true, the handoff did not
-   complete; the guest may retry or fall back to its existing blur release.
+### Release
 
-The two calls are not atomic. In practice this is small: after focus leaves the
-editor, Tridactyl's controller already switches to normal on the next keydown.
-The explicit `mode normal` makes the immediate state deterministic and the
-post-state lets the client verify it. If a real race appears, add a validated,
-structured composite later; do not add a raw `composite` string endpoint.
-
-The client controls the order. Calling `mode normal` before `unfocus` while the
-editor is still focused is allowed by the vanilla API but will be undone by
-Tridactyl's next-key mode switch. That is the caller's responsibility, matching
-the existing `bind`/`mode` model.
-
-## Tridactyl implementation sketch
-
-- Add a small interop module (`src/interop/vimceratops.ts` or equivalent) and
-  register it from `background.ts`.
-- The background handler validates `sender.id`, envelope, version and command.
-  It forwards to the top frame with `browser.tabs.sendMessage(tabId, ..., {
-  frameId: 0 })`.
-- Add a dedicated tab message type (for example `vimceratops_host`) to
-  `src/lib/messaging.ts`.
-- In the content script, invoke the vanilla `mode`, `unfocus` and `hint`
-  implementations, then return the post-state. A helper reads
-  `contentState.mode`, `isTextEditable(activeElement())` and
-  `contentState.mode === "hint"`.
-- For `hint`, wrap the returned element in a serializable descriptor before
-  sending the response.
-- Optionally add Vimceratops to `src/lib/extension_info.ts`'s
-  `KNOWN_EXTENSIONS` for the reverse direction later.
-- Tests: unauthorized sender rejected; `js`/`native`/unknown commands
-  rejected; `mode`/`unfocus` post-state; `hint` selected, cancelled and
-  no-targets; tab close/navigation; no content script.
-
-## Vimceratops implementation sketch
-
-- Add `src/host.ts`: Tridactyl ID list, `ping`, `mode`, `unfocus`, `hint`,
-  envelope/response types and a small request timeout for `ping`.
-- Add a guest command such as `tridactyl.hint` to `dispatchExstr` and the
-  keymap command validator. Update `COMMANDS.md` with the user-facing command.
-- Add `f` to the visual and visual-line maps, with a setting or automatic
-  fallback when the interface is unavailable. A no-op with a one-time notice
-  is better than breaking the existing visual maps.
-- Add the `hostHint` suspension checks at the top of `onKeyDown`,
-  `onKeyPress`, `focusin`, `focusout` (including its timer), `mousedown` and
-  `mouseup`.
-- Add selection snapshot/restore helpers. The search prompt's existing
-  `cloneRange` path in `src/router.ts` is a starting point, but visual mode
-  needs direction-aware restore (`setBaseAndExtent`), not only a cloned range.
-- Use the release sequence for `escapeReleases` instead of the current
-  `document.activeElement.blur()` path, with the current blur as fallback.
-- Tests: unit tests for snapshot/restore and unavailable-host fallback; e2e
-  with a patched Tridactyl artifact for hint selection, cancellation,
-  selection/mode restoration, release and no double key handling.
+1. Blur the exact editor and the deep active element. This is the fallback for
+   wrappers that defeat `unfocus`.
+2. Call `runbinding host release`. The suggested binding runs
+   `composite unfocus | mode normal`.
+3. Do not block the UI on a missing host; the blur has already happened.
 
 ## Compatibility and limitations
 
 - **Cross-origin iframes.** Tridactyl's controller is top-frame only and hooks
-  same-origin iframes. A guest in a cross-origin iframe can call the API, but
-  hint keys in that frame will not reach Tridactyl. Same-origin iframes and
-  the top frame work. A future `all_frames` Tridactyl build or a guest hint
-  fallback would be needed for cross-origin editors.
+  same-origin frames. A guest in a cross-origin iframe does not use the host
+  interface, because the request would target the top page. Same-origin
+  iframes and the top frame work.
 - **User activation.** Starting hint through the background is asynchronous.
   Tridactyl's `hintautoselect` can auto-click a single hint after the keydown
   gesture has ended. Most link actions still work; if a particular action
   needs transient activation, set `hintautoselect false` for that profile or
   use the guest's own hint implementation.
-- **Indicators.** Tridactyl may briefly report `normal` after hint while the
-  editor is focused; the next key self-corrects to insert. The recommended rc
-  already hides Tridactyl's insert/input indicator, so the guest badge remains
-  authoritative.
-- **Static unbind.** This interface does not remove the global insert/input
-  Escape unbind. That remains the recommended coexistence setup. Removing it
-  would require a scoped claim-like signal, which is deferred.
-- **`mode hint`.** Vanilla `mode hint` starts hinting without completion
-  reporting. Client code should use `hint`.
+- **No hint result.** The guest learns when the hint finishes, not which
+  element was selected. The binding itself performs the action.
+- **No dynamic hint arguments.** Per-site selectors live in Tridactyl's
+  `bindurl` configuration, not in a Vimceratops setting.
+- **Refresh.** External keys are fetched on activation and window focus. A
+  config change made while the guest stays focused is picked up on the next
+  refocus or reload.
+- **External binding limits.** Counts are not forwarded; Alt/Meta chords are
+  ignored by the guest key handler; explicit keydown/keyup binds are filtered
+  out; a binding that shadows a guest sequence makes the guest sequence
+  unreachable until it is removed.
+- **No default hint key.** Without `contrib/tridactylrc` (or equivalent
+  external binds), the guest has no host hint mapping. The key is simply
+  unmapped, exactly as before the host interface existed.
 
-## Acceptance
+## Security
 
-- With both extensions installed: selecting text in Vimceratops visual mode,
-  pressing `f`, selecting a Tridactyl hint and clicking completes the action;
-  the source editor is focused again with the same selection direction and
-  visual mode.
-- Escape/cancel during hint restores the same selection and mode.
-- Hint keys are handled by Tridactyl only; Vimceratops does not also act on
-  them.
-- `unfocus` followed by `mode normal` returns `editable: false` in a normal
-  page and the next key reaches Tridactyl normal/page, not insert.
-- Missing or unpatched Tridactyl fails `ping` cleanly; `f` remains harmless and
-  the release path falls back to the current blur.
-- Unauthorized senders and any attempt to use `js`, `native`, raw `composite`
-  strings or unknown commands are rejected.
-- Full Vimceratops unit/e2e suite and Tridactyl's tests stay green.
+`externalmaps` and `external<context>maps` are a grant to every registered
+client. Any registered client can invoke every binding in those maps
+programmatically, without a real key press. Keep sensitive binds out of the
+external namespace, keep the client allowlist small, and never inherit `nmaps`
+into it.
 
 ## Why not claim/stand-down
 
-The earlier P4 proposed a persistent claim/stand-down handshake. Current
-evidence does not justify it:
-
-- Google Docs accessibility mode works; default canvas Docs is unsupported but
-  Tridactyl's normal/visual modes still work there. The claim protocol alone
-  would not make Vimceratops visual mode work on a canvas: the engine needs a
-  DOM selection and text model, so a separate canvas adapter would still be
-  required.
-- The current coexistence path works: the guest owns Escape in editables, the
-  recommended rc unbinds Tridactyl's insert/input Escape and hides its
-  insert/input indicator, and escaping to Tridactyl modes is reliable.
-- The main remaining benefit of claim would be removing the static unbind and
-  letting the guest own non-editable keys. The former is a configuration
-  convenience; the latter would duplicate Tridactyl's page-level normal mode.
-
-A claim protocol adds persistent, failure-prone ownership state: a guest crash,
-navigation, extension reload or missed release can leave Tridactyl inert. It
-also needs a spoofable DOM signal or a larger external channel, plus
-release-on-unload, frame coordination and watchdogs.
-
-Revisit claim only if a concrete feature requires the guest to own keys on
-non-editable/canvas surfaces. Even then, start with a narrow one-way "guest is
-active in this editable" signal (runtime message, sender-ID validated) rather
-than a bidirectional claim/release state machine.
-
-## Open questions
-
-- Should `hint` accept a small allowlist of safe flags such as `-b` later?
-- Should `mode` enforce a type/length only, or document a semantic subset?
-  Version 1 keeps vanilla behaviour and reports the resulting mode.
-- Should the guest mapping for `f` be on by default or behind a setting?
-- Which Tridactyl IDs should the guest try automatically, and in what order?
-- Is a structured composite (validated command list, not a raw string) worth
-  adding for atomic release, or are the two calls sufficient?
-- What should the guest do in a cross-origin iframe: no-op, notice, or use its
-  own hint implementation once Phase 8 exists?
+The coexist path already works: the guest owns Escape in editables, the
+recommended rc unbinds Tridactyl's insert/input Escape, and release hands the
+keyboard back. A claim protocol would add persistent, failure-prone ownership
+state: a guest crash, navigation, extension reload or missed release could
+leave Tridactyl inert. Revisit only if a concrete feature requires the guest to
+own keys on non-editable/canvas surfaces.

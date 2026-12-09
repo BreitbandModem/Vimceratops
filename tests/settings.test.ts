@@ -167,6 +167,37 @@ describe("sanitizeSettings", () => {
     })
 })
 
+describe("host binding commands", () => {
+    test("accepts tridactyl.runbinding with a context and key", () => {
+        expect(
+            validateKeymapCommand("tridactyl.runbinding visual f"),
+        ).toBeNull()
+        expect(
+            validateKeymapCommand("tridactyl.runbinding visualline <C-a>"),
+        ).toBeNull()
+    })
+
+    test("rejects malformed host binding commands", () => {
+        expect(validateKeymapCommand("tridactyl.runbinding visual")).not.toBeNull()
+        expect(
+            validateKeymapCommand("tridactyl.runbinding ../visual f"),
+        ).not.toBeNull()
+        expect(validateKeymapCommand("tridactyl.hint")).not.toBeNull()
+    })
+
+    test("keeps host bindings in keymap overrides", () => {
+        expect(
+            sanitizeSettings({
+                keymaps: {
+                    visual: { f: "tridactyl.runbinding visual f" },
+                },
+            }).keymaps,
+        ).toEqual({
+            visual: { f: "tridactyl.runbinding visual f" },
+        })
+    })
+})
+
 describe("applyStored", () => {
     test("merges only the keys that are present", () => {
         applyStored({ enabled: false })

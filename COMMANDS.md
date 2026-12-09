@@ -15,6 +15,7 @@ The defaults live in [`src/keymaps.ts`](src/keymaps.ts) and
 | `vim.<command> [argument]` | Run an engine command. |
 | `mode insert` | Enter insert mode. Also `normal`, `visual`, `visualline`, `operator`, `char`. |
 | `prompt_search forward` | Open the `/` prompt; `backward` opens `?`. |
+| `tridactyl.runbinding <context> <key>` | Run the optional Tridactyl binding for a guest context and key. |
 | `composite a ; b` | Run several commands in sequence. |
 
 Map strings use `gg`, `<C-u>`, `<S-Tab>`, `i"` and so on. An empty command in
@@ -176,6 +177,20 @@ variants are `i…`; the `around` variants are `a…`.
 | `vim.visual_outdent` | Outdent the visual selection. |
 | `vim.visual_line_indent` | Indent the selected lines. |
 | `vim.visual_line_outdent` | Outdent the selected lines. |
+
+## Tridactyl host
+
+These commands run bindings the user configured in Tridactyl's `external*`
+maps. The guest normally adds them automatically from `bindings` discovery;
+they are listed here for manual keymap overrides.
+
+| Command | Description |
+| --- | --- |
+| `tridactyl.runbinding <context> <key>` | Run the Tridactyl binding for a guest context (`normal`, `visual`, `visualline`) and canonical key. |
+| `tridactyl.runbinding host release` | The suggested release binding, typically `composite unfocus \| mode normal`, configured in the reserved `externalhostmaps` namespace. |
+
+`host` is a reserved protocol context: the guest calls it directly and never
+requests it during discovery, so its keys are not merged into guest keymaps.
 
 ## See also
 

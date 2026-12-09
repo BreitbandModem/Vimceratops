@@ -111,7 +111,11 @@ export function textarea(
     const editor = document.getElementById("editor") as HTMLTextAreaElement
     editor.value = value
     editor.focus()
-    editor.setSelectionRange(start, end, direction)
+    editor.setSelectionRange(
+        Math.min(start, end),
+        Math.max(start, end),
+        direction,
+    )
     return editor
 }
 

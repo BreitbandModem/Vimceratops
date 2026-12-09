@@ -12,6 +12,8 @@ import {
     textarea,
 } from "./test_helpers"
 
+import { dispatchExstr, setHostBindingHandler } from "../src/router"
+
 const { state } = require("../src/state")
 const { runCommand } = require("../src/router")
 
@@ -36,7 +38,26 @@ afterEach(() => {
     removeSelectionModify()
     state.register = null
     state.editor = null
+    setHostBindingHandler(null)
     document.body.innerHTML = ""
+})
+
+test("tridactyl.runbinding forwards its context and key to the host handler", async () => {
+    const handler = jest.fn(async () => undefined)
+    setHostBindingHandler(handler)
+
+    await dispatchExstr("tridactyl.runbinding visual f")
+
+    expect(handler).toHaveBeenCalledWith("visual", "f")
+})
+
+test("tridactyl.runbinding rejects a missing key", async () => {
+    const handler = jest.fn(async () => undefined)
+    setHostBindingHandler(handler)
+
+    await dispatchExstr("tridactyl.runbinding visual")
+
+    expect(handler).not.toHaveBeenCalled()
 })
 
 test("dd stores the deleted line and p pastes it back", async () => {

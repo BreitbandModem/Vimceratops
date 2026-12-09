@@ -15,6 +15,26 @@ import * as ui from "./ui"
 import { recordTestClip } from "./testhook"
 import { openCommandline } from "./commandline"
 
+/** A Tridactyl external binding requested by a guest keymap. Wired in by
+ * content.ts, which owns the keyboard-suspension flag and the key/focus
+ * listeners. Router tests can leave it unset. */
+type HostBindingHandler = (context: string, key: string) => Promise<void>
+let hostBindingHandler: HostBindingHandler | null = null
+
+export function setHostBindingHandler(
+    handler: HostBindingHandler | null,
+): void {
+    hostBindingHandler = handler
+}
+
+async function runHostBinding(context: string, key: string): Promise<void> {
+    if (!hostBindingHandler) {
+        console.warn("[vimceratops] Tridactyl host bindings are unavailable")
+        return
+    }
+    await hostBindingHandler(context, key)
+}
+
 export function setMode(next: Mode): void {
     if (state.mode === next) return
     const previous = state.mode
@@ -203,6 +223,17 @@ export async function dispatchExstr(exstr: string, count = 1): Promise<void> {
     }
     if (name === "prompt_search") {
         promptSearch(args[0] === "backward")
+        return
+    }
+    if (name === "tridactyl.runbinding") {
+        const [context, key] = args
+        if (!context || !key) {
+            console.warn(
+                "[vimceratops] tridactyl.runbinding needs a context and a key",
+            )
+            return
+        }
+        await runHostBinding(context, key)
         return
     }
     if (name.startsWith("vim.")) {

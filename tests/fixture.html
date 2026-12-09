@@ -95,6 +95,16 @@ seven eight nine</textarea>
 <h2>Input</h2>
 <input id="input" value="hello world">
 
+<h2>Slack-like formatting toolbar</h2>
+<div id="slack-toolbar">
+  <button class="slack-format-button" data-format="bold" type="button"
+          onclick="document.body.dataset.formatClicked = this.dataset.format">Bold</button>
+  <button class="slack-format-button" data-format="italic" type="button"
+          onclick="document.body.dataset.formatClicked = this.dataset.format">Italic</button>
+  <button class="other-button" type="button"
+          onclick="document.body.dataset.otherClicked = '1'">Other</button>
+</div>
+
 <h2>Password (must stay outside the layer)</h2>
 <input id="password" type="password" value="hunter2">
 

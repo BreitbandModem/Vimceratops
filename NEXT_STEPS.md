@@ -68,9 +68,10 @@ Known limitations and accepted trade-offs:
 - Default (canvas) Google Docs is unsupported.
 - The recommended rc hides Tridactyl's insert/input indicator so it cannot
   disagree with the guest badge. The static global Escape unbind remains. The
-  planned narrow Tridactyl host API replaces the blur-based release and adds
-  host hints; a claim/stand-down protocol is deferred, because current
-  evidence does not justify its persistent ownership state.
+  key-only Tridactyl host interface adds optional external bindings: host
+  hints from visual/visual-line mode and a deterministic release binding. A
+  claim/stand-down protocol is deferred, because current evidence does not
+  justify its persistent ownership state.
 - Firefox-only: `openOrClosedShadowRoot`, the page-realm synthetic-key
   dispatcher and MV2 manifest need a platform layer for Chromium.
 - The production bundle resolves `./testhook` to a no-op module, so it has no
@@ -212,37 +213,37 @@ searches the editor's frame; top-frame search unchanged; suite green.
 Acceptance: `3j`/`3x` work; `d3w` deletes three words; `p` reads the system
 clipboard when permitted; full suite green.
 
-### P4. Tridactyl host API (narrow)
+### P4. Tridactyl host API (key-only, done)
 
 Design: see [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). This replaces
-the earlier claim/stand-down proposal for the current feature set.
+the earlier claim/stand-down proposal and the short-lived direct
+`mode`/`unfocus`/`hint` proposal.
 
-1. Add a versioned external interface in the Tridactyl fork:
-   `ping`, `mode <string>`, `unfocus` and `hint`. Validate `sender.id`
-   against the permanent Vimceratops ID, scope the call to the sender's tab,
-   and run it in the top frame. Do not expose `js`, `native`, raw `composite`
-   strings or `hint -F`.
-2. Keep `mode` and `unfocus` vanilla. The client composes them; the API does
-   not enforce a release policy. Every call returns post-state
-   (`ok`, `mode`, `editable`, `hintActive`) so the client can verify the
-   sequence.
-3. Add the guest client and the `f` mapping in `visual`/`visualline`:
-   - run Tridactyl `hint`, await selection/cancel, then restore the source
-     editor, selection direction and visual mode;
-   - suspend the guest's key/focus/mouse handlers while hint mode owns the
-     keyboard;
-   - fall back cleanly when Tridactyl is absent or unpatched.
-4. Replace the blur-only release with `unfocus` + `mode normal` (plus the
-   guest's exact-editor blur as a fallback), and check `editable` in the
-   response. The static insert/input Escape unbind remains.
-5. Tests: Tridactyl-side sender/command rejection and hint lifecycle; guest
-   unit tests for selection snapshot/restore and unavailable-host fallback;
-   coexistence smoke/e2e with the patched artifacts.
+1. Tridactyl exposes a versioned key-invocation interface: `ping`,
+   `bindings [contexts]` and `runbinding [context, key]`. It validates
+   `sender.id` against the permanent Vimceratops ID, scopes the call to the
+   sender's tab, and forwards it to the top frame.
+2. The user configures host actions in Tridactyl's `external*` maps. The
+   contributed rc suggests `release`, visual `f` and visual-line `F` hint
+   bindings. No command strings cross the channel.
+3. The guest discovers the keys on activation/focus, merges them into its
+   normal/visual/visual-line maps, and runs them by context/key. It snapshots
+   the editor selection and visual-line state, suspends its key/focus/mouse
+   handlers while Tridactyl owns the keyboard, then restores focus, selection
+   and mode in `finally`.
+4. Release blurs the exact editor and deep active element, then runs the
+   optional `release` binding from the reserved `externalhostmaps` namespace.
+   Discovery never requests that context, so the token is not merged into
+   guest keymaps. The blur remains the fallback.
+5. Tests: guest unit tests for transport, selection snapshot/restore,
+   host-action lifecycle, keymap merge/precedence, router dispatch and host
+   command validation. Missing/unpatched Tridactyl fails safely.
 
-Acceptance: `f` in visual/visualline opens Tridactyl hints; after selection or
-cancellation the source editor is focused with the same selection and mode;
-keys during hint are not double-handled; `unfocus` + `mode normal` returns
-`editable: false`; missing/unpatched Tridactyl fails safely; full suites green.
+Acceptance: with the patched Tridactyl and the rc, visual `f`/visual-line `F`
+open Tridactyl hints; after selection or cancellation the source editor is
+focused with the same selection and mode; keys during hint are not
+double-handled; release hands the next key to Tridactyl normal; missing or
+unpatched Tridactyl leaves the guest maps unchanged; full suites green.
 
 #### Deferred: Docs default mode / claim protocol
 
@@ -326,9 +327,9 @@ Also decided:
 - **Docs default mode**: keep Docs accessibility-only. Do not invest in the
   claim/canvas path unless a concrete feature requires guest-owned canvas
   keys.
-- **Tridactyl interface**: adopt the narrow host API in
-  [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) (`ping`, `mode`,
-  `unfocus`, `hint`). Keep the static insert/input Escape unbind; no
+- **Tridactyl interface**: adopt the key-only host API in
+  [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) (`ping`, `bindings`,
+  `runbinding`). Keep the static insert/input Escape unbind; no
   claim/stand-down protocol.
 
 Open:
@@ -345,7 +346,7 @@ Open:
 ## Test-suite notes (for the next agent)
 
 - `tests/` holds the extracted unit tests, the package fixture and the
-  16-check production smoke test.
+  16-check production smoke test (19 with `--tridactyl`).
 - `e2e/` is the ported Tridactyl suite. It has its own harness:
   - the test build (`VIM_EXTENSION_TEST=1`) opens a harness page with
     `window.tri` and writes config to `browser.storage.local`;
@@ -383,12 +384,15 @@ src/theme.ts         badge palette + contrast helper
 src/options.ts       options page form
 src/content.ts       listeners, activation, release, parser loop
 src/settings.ts      typed settings, site matching and storage
+src/host.ts          optional Tridactyl transport, discovery and release
+src/host_action.ts   host-action suspend/run/restore lifecycle
+src/selection.ts     direction-aware selection snapshot/restore
 src/testhook.ts      test-build config plumbing
 extension/           manifest, icons, options page, test harness
 amo/                 AMO metadata, reviewer notes, screenshots
 scripts/             source archive packager
 COMMANDS.md          keymap command and motion reference
-TRIDACTYL_INTERFACE.md  narrow Tridactyl host API design
+TRIDACTYL_INTERFACE.md  key-only Tridactyl host API
 SOURCE.md            source build instructions for AMO
 build.mjs            esbuild + manifest/icon/package copy
 tests/               unit tests, package fixture, smoke and screenshots

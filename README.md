@@ -62,14 +62,15 @@ Working:
 
 Verified in this repo:
 
-- 241 extracted engine unit tests pass (`npm test`).
+- 275 extracted engine unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
   58 suites / 303 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
-- The same 16 checks pass with the newest Tridactyl artifact installed in
-  the same profile, using the real `:unbindurl` coexistence path
+- The same checks plus three host-hint checks (19 total) pass with the newest
+  Tridactyl artifact installed in the same profile, using the real
+  `:unbindurl` coexistence path and the key-only host bindings
   (`npm run e2e:tridactyl`).
 - Confirmed working on real Notion (`notion.com`) by the maintainer.
 
@@ -135,10 +136,31 @@ cannot disagree with the Vimceratops badge. The guest badge (bottom right) is
 authoritative while editing. `npm run e2e:tridactyl` runs the smoke test with a
 Tridactyl artifact installed.
 
-A planned optional host interface (`ping`, `mode`, `unfocus`, `hint`) for
-deterministic handoff and Tridactyl hints is described in
-[`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). Until it is implemented,
-the unbind above remains required.
+`contrib/tridactylrc` also adds optional host bindings for deterministic
+release and Tridactyl hints from the guest's visual modes. The interface is
+key-only: Vimceratops discovers the keys in Tridactyl's `external*` maps and
+runs them by context/key. Command strings never cross the extension boundary.
+The `release` binding lives in the reserved `externalhostmaps` namespace, which
+discovery never requests, so it is not merged into guest keymaps. In visual and
+visual-line mode, `f`/`F` run the user's hint binding and the
+guest restores the editor, selection and mode when the hint ends. Without the
+patched Tridactyl or the rc, those keys are simply unmapped. See
+[`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). The static unbind above
+remains required because Vimceratops owns `Escape` in editable fields.
+
+You can add site-specific Tridactyl bindings that run while Vimceratops owns
+the keyboard. The guest fetches the key list when an editor activates, so a
+binding such as this applies only in guest visual mode:
+
+```vim
+bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
+```
+
+Normal-mode `f` still performs find-char, because the binding is scoped to
+`externalvisualmaps`. `externalmaps` is the shared namespace; add
+`externalnormalmaps` or `externalvisuallinemaps` for the other guest contexts.
+Changing these binds while an editor stays focused is picked up on the next
+focus or reload.
 
 ## Google Docs (accessibility mode)
 
@@ -331,8 +353,8 @@ page.
 ## Tests
 
 ```sh
-npm test          # 234 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 56-suite / 291-test POC end-to-end suite
+npm test          # 275 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 58-suite / 303-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```
@@ -364,15 +386,18 @@ src/settings.ts      typed settings, site matching and storage
 src/theme.ts         badge palette and text-contrast helper
 src/options.ts       options page form
 src/content.ts       listeners, activation, release, parser loop
+src/host.ts          optional Tridactyl transport, discovery and release
+src/host_action.ts   host-action suspend/run/restore lifecycle
+src/selection.ts     direction-aware selection snapshot/restore
 src/testhook.ts      test-build config plumbing (no production behaviour)
 COMMANDS.md          keymap command and motion reference
-TRIDACTYL_INTERFACE.md  planned narrow Tridactyl host API
+TRIDACTYL_INTERFACE.md  key-only Tridactyl host API
 build.mjs            esbuild bundle + manifest/icon copy
 extension/           manifest, icons, options page and test harness
 amo/                 listing metadata, reviewer notes and screenshots
 scripts/             source archive packager
 SOURCE.md            reviewer build instructions (also inside the source zip)
-tests/               unit tests, package fixture and 16-check smoke test
+tests/               unit tests, package fixture and smoke tests
 e2e/                 full ported POC suite, harness and editor sandboxes
 contrib/             Tridactyl coexistence rc
 ```

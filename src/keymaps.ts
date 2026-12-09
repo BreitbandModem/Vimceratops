@@ -6,6 +6,7 @@
  */
 
 import { buildKeymap, Keymap } from "./keymap"
+import { DISCOVERY_CONTEXTS } from "./host"
 import { onSettingsChanged, settings } from "./settings"
 import {
     editorOperatorMaps,
@@ -13,6 +14,52 @@ import {
     editorVisualMaps,
 } from "./vim/modes"
 import { Mode } from "./state"
+
+/** Guest contexts whose keys can be extended by Tridactyl's external binding
+ * maps. Operator and char are transient and stay guest-only for now. The
+ * reserved host-protocol context is not part of discovery. */
+export type ExternalContext = (typeof DISCOVERY_CONTEXTS)[number]
+const EXTERNAL_CONTEXTS: ExternalContext[] = [...DISCOVERY_CONTEXTS]
+
+/** Canonical keys fetched from Tridactyl, per guest mode. Kept separate from
+ * user overrides so a deactivate/re-activate can clear and refetch them
+ * without touching the user's maps. */
+let externalBindings: Partial<Record<ExternalContext, string[]>> = {}
+
+/** Merge the external keys into a built mode map. They come last so a
+ * Tridactyl binding overrides an exact guest binding; prefixes participate in
+ * the normal matcher either way. */
+function withExternalBindings(
+    mode: Mode,
+    maps: Record<string, string>,
+): Record<string, string> {
+    const keys = externalBindings[mode as ExternalContext]
+    if (!keys?.length) return maps
+    const merged = { ...maps }
+    for (const key of keys)
+        merged[key] = `tridactyl.runbinding ${mode} ${key}`
+    return merged
+}
+
+/** Replace the external binding cache and rebuild the affected maps. Passing
+ * an empty object removes every synthetic entry. */
+export function setExternalBindings(
+    bindings: Partial<Record<Mode, string[]>> = {},
+): void {
+    externalBindings = {}
+    for (const context of EXTERNAL_CONTEXTS) {
+        const keys = bindings[context]
+        if (!Array.isArray(keys)) continue
+        // Canonical host keys never contain whitespace; reject anything that
+        // could split the synthetic command string.
+        const valid = keys.filter(
+            (key): key is string =>
+                typeof key === "string" && !!key && !/\s/.test(key),
+        )
+        if (valid.length) externalBindings[context] = valid
+    }
+    buildModeKeymaps()
+}
 
 export const normalMaps: Record<string, string> = {
     // Entering text.
@@ -104,13 +151,22 @@ function withOverrides(
 
 function buildModeKeymaps(): void {
     modeKeymaps.normal = buildKeymap(
-        withOverrides(normalMaps, settings.keymaps.normal),
+        withExternalBindings(
+            "normal",
+            withOverrides(normalMaps, settings.keymaps.normal),
+        ),
     )
     modeKeymaps.visual = buildKeymap(
-        withOverrides(editorVisualMaps, settings.keymaps.visual),
+        withExternalBindings(
+            "visual",
+            withOverrides(editorVisualMaps, settings.keymaps.visual),
+        ),
     )
     modeKeymaps.visualline = buildKeymap(
-        withOverrides(editorVisualLineMaps, settings.keymaps.visualline),
+        withExternalBindings(
+            "visualline",
+            withOverrides(editorVisualLineMaps, settings.keymaps.visualline),
+        ),
     )
     modeKeymaps.operator = buildKeymap(
         withOverrides(editorOperatorMaps, settings.keymaps.operator),
@@ -118,9 +174,11 @@ function buildModeKeymaps(): void {
 }
 
 export const modeKeymaps: Partial<Record<Mode, Keymap>> = {
-    normal: buildKeymap(normalMaps),
-    visual: buildKeymap(editorVisualMaps),
-    visualline: buildKeymap(editorVisualLineMaps),
+    normal: buildKeymap(withExternalBindings("normal", normalMaps)),
+    visual: buildKeymap(withExternalBindings("visual", editorVisualMaps)),
+    visualline: buildKeymap(
+        withExternalBindings("visualline", editorVisualLineMaps),
+    ),
     operator: buildKeymap(editorOperatorMaps),
 }
 
@@ -133,7 +191,10 @@ const defaultNormalMaps = { ...normalMaps }
 
 export function rebuildNormalKeymap(): void {
     modeKeymaps.normal = buildKeymap(
-        withOverrides(normalMaps, settings.keymaps.normal),
+        withExternalBindings(
+            "normal",
+            withOverrides(normalMaps, settings.keymaps.normal),
+        ),
     )
 }
 

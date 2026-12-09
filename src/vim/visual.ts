@@ -540,6 +540,27 @@ export function lineSelectionFor(e: HTMLElement): LineSelection | undefined {
             : undefined)
 }
 
+/** Capture the internal visual-line state for a host action. The DOM
+ * selection alone is not enough: `j`/`k` and the linewise commands read this
+ * state. */
+export function snapshotLineSelection(e: HTMLElement): LineSelection | null {
+    const state = lineSelectionFor(e)
+    return state ? { ...state } : null
+}
+
+/** Restore a snapshot and make it the document's active line selection.
+ * Returns false when the editor has been replaced. */
+export function restoreLineSelection(
+    e: HTMLElement,
+    snapshot: LineSelection,
+): boolean {
+    if (!e.isConnected) return false
+    const state: LineSelection = { ...snapshot }
+    lineSelections.set(e, state)
+    activeLineSelection = { document: e.ownerDocument, state }
+    return true
+}
+
 /** The selected line indices in document order, clamped to the current
  * number of lines: first is the topmost, last the bottommost, anchor
  * and focus keep the selection's direction. */

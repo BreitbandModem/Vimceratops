@@ -21,6 +21,23 @@ unbind --mode=input <C-[>
 set modeindicatormodes.insert false
 set modeindicatormodes.input false
 
+# Optional Tridactyl host interop. These binds only take effect on a Tridactyl
+# build with the keymap-only external API; on a stock build they are inert.
+#
+# The guest discovers the keys in these maps and runs the configured command
+# while the editor keeps its own selection and mode.
+#
+# Host-protocol actions live in `externalhostmaps`, which the guest never
+# discovers. It calls this key directly on release.
+bind --mode=externalhost release composite unfocus | mode normal
+
+# Host hints from the guest's visual modes. Normal-mode f remains find-char.
+bind --mode=externalvisual f hint
+bind --mode=externalvisualline F hint
+
+# Per-site hint targets, e.g. Slack's formatting buttons:
+# bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
+
 # Per-site alternative (e.g. only Notion). Comment out the global lines and
 # use these instead:
 #
