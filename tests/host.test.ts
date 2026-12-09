@@ -38,7 +38,9 @@ test("tries the known Tridactyl IDs and caches the one that answers", async () =
         .mockRejectedValueOnce(new Error("not installed"))
         .mockResolvedValue({ ok: true })
 
-    await expect(sendHostRequest("ping")).resolves.toEqual({ ok: true })
+    await expect(sendHostRequest("bindings", ["normal"])).resolves.toEqual({
+        ok: true,
+    })
     expect(sendMessage.mock.calls.map(call => call[0])).toEqual([
         TRIDACTYL_IDS[0],
         TRIDACTYL_IDS[1],
@@ -47,7 +49,7 @@ test("tries the known Tridactyl IDs and caches the one that answers", async () =
     ])
 
     sendMessage.mockClear()
-    await sendHostRequest("ping")
+    await sendHostRequest("bindings", ["normal"])
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(sendMessage.mock.calls[0][0]).toBe(TRIDACTYL_IDS[3])
 })

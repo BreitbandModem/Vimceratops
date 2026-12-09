@@ -180,17 +180,19 @@ variants are `i…`; the `around` variants are `a…`.
 
 ## Tridactyl host
 
-These commands run bindings the user configured in Tridactyl's `external*`
-maps. The guest normally adds them automatically from `bindings` discovery;
-they are listed here for manual keymap overrides.
+These commands run bindings the user configured in Tridactyl's per-client
+`external*` maps. The guest normally adds them automatically from `bindings`
+discovery; they are listed here for manual keymap overrides.
 
 | Command | Description |
 | --- | --- |
 | `tridactyl.runbinding <context> <key>` | Run the Tridactyl binding for a guest context (`normal`, `visual`, `visualline`) and canonical key. |
-| `tridactyl.runbinding host release` | The suggested release binding, typically `composite unfocus \| mode normal`, configured in the reserved `externalhostmaps` namespace. |
+| `tridactyl.runbinding host release` | The suggested release binding, typically `composite unfocus \| mode normal`, configured in the reserved `externalhost@<client-id>maps` namespace. |
 
 `host` is a reserved protocol context: the guest calls it directly and never
 requests it during discovery, so its keys are not merged into guest keymaps.
+Tridactyl resolves it in `externalhost@<client-id>maps`, where the client ID is
+Vimceratops's extension ID.
 
 ## See also
 

@@ -138,9 +138,12 @@ Tridactyl artifact installed.
 
 `contrib/tridactylrc` also adds optional host bindings for deterministic
 release and Tridactyl hints from the guest's visual modes. The interface is
-key-only: Vimceratops discovers the keys in Tridactyl's `external*` maps and
+key-only: Vimceratops discovers the keys in its per-client Tridactyl maps and
 runs them by context/key. Command strings never cross the extension boundary.
-The `release` binding lives in the reserved `externalhostmaps` namespace, which
+Tridactyl names those maps `external<context>@<client-id>maps`; the rc uses
+Vimceratops's permanent manifest ID
+`{12592dde-4ffd-491c-bd88-4d144050e12f}` in every `--mode`. The `release`
+binding lives in the reserved `externalhost@<client-id>maps` namespace, which
 discovery never requests, so it is not merged into guest keymaps. In visual and
 visual-line mode, `f`/`F` run the user's hint binding and the
 guest restores the editor, selection and mode when the hint ends. Without the
@@ -153,14 +156,15 @@ the keyboard. The guest fetches the key list when an editor activates, so a
 binding such as this applies only in guest visual mode:
 
 ```vim
-bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
+bindurl '^https://app\.slack\.com' --mode=externalvisual@{12592dde-4ffd-491c-bd88-4d144050e12f} f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
 ```
 
 Normal-mode `f` still performs find-char, because the binding is scoped to
-`externalvisualmaps`. `externalmaps` is the shared namespace; add
-`externalnormalmaps` or `externalvisuallinemaps` for the other guest contexts.
-Changing these binds while an editor stays focused is picked up on the next
-focus or reload.
+`externalvisual@{…}maps`. Add `externalnormal@{…}maps` or
+`externalvisualline@{…}maps` with the same client ID for the other guest
+contexts. The earlier shared `externalmaps` and `external<context>maps` are not
+read by the current API. Changing these binds while an editor stays focused is
+picked up on the next focus or reload.
 
 ## Google Docs (accessibility mode)
 

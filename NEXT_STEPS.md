@@ -219,22 +219,24 @@ Design: see [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). This replaces
 the earlier claim/stand-down proposal and the short-lived direct
 `mode`/`unfocus`/`hint` proposal.
 
-1. Tridactyl exposes a versioned key-invocation interface: `ping`,
-   `bindings [contexts]` and `runbinding [context, key]`. It validates
-   `sender.id` against the permanent Vimceratops ID, scopes the call to the
+1. Tridactyl exposes a versioned key-invocation interface: `bindings
+   [contexts]` and `runbinding [context, key]`. It derives the client
+   namespace from the browser-supplied `sender.id`, scopes the call to the
    sender's tab, and forwards it to the top frame.
-2. The user configures host actions in Tridactyl's `external*` maps. The
-   contributed rc suggests `release`, visual `f` and visual-line `F` hint
-   bindings. No command strings cross the channel.
+2. The user configures host actions in Tridactyl's
+   `external<context>@<client-id>maps`. The contributed rc suggests `release`,
+   visual `f` and visual-line `F` hint bindings. No command strings cross the
+   channel.
 3. The guest discovers the keys on activation/focus, merges them into its
    normal/visual/visual-line maps, and runs them by context/key. It snapshots
    the editor selection and visual-line state, suspends its key/focus/mouse
    handlers while Tridactyl owns the keyboard, then restores focus, selection
    and mode in `finally`.
 4. Release blurs the exact editor and deep active element, then runs the
-   optional `release` binding from the reserved `externalhostmaps` namespace.
-   Discovery never requests that context, so the token is not merged into
-   guest keymaps. The blur remains the fallback.
+   optional `release` binding from the reserved
+   `externalhost@<client-id>maps` namespace. Discovery never requests that
+   context, so the token is not merged into guest keymaps. The blur remains
+   the fallback.
 5. Tests: guest unit tests for transport, selection snapshot/restore,
    host-action lifecycle, keymap merge/precedence, router dispatch and host
    command validation. Missing/unpatched Tridactyl fails safely.
@@ -328,7 +330,7 @@ Also decided:
   claim/canvas path unless a concrete feature requires guest-owned canvas
   keys.
 - **Tridactyl interface**: adopt the key-only host API in
-  [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) (`ping`, `bindings`,
+  [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) (`bindings`,
   `runbinding`). Keep the static insert/input Escape unbind; no
   claim/stand-down protocol.
 

@@ -28,6 +28,9 @@ never accepts command text from the client.
 
 - **Key-only.** Clients send a context and a canonical key. Tridactyl resolves
   the key against maps the user configured with `bind`/`bindurl`.
+- **Per-client grant.** Tridactyl composes the map name from the
+  browser-supplied `sender.id`. A client can only see and run keys the user
+  bound into its own `external<context>@<client-id>maps`.
 - **Discovery, not hard-coding.** The guest fetches the keys the user exposed,
   instead of maintaining a separate list of host commands.
 - **Awaited completion.** `runbinding` resolves only after the binding
@@ -53,9 +56,12 @@ never accepts command text from the client.
 
 - Tridactyl listens with `browser.runtime.onMessageExternal` in its background
   script.
-- Firefox does not support `externally_connectable`, so Tridactyl validates
-  the sender itself. Only `sender.id` equal to the permanent Vimceratops ID
-  `{12592dde-4ffd-491c-bd88-4d144050e12f}` is accepted.
+- There is no client allowlist: any installed extension may call the API. The
+  bind is the grant. Tridactyl derives the client ID from the browser-supplied
+  `sender.id` and resolves keys only in that client's
+  `external<context>@<client-id>maps`. A client with no binds gets empty
+  answers (`bindings: []`, `handled: false`) and cannot enumerate another
+  client's keys.
 - Messages are scoped to the sender's tab with `sender.tab.id`; a caller cannot
   choose another tab. Tridactyl forwards the command to the top frame of that
   tab, where its content controller and external maps live. Tridactyl is not
@@ -63,8 +69,8 @@ never accepts command text from the client.
 - Envelopes are versioned and shape-checked: `api === "tridactyl"`,
   `version === 1`, a known command, and a string array for `args` with length
   caps. Unknown commands, versions, or argument types are rejected.
-- Unauthorized senders are ignored. The handler does not fall back to a
-  different sender or tab.
+- A message without a sender extension ID is ignored. Tridactyl does not fall
+  back to a different sender or tab.
 
 Tridactyl has more than one published ID depending on the build. The guest
 tries, in order:
@@ -95,27 +101,10 @@ Request:
 Success is always `{ "ok": true, ... }`; errors are
 `{ "ok": false, "error": "..." }`.
 
-### `ping`
-
-No arguments. Returns the API and the supported commands:
-
-```json
-{
-  "ok": true,
-  "api": "tridactyl",
-  "version": 1,
-  "commands": ["ping", "bindings", "runbinding"]
-}
-```
-
-The guest uses `bindings` as its availability probe; `ping` exists for
-compatibility checks and future clients. A missing, unpatched or disabled host
-must fail rather than block the editor.
-
 ### `bindings [contexts]`
 
 Takes 1–8 context names (`^[A-Za-z0-9_-]{1,32}$`) and returns the canonical
-keys configured in `externalmaps` plus `external<context>maps`:
+keys configured in the sender's `external<context>@<client-id>maps`:
 
 ```json
 {
@@ -135,7 +124,7 @@ out. Keys are canonicalised, de-duplicated and sorted.
 ### `runbinding [context, key]`
 
 Takes exactly two strings. The host canonicalises the key, finds the matching
-entry in the merged external map for that context, and runs its command with
+entry in the client's external map for that context, and runs its command with
 `controller.acceptExCmd(command, "content")`.
 
 ```json
@@ -153,35 +142,41 @@ response does not prove that the command succeeded.
 
 ## External binding namespaces
 
-The user configures the host side with normal `bind`/`bindurl`:
+The user configures the host side with normal `bind`/`bindurl`, including the
+client ID in the mode name. Vimceratops's client ID is its permanent manifest
+ID, `{12592dde-4ffd-491c-bd88-4d144050e12f}`:
 
 ```vim
-" Optional deterministic handoff. `externalhost` is the host-protocol
-" namespace; the guest never requests it during discovery.
-bind --mode=externalhost release composite unfocus | mode normal
+" Optional deterministic handoff. `externalhost@<client-id>maps` is the
+" host-protocol namespace; the guest never requests it during discovery.
+bind --mode=externalhost@{12592dde-4ffd-491c-bd88-4d144050e12f} release composite unfocus | mode normal
 
 " Host hints from the guest's visual modes.
-bind --mode=externalvisual f hint
-bind --mode=externalvisualline F hint
+bind --mode=externalvisual@{12592dde-4ffd-491c-bd88-4d144050e12f} f hint
+bind --mode=externalvisualline@{12592dde-4ffd-491c-bd88-4d144050e12f} F hint
 
 " Per-site narrowing, e.g. Slack's formatting buttons.
-bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
+bindurl '^https://app\.slack\.com' --mode=externalvisual@{12592dde-4ffd-491c-bd88-4d144050e12f} f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
 ```
 
 `contrib/tridactylrc` ships these suggested mappings. They are inert on a stock
-Tridactyl build: `bind --mode=external` writes an ordinary `externalmaps`
-config entry that only the patched host reads.
+Tridactyl build: `bind --mode=external…@…` writes an ordinary config entry that
+only the patched host reads. The client ID is the manifest ID from the
+extension's documentation; `about:debugging` and the extension's own settings
+page also show it.
 
-Actions in `externalhostmaps` are protocol calls, not guest keys. The guest
-never includes `host` in `bindings`, so the `release` binding never becomes a
-`r e l e a s e` prefix in the guest maps. It calls `runbinding host release`
-directly from its release path.
+Actions in `externalhost@<client-id>maps` are protocol calls, not guest keys.
+The guest never includes `host` in `bindings`, so the `release` binding never
+becomes a `r e l e a s e` prefix in the guest maps. It calls
+`runbinding host release` directly from its release path.
 
 These are binding namespaces, not live Tridactyl modes. Tridactyl may stay in
 insert or any other state. The guest requests contexts `normal`, `visual` and
-`visualline`; `externalmaps` is shared and `external<context>maps` overrides it
-per key. `externalhostmaps` is reserved for direct protocol calls and is not
-part of discovery. URL scoping uses the top frame's URL.
+`visualline`; each is resolved only in its own
+`external<context>@<client-id>maps` map. `externalhost@<client-id>maps` is
+reserved for direct protocol calls and is not part of discovery. URL scoping
+uses the top frame's URL. The earlier shared `externalmaps` and
+`external<context>maps` are not read.
 
 ## Client usage
 
@@ -243,17 +238,20 @@ the user's external maps, so normal-mode `f` remains find-char.
   ignored by the guest key handler; explicit keydown/keyup binds are filtered
   out; a binding that shadows a guest sequence makes the guest sequence
   unreachable until it is removed.
+- **Old shared maps.** Binds in the earlier `externalmaps` or
+  `external<context>maps` are not read by the current API; move them to
+  `external<context>@<client-id>maps`.
 - **No default hint key.** Without `contrib/tridactylrc` (or equivalent
   external binds), the guest has no host hint mapping. The key is simply
   unmapped, exactly as before the host interface existed.
 
 ## Security
 
-`externalmaps` and `external<context>maps` are a grant to every registered
-client. Any registered client can invoke every binding in those maps
-programmatically, without a real key press. Keep sensitive binds out of the
-external namespace, keep the client allowlist small, and never inherit `nmaps`
-into it.
+`external<context>@<client-id>maps` is a grant to exactly that extension: only
+it can trigger those commands programmatically, without a real key press, and
+only in the tab it sent from. There is no client allowlist; the bind is the
+grant. Bind only what you are happy for that extension to run on its own
+initiative, and never inherit `nmaps` into an external namespace.
 
 ## Why not claim/stand-down
 

@@ -4,10 +4,11 @@
  * every request fail quickly, and the caller falls back to the guest's own
  * behaviour (blur-based release, no host bindings).
  *
- * Tridactyl exposes `ping`, `bindings` and `runbinding`. The guest uses
- * `bindings` as its availability probe and discovery mechanism, and
- * `runbinding` to execute the user's configured command. No command text,
- * hint arguments or hint results cross the channel.
+ * Tridactyl exposes `bindings` and `runbinding`. The guest uses `bindings` as
+ * its availability probe and discovery mechanism, and `runbinding` to execute
+ * the user's configured command. Tridactyl derives the per-client namespace
+ * from the browser-supplied sender ID; the guest only sends contexts and keys.
+ * No command text, hint arguments or hint results cross the channel.
  */
 
 import { deepActiveElement } from "./target"
@@ -34,7 +35,7 @@ export const HOST_TIMEOUT_MS = 500
 export const DISCOVERY_CONTEXTS = ["normal", "visual", "visualline"] as const
 
 /** Reserved protocol context for actions the guest invokes directly. Bind
- * these with `--mode=externalhost`; discovery never requests them. */
+ * these in `externalhost@<client-id>maps`; discovery never requests them. */
 export const HOST_PROTOCOL_CONTEXT = "host"
 
 /** Key for the deterministic release handshake. */

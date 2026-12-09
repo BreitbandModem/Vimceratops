@@ -20,6 +20,10 @@ const firefox = require("selenium-webdriver/firefox")
 const ROOT = path.resolve(__dirname, "..")
 const ARTIFACTS = path.join(ROOT, "artifacts")
 const FIXTURE = path.join(__dirname, "fixture.html")
+const MANIFEST = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "extension/manifest.json"), "utf8"),
+)
+const CLIENT_ID = MANIFEST.browser_specific_settings.gecko.id
 const TRIDACTYL_DIR = "/home/matthias/git/tridactyl/web-ext-artifacts"
 const WITH_TRIDACTYL = process.argv.includes("--tridactyl")
 
@@ -247,7 +251,7 @@ async function main() {
             ["--mode=input", "<C-[>"],
           ]) await cmds.unbindurl("127.0.0.1", mode, key);
           await cmds.bind(
-            "--mode=externalvisual",
+            "--mode=externalvisual@${CLIENT_ID}",
             "f",
             "hint",
             "-J",
@@ -255,7 +259,7 @@ async function main() {
             ".slack-format-button",
           );
           await cmds.bind(
-            "--mode=externalhost",
+            "--mode=externalhost@${CLIENT_ID}",
             "release",
             "composite",
             "unfocus",
@@ -267,7 +271,7 @@ async function main() {
         })()
       `)
       console.log(
-        "Tridactyl: unbound insert/input Escape and bound externalvisual f / externalhost release",
+        `Tridactyl: unbound insert/input Escape and bound externalvisual@${CLIENT_ID} f / externalhost@${CLIENT_ID} release`,
       )
     }
 

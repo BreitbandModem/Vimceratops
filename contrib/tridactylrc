@@ -27,16 +27,20 @@ set modeindicatormodes.input false
 # The guest discovers the keys in these maps and runs the configured command
 # while the editor keeps its own selection and mode.
 #
-# Host-protocol actions live in `externalhostmaps`, which the guest never
-# discovers. It calls this key directly on release.
-bind --mode=externalhost release composite unfocus | mode normal
+# Tridactyl resolves a client's binds in `external<context>@<client-id>maps`.
+# The ID below is Vimceratops's permanent manifest ID (extension/manifest.json);
+# a bind without it is never read.
+#
+# Host-protocol actions live in `externalhost@<client-id>maps`, which the guest
+# never discovers. It calls this key directly on release.
+bind --mode=externalhost@{12592dde-4ffd-491c-bd88-4d144050e12f} release composite unfocus | mode normal
 
 # Host hints from the guest's visual modes. Normal-mode f remains find-char.
-bind --mode=externalvisual f hint
-bind --mode=externalvisualline F hint
+bind --mode=externalvisual@{12592dde-4ffd-491c-bd88-4d144050e12f} f hint
+bind --mode=externalvisualline@{12592dde-4ffd-491c-bd88-4d144050e12f} F hint
 
 # Per-site hint targets, e.g. Slack's formatting buttons:
-# bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
+# bindurl '^https://app\.slack\.com' --mode=externalvisual@{12592dde-4ffd-491c-bd88-4d144050e12f} f hint -J -c "[data-qa='texty-formatting-button'], .c_texty_button"
 
 # Per-site alternative (e.g. only Notion). Comment out the global lines and
 # use these instead:
