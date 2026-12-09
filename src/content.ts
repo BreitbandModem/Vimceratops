@@ -18,11 +18,26 @@ import {
     Key,
 } from "./keys"
 import { Keymap, matchKeymap } from "./keymap"
-import { insertKeymap, modeKeymaps } from "./keymaps"
-import { dispatchExstr, setMode, setHostHintHandler } from "./router"
+import {
+    insertKeymap,
+    modeKeymaps,
+    setExternalBindings,
+} from "./keymaps"
+import {
+    dispatchExstr,
+    setMode,
+    setHostActionHandler,
+} from "./router"
 import { deepActiveElement, editorTarget, getCurrentEditor, noteEditor } from "./target"
-import { hostHintUsableHere, releaseToHost } from "./host"
-import { runHostHint } from "./host_hint"
+import {
+    fetchHostBindings,
+    hostHintUsableHere,
+    pingHost,
+    releaseToHost,
+    requestHostHint,
+    requestHostRunBinding,
+} from "./host"
+import { runHostAction } from "./host_action"
 import { isTextInput } from "./editor_utils"
 import { isEditorBlockableKey } from "./vim/modes"
 import {
@@ -61,11 +76,14 @@ let active = false
 let pending: string[] = []
 let count = ""
 let pendingTimer = 0
-/** Whether Tridactyl's hint mode owns the keyboard. While set, the guest
- * parses nothing, restores nothing, and does not react to focus/mouse
- * changes. */
-let hostHint = false
+/** Whether Tridactyl owns the keyboard for a host hint or external binding.
+ * While set, the guest parses nothing, restores nothing, and does not react
+ * to focus/mouse changes. */
+let hostOwnsKeyboard = false
 let hostUnavailableNotified = false
+/** Guards against a stale bindings fetch winning a race with a deactivate or
+ * a newer activation. */
+let bindingsGeneration = 0
 /** Whether the first storage read has completed. Key and focus handlers do
  * nothing before it, so a denied site never briefly activates. */
 let ready = false
@@ -195,6 +213,29 @@ function armPendingTimeout(): void {
     }, 1000)
 }
 
+/** Guest modes whose keys Tridactyl may extend through its external binding
+ * maps. Same order as the host's context names. */
+const EXTERNAL_BINDING_CONTEXTS = ["normal", "visual", "visualline"]
+
+/** Fetch the host's external keys for this page and merge them into the guest
+ * maps. A missing or unpatched host answers with an empty map. */
+async function refreshExternalBindings(): Promise<void> {
+    if (!hostHintUsableHere()) return
+    const generation = ++bindingsGeneration
+    const bindings = await fetchHostBindings(EXTERNAL_BINDING_CONTEXTS)
+    // Deactivated, released, or activated again while this was in flight.
+    if (generation !== bindingsGeneration) return
+    setExternalBindings(bindings)
+}
+
+/** Drop the synthetic maps so the next activation refetches. Tridactyl config
+ * changes made while the guest stays focused are picked up by a reload or a
+ * refocus, not by a live subscription. */
+function clearExternalBindings(): void {
+    bindingsGeneration++
+    setExternalBindings({})
+}
+
 function activate(target: HTMLElement): void {
     // Settings may deny this site (global switch or a site rule), or may not
     // have loaded yet. Refusing here keeps every later handler honest.
@@ -206,6 +247,7 @@ function activate(target: HTMLElement): void {
     state.suffix = ""
     ui.setActive(true)
     log("activated", target)
+    void refreshExternalBindings()
 }
 
 function deactivate(): void {
@@ -215,6 +257,7 @@ function deactivate(): void {
     state.mode = "insert"
     ui.setActive(false)
     resetPending()
+    clearExternalBindings()
 }
 
 function release(): void {
@@ -223,6 +266,7 @@ function release(): void {
     state.mode = "insert"
     ui.setActive(false)
     resetPending()
+    clearExternalBindings()
     const editor = state.editor?.isConnected ? state.editor : null
     void releaseToHost(editor)
     log("released; the next key belongs to the host normal mode")
@@ -235,33 +279,59 @@ function notifyHostUnavailable(): void {
     log("Tridactyl host hint unavailable")
 }
 
+function suspendForHost(suspended: boolean): void {
+    hostOwnsKeyboard = suspended
+}
+
+async function runGuestHostAction(
+    run: () => Promise<void>,
+): Promise<void> {
+    if (hostOwnsKeyboard) return
+    const editor = getCurrentEditor()
+    if (!editor) return
+    try {
+        await runHostAction({
+            editor,
+            mode: state.mode,
+            run,
+            setSuspended: suspendForHost,
+            setMode,
+        })
+    } catch (error) {
+        hostOwnsKeyboard = false
+        console.error("[vimceratops] host action failed", error)
+    }
+}
+
 /** Guest entry point for the visual-mode `f` map. Content.ts owns the
  * suspension flag and the listener guards, so all host state stays local. */
 async function startHostHint(): Promise<void> {
-    if (hostHint) return
     if (!hostHintUsableHere()) {
         notifyHostUnavailable()
         return
     }
-    const editor = getCurrentEditor()
-    if (!editor) return
-    try {
-        await runHostHint({
-            editor,
-            mode: state.mode,
-            setSuspended: suspended => {
-                hostHint = suspended
-            },
-            setMode,
-            onUnavailable: notifyHostUnavailable,
-        })
-    } catch (error) {
-        hostHint = false
-        console.error("[vimceratops] host hint failed", error)
-    }
+    await runGuestHostAction(async () => {
+        if (!(await pingHost())) {
+            notifyHostUnavailable()
+            return
+        }
+        await requestHostHint()
+    })
 }
 
-setHostHintHandler(startHostHint)
+/** Guest entry point for a key in Tridactyl's external binding maps. The
+ * command itself stays in Tridactyl; the guest only forwards context and key. */
+async function startHostBinding(context: string, key: string): Promise<void> {
+    await runGuestHostAction(async () => {
+        const result = await requestHostRunBinding(context, key)
+        if (!result.handled) log("host binding was not handled", context, key)
+    })
+}
+
+setHostActionHandler(async action => {
+    if (action.kind === "hint") await startHostHint()
+    else await startHostBinding(action.context, action.key)
+})
 
 function handleCount(event: KeyboardEvent, token: string): boolean {
     if (
@@ -351,7 +421,7 @@ function handleMappedKey(event: KeyboardEvent, key: Key, token: string): void {
 
 function onKeyDown(event: KeyboardEvent): void {
     if (!event.isTrusted || event.isComposing) return
-    if (hostHint) {
+    if (hostOwnsKeyboard) {
         // Tridactyl owns the keyboard. Keep a key from editing the still-
         // focused source editor while hint mode starts, but leave propagation
         // alone: Tridactyl's listener must still receive the key.
@@ -435,7 +505,7 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 function onKeyPress(event: KeyboardEvent): void {
-    if (hostHint) return
+    if (hostOwnsKeyboard) return
     if (!event.isTrusted || !active || state.mode === "insert") return
     if (state.mode === "normal" && !settings.blockUnmapped) return
     const eventTarget = eventElement(event)
@@ -455,7 +525,7 @@ if ((window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded
 document.addEventListener(
     "focusin",
     event => {
-        if (hostHint) return
+        if (hostOwnsKeyboard) return
         const eventTarget = eventElement(event)
         if (isCommandlineElement(eventTarget)) return
         // Focus events must resolve the element they actually targeted. The
@@ -471,7 +541,7 @@ document.addEventListener(
 document.addEventListener(
     "mousedown",
     event => {
-        if (hostHint) return
+        if (hostOwnsKeyboard) return
         const eventTarget = eventElement(event)
         if (isCommandlineElement(eventTarget)) return
         const target = editorTarget(eventTarget, { selection: false })
@@ -487,7 +557,7 @@ document.addEventListener(
 document.addEventListener(
     "mouseup",
     event => {
-        if (hostHint) return
+        if (hostOwnsKeyboard) return
         const startedIn = mouseDownEditor
         mouseDownEditor = null
         if (!startedIn || !active || event.button !== 0) return
@@ -518,7 +588,7 @@ document.addEventListener(
 document.addEventListener(
     "focusout",
     event => {
-        if (hostHint) return
+        if (hostOwnsKeyboard) return
         if (!active) return
         const next = (event as FocusEvent).relatedTarget as Element | null
         if (next) {
@@ -539,7 +609,7 @@ document.addEventListener(
         // Re-resolve the active element because focus may have moved again
         // (e.g. from blank space into another field) before this runs.
         setTimeout(() => {
-            if (hostHint) return
+            if (hostOwnsKeyboard) return
             if (!active || !document.hasFocus()) return
             if (!editorTarget(deepActiveElement(), { selection: false }))
                 deactivate()
@@ -552,7 +622,7 @@ window.addEventListener("keydown", onKeyDown, true)
 window.addEventListener("keypress", onKeyPress, true)
 
 function activateIfFocused(): void {
-    if (hostHint) return
+    if (hostOwnsKeyboard) return
     if (!ready || active || !allowed()) return
     if (!document.hasFocus()) return
     const target = editorTarget(deepActiveElement(), { selection: false })
@@ -599,7 +669,7 @@ function boot(): void {
 // The options page writes storage; a live tab must react without a reload.
 onSettingsChanged(() => {
     syncStyles()
-    if (hostHint) return
+    if (hostOwnsKeyboard) return
     if (!ready) return
     if (!allowed()) {
         if (active) deactivate()

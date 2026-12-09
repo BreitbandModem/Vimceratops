@@ -14,6 +14,52 @@ import {
 } from "./vim/modes"
 import { Mode } from "./state"
 
+/** Guest contexts whose keys can be extended by Tridactyl's external binding
+ * maps. Operator and char are transient and stay guest-only for now. */
+export type ExternalContext = "normal" | "visual" | "visualline"
+const EXTERNAL_CONTEXTS: ExternalContext[] = [
+    "normal",
+    "visual",
+    "visualline",
+]
+
+/** Canonical keys fetched from Tridactyl, per guest mode. Kept separate from
+ * user overrides so a deactivate/re-activate can clear and refetch them
+ * without touching the user's maps. */
+let externalBindings: Partial<Record<ExternalContext, string[]>> = {}
+
+/** Merge the external keys into a built mode map. They come last so a
+ * Tridactyl binding overrides an exact guest binding; prefixes participate in
+ * the normal matcher either way. */
+function withExternalBindings(
+    mode: Mode,
+    maps: Record<string, string>,
+): Record<string, string> {
+    const keys = externalBindings[mode as ExternalContext]
+    if (!keys?.length) return maps
+    const merged = { ...maps }
+    for (const key of keys)
+        merged[key] = `tridactyl.runbinding ${mode} ${key}`
+    return merged
+}
+
+/** Replace the external binding cache and rebuild the affected maps. Passing
+ * an empty object removes every synthetic entry. */
+export function setExternalBindings(
+    bindings: Partial<Record<Mode, string[]>> = {},
+): void {
+    externalBindings = {}
+    for (const context of EXTERNAL_CONTEXTS) {
+        const keys = bindings[context]
+        if (!Array.isArray(keys)) continue
+        const valid = keys.filter(
+            (key): key is string => typeof key === "string" && !!key,
+        )
+        if (valid.length) externalBindings[context] = valid
+    }
+    buildModeKeymaps()
+}
+
 /** Guest-only additions to the engine maps. Tridactyl host hints are a guest
  * feature, not an engine command, so they live here rather than in
  * `vim/modes.ts`. */
@@ -119,13 +165,22 @@ function withOverrides(
 
 function buildModeKeymaps(): void {
     modeKeymaps.normal = buildKeymap(
-        withOverrides(normalMaps, settings.keymaps.normal),
+        withExternalBindings(
+            "normal",
+            withOverrides(normalMaps, settings.keymaps.normal),
+        ),
     )
     modeKeymaps.visual = buildKeymap(
-        withOverrides(guestVisualMaps, settings.keymaps.visual),
+        withExternalBindings(
+            "visual",
+            withOverrides(guestVisualMaps, settings.keymaps.visual),
+        ),
     )
     modeKeymaps.visualline = buildKeymap(
-        withOverrides(guestVisualLineMaps, settings.keymaps.visualline),
+        withExternalBindings(
+            "visualline",
+            withOverrides(guestVisualLineMaps, settings.keymaps.visualline),
+        ),
     )
     modeKeymaps.operator = buildKeymap(
         withOverrides(editorOperatorMaps, settings.keymaps.operator),
@@ -148,7 +203,10 @@ const defaultNormalMaps = { ...normalMaps }
 
 export function rebuildNormalKeymap(): void {
     modeKeymaps.normal = buildKeymap(
-        withOverrides(normalMaps, settings.keymaps.normal),
+        withExternalBindings(
+            "normal",
+            withOverrides(normalMaps, settings.keymaps.normal),
+        ),
     )
 }
 

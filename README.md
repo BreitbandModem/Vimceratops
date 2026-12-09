@@ -62,15 +62,16 @@ Working:
 
 Verified in this repo:
 
-- 264 unit tests pass (`npm test`).
+- 279 unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
   58 suites / 304 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
-- The same checks plus the real host-hint round trip pass with the newest
-  patched Tridactyl artifact installed in the same profile, using the real
-  `:unbindurl` coexistence path (`npm run e2e:tridactyl`).
+- The same checks plus the real host-hint round trip and a Slack-like external
+  binding pass with the newest patched Tridactyl artifact installed in the same
+  profile, using the real `:unbindurl` coexistence path
+  (`npm run e2e:tridactyl`).
 - Confirmed working on real Notion (`notion.com`) by the maintainer.
 
 Not done yet:
@@ -135,14 +136,31 @@ cannot disagree with the Vimceratops badge. The guest badge (bottom right) is
 authoritative while editing. `npm run e2e:tridactyl` runs the smoke test with a
 Tridactyl artifact installed.
 
-The optional host interface (`ping`, `mode`, `unfocus`, `hint`) for
-deterministic handoff and Tridactyl hints is implemented on the local
-Tridactyl fork and described in
+The optional host interface (`ping`, `mode`, `unfocus`, `hint`, `bindings`,
+`runbinding`) for deterministic handoff and Tridactyl hints is implemented on
+the local Tridactyl fork and described in
 [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). In visual and visual-line
 mode, `f` asks Tridactyl for hints and restores the editor, selection and mode
 afterwards. Without a patched Tridactyl the key is a no-op with a one-time
 notice. The unbind above remains required because Vimceratops still owns
 `Escape` in editable fields.
+
+You can also add site-specific Tridactyl bindings that run while Vimceratops
+owns the keyboard. Configure them in Tridactyl's `external*` maps; the guest
+fetches the key list when an editor activates and asks Tridactyl to run the
+matching binding. Command strings stay in Tridactyl. For example, make visual
+`f` hint only Slack's text-formatting buttons:
+
+```vim
+bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c-texty_button"
+```
+
+Normal-mode `f` still performs find-char, because the binding is scoped to
+`externalvisualmaps`. `externalmaps` is the shared namespace; add
+`externalnormalmaps` or `externalvisuallinemaps` for the other guest contexts.
+Changing these binds while an editor stays focused is picked up on the next
+reload or refocus. These maps are a grant to registered clients, so keep
+sensitive bindings out of them.
 
 ## Google Docs (accessibility mode)
 
@@ -363,7 +381,7 @@ src/keymaps.ts       default normal/visual/line/operator maps
 src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
 src/router.ts        command metadata, registers, mode transitions
 src/host.ts          optional Tridactyl host client and release sequence
-src/host_hint.ts     visual-mode hint round trip and selection restore
+src/host_action.ts   host hint/binding round trip and selection restore
 src/selection.ts     direction-aware editor selection snapshots
 src/commandline.ts   top-frame / and ? prompt and iframe channel
 src/ui.ts            mode badge, transient notices, cross-frame status channel

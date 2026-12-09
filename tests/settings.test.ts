@@ -275,6 +275,7 @@ describe("validateKeymapCommand", () => {
         "prompt_search forward",
         "composite vim.forward_char ; mode insert",
         "tridactyl.hint",
+        "tridactyl.runbinding visual f",
         "",
     ])("accepts %s", command => {
         expect(validateKeymapCommand(command)).toBeNull()
@@ -286,4 +287,12 @@ describe("validateKeymapCommand", () => {
             expect(validateKeymapCommand(command)).not.toBeNull()
         },
     )
+
+    test.each([
+        "tridactyl.runbinding visual",
+        "tridactyl.runbinding visual a b",
+        "tridactyl.runbinding ../visual f",
+    ])("rejects malformed host dispatch %s", command => {
+        expect(validateKeymapCommand(command)).not.toBeNull()
+    })
 })

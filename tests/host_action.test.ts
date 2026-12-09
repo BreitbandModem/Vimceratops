@@ -1,12 +1,6 @@
-/** Host-hint orchestration: suspend, hint, restore. */
+/** Host-action orchestration: suspend, run, restore. */
 
-jest.mock("../src/host", () => ({
-    pingHost: jest.fn(),
-    requestHostHint: jest.fn(),
-}))
-
-import { pingHost, requestHostHint } from "../src/host"
-import { runHostHint } from "../src/host_hint"
+import { runHostAction } from "../src/host_action"
 import { textarea } from "./test_helpers"
 import {
     LineSelection,
@@ -16,40 +10,28 @@ import {
     snapshotLineSelection,
 } from "../src/vim/visual"
 
-const ping = jest.mocked(pingHost)
-const hint = jest.mocked(requestHostHint)
-
 beforeEach(() => {
-    ping.mockReset()
-    hint.mockReset()
     document.body.innerHTML = ""
 })
 
-test("restores the selection and mode after a cancelled hint", async () => {
+test("restores the selection and mode after a host action", async () => {
     const editor = textarea("alpha beta", 8, 2, "backward")
-    hint.mockImplementation(async () => {
-        // Tridactyl focuses its target and the browser drops the source
-        // selection while hint mode is active.
-        editor.setSelectionRange(0, 0)
-        return { status: "cancelled" }
-    })
-    ping.mockResolvedValue(true)
 
     const setSuspended = jest.fn()
     const setMode = jest.fn()
-    const onUnavailable = jest.fn()
 
-    await runHostHint({
+    await runHostAction({
         editor,
         mode: "visual",
+        run: async () => {
+            // Tridactyl focuses its target and the browser drops the source
+            // selection while the action is active.
+            editor.setSelectionRange(0, 0)
+        },
         setSuspended,
         setMode,
-        onUnavailable,
     })
 
-    expect(ping).toHaveBeenCalled()
-    expect(hint).toHaveBeenCalled()
-    expect(onUnavailable).not.toHaveBeenCalled()
     expect(setSuspended.mock.calls).toEqual([[true], [false]])
     expect(setMode).toHaveBeenCalledWith("visual")
     expect(editor.selectionStart).toBe(2)
@@ -57,42 +39,59 @@ test("restores the selection and mode after a cancelled hint", async () => {
     expect(editor.selectionDirection).toBe("backward")
 })
 
-test("restores the selection when the host is unavailable", async () => {
+test("restores the selection when the action declines to run", async () => {
     const editor = textarea("alpha", 1, 4)
-    ping.mockResolvedValue(false)
 
-    const onUnavailable = jest.fn()
     const setSuspended = jest.fn()
-    await runHostHint({
+    await runHostAction({
         editor,
         mode: "visual",
+        run: async () => undefined,
         setSuspended,
         setMode: jest.fn(),
-        onUnavailable,
     })
 
-    expect(onUnavailable).toHaveBeenCalled()
-    expect(hint).not.toHaveBeenCalled()
     expect(setSuspended.mock.calls).toEqual([[true], [false]])
+    expect(editor.selectionStart).toBe(1)
+    expect(editor.selectionEnd).toBe(4)
+})
+
+test("restores and clears suspension when the action throws", async () => {
+    const editor = textarea("alpha", 1, 4)
+    const setSuspended = jest.fn()
+    const setMode = jest.fn()
+
+    await expect(
+        runHostAction({
+            editor,
+            mode: "visual",
+            run: async () => {
+                editor.setSelectionRange(0, 0)
+                throw new Error("host failed")
+            },
+            setSuspended,
+            setMode,
+        }),
+    ).rejects.toThrow("host failed")
+
+    expect(setSuspended.mock.calls).toEqual([[true], [false]])
+    expect(setMode).toHaveBeenCalledWith("visual")
     expect(editor.selectionStart).toBe(1)
     expect(editor.selectionEnd).toBe(4)
 })
 
 test("does not restore into an editor that was replaced", async () => {
     const editor = textarea("alpha", 1, 4)
-    ping.mockImplementation(async () => {
-        editor.remove()
-        return true
-    })
-    hint.mockResolvedValue({ status: "cancelled" })
 
     const setMode = jest.fn()
-    await runHostHint({
+    await runHostAction({
         editor,
         mode: "visual",
+        run: async () => {
+            editor.remove()
+        },
         setSuspended: jest.fn(),
         setMode,
-        onUnavailable: jest.fn(),
     })
 
     expect(setMode).not.toHaveBeenCalled()

@@ -1,6 +1,6 @@
 # Next steps — Vimceratops
 
-Snapshot: 2026-12-06; Tridactyl host API design added 2026-12-08. This is the
+Snapshot: 2026-12-09; Tridactyl external bindings added 2026-12-09. This is the
 handover/roadmap for the standalone Vim editor extension at
 `~/git/vimceratops`.
 
@@ -17,14 +17,17 @@ source of truth for AMO signing and the permanent extension ID.
 Verified in the repo:
 
 - TypeScript clean (`npm run typecheck`).
-- **264/264** unit tests (`npm test`).
+- **279/279** unit tests (`npm test`).
 - **58/58 e2e suites, 304/304 tests** (`npm run test:e2e`), including the
   real ProseMirror/Quill/Slate sandboxes, iframes, shadow roots, hostile
   fixtures, yanks and the commandline.
 - **16/16** package smoke checks (`npm run e2e`).
-- **18/18** coexistence smoke checks with the newest Tridactyl artifact
-  installed, including the real host-hint round trip and its insert/input
-  `<Escape>` unbound (`node tests/smoke.cjs --tridactyl`).
+- **19/19** coexistence smoke checks with the newest Tridactyl artifact
+  installed, including the real host-hint round trip, a Slack-like external
+  binding that hints only its formatting buttons, and insert/input `<Escape>`
+  unbound (`node tests/smoke.cjs --tridactyl`).
+- Tridactyl's own **871/871** unit tests, typecheck, build and zip pass on the
+  `feature/external-api` branch.
 - `web-ext lint` clean.
 - The built zip ships `LICENSE` and `NOTICE.md`.
 
@@ -70,11 +73,12 @@ Known limitations and accepted trade-offs:
 - Default (canvas) Google Docs is unsupported.
 - The recommended rc hides Tridactyl's insert/input indicator so it cannot
   disagree with the guest badge. The static global Escape unbind remains. The
-  narrow Tridactyl host API (`ping`, `mode`, `unfocus`, `hint`) is implemented
-  on the local fork branch `feature/external-api`; it replaces the
-  blur-based release and adds host hints. A claim/stand-down protocol remains
-  deferred, because current evidence does not justify its persistent ownership
-  state.
+  narrow Tridactyl host API (`ping`, `mode`, `unfocus`, `hint`, `bindings`,
+  `runbinding`) is implemented on the local fork branch
+  `feature/external-api`; it replaces the blur-based release, adds host hints,
+  and lets site-specific Tridactyl external bindings run while the guest owns
+  the keyboard. A claim/stand-down protocol remains deferred, because current
+  evidence does not justify its persistent ownership state.
 - Firefox-only: `openOrClosedShadowRoot`, the page-realm synthetic-key
   dispatcher and MV2 manifest need a platform layer for Chromium.
 - The production bundle resolves `./testhook` to a no-op module, so it has no
@@ -228,25 +232,33 @@ Vimceratops is the first client. The interface types live in
 `src/interop/external_api.integration.test.ts` is the usage template.
 
 Implemented on the local Tridactyl fork branch `feature/external-api`
-(based on `master`), with the guest side in `src/host.ts`, `src/host_hint.ts`
+(based on `master`), with the guest side in `src/host.ts`, `src/host_action.ts`
 and `src/selection.ts`:
 
 1. The fork exposes a versioned external interface: `ping`, `mode <string>`,
-   `unfocus` and `hint`. It validates `sender.id` against the permanent
-   Vimceratops ID, scopes the call to the sender's tab, and runs it in the top
-   frame. `js`, `native`, raw `composite` strings and `hint -F` are not
-   exposed.
+   `unfocus`, `hint`, `bindings` and `runbinding`. It validates `sender.id`
+   against the permanent Vimceratops ID, scopes the call to the sender's tab,
+   and runs it in the top frame. `js`, `native`, raw `composite` strings and
+   `hint -F` are not exposed.
 2. `mode` and `unfocus` stay vanilla. The client composes them; every call
    returns post-state (`ok`, `mode`, `editable`, `hintActive`).
 3. `f` in `visual`/`visualline` runs Tridactyl hint mode, awaits
    selection/cancel, then restores the source editor, selection direction,
    visual-line state and visual mode. The guest suspends its key/focus/mouse
-   handlers while hint mode owns the keyboard.
-4. Release uses `unfocus` + `mode normal` (after blurring the exact editor and
+   handlers while the host owns the keyboard.
+4. `bindings` returns canonical keys from Tridactyl's `externalmaps` and
+   `external<context>maps`; `runbinding` resolves a context and key against the
+   user's maps and runs the command. No command text crosses the channel. The
+   guest merges the keys after its own overrides, so external exact bindings
+   win and normal-mode `f` remains find-char when only `externalvisualmaps.f`
+   is set. Cached keys refresh on activation and clear on deactivate/release.
+5. Release uses `unfocus` + `mode normal` (after blurring the exact editor and
    the deep active element) and checks `editable` in the response.
-5. Tests cover protocol validation, sender rejection, tab scoping, the hint
+6. Tests cover protocol validation, sender rejection, tab scoping, key
+   canonicalisation/filtering, external-map precedence and execution, the hint
    lifecycle and guest selection restore/fallback. A real integration smoke
-   runs both extensions together.
+   runs both extensions together, including a Slack-like toolbar whose visual
+   `f` hints only the formatting buttons.
 
 Acceptance: `f` in visual/visualline opens Tridactyl hints; after selection or
 cancellation the source editor is focused with the same selection and mode;
@@ -353,8 +365,8 @@ Also decided:
   keys.
 - **Tridactyl interface**: adopt the narrow host API in
   [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md) (`ping`, `mode`,
-  `unfocus`, `hint`). Keep the static insert/input Escape unbind; no
-  claim/stand-down protocol.
+  `unfocus`, `hint`, `bindings`, `runbinding`). Keep the static insert/input
+  Escape unbind; no claim/stand-down protocol.
 
 Open:
 
@@ -403,7 +415,7 @@ src/keymaps.ts       normal/visual/line/operator maps
 src/target.ts        editable resolution, sensitive-field exclusion, iframes
 src/router.ts        command metadata, registers, mode transitions
 src/host.ts          optional Tridactyl host client and release sequence
-src/host_hint.ts     visual-mode hint round trip and selection restore
+src/host_action.ts   host hint/binding round trip and selection restore
 src/selection.ts     direction-aware editor selection snapshots
 src/commandline.ts   / and ? prompt, incl. the iframe-to-top channel
 src/ui.ts            badge, transient notices, cross-frame status

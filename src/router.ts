@@ -15,15 +15,28 @@ import * as ui from "./ui"
 import { recordTestClip } from "./testhook"
 import { openCommandline } from "./commandline"
 
-/** The optional Tridactyl hint command is wired in by content.ts, which owns
- * the suspension flag and the key/focus listeners. Router tests can leave it
- * unset. */
-let hostHintHandler: (() => Promise<void>) | null = null
+/** An action owned by the optional Tridactyl host. The default visual-map
+ * hint and Tridactyl's external bindings share the same lifecycle. */
+export type HostAction =
+    | { kind: "hint" }
+    | { kind: "binding"; context: string; key: string }
 
-export function setHostHintHandler(
-    handler: (() => Promise<void>) | null,
+/** Wired in by content.ts, which owns the keyboard-suspension flag and the
+ * key/focus listeners. Router tests can leave it unset. */
+let hostActionHandler: ((action: HostAction) => Promise<void>) | null = null
+
+export function setHostActionHandler(
+    handler: ((action: HostAction) => Promise<void>) | null,
 ): void {
-    hostHintHandler = handler
+    hostActionHandler = handler
+}
+
+async function runHostAction(action: HostAction): Promise<void> {
+    if (!hostActionHandler) {
+        console.warn("[vimceratops] Tridactyl host actions are unavailable")
+        return
+    }
+    await hostActionHandler(action)
 }
 
 export function setMode(next: Mode): void {
@@ -217,11 +230,16 @@ export async function dispatchExstr(exstr: string, count = 1): Promise<void> {
         return
     }
     if (name === "tridactyl.hint") {
-        if (!hostHintHandler) {
-            console.warn("[vimceratops] Tridactyl host hint is not available")
+        await runHostAction({ kind: "hint" })
+        return
+    }
+    if (name === "tridactyl.runbinding") {
+        const [context, key] = args
+        if (!context || !key) {
+            console.warn("[vimceratops] tridactyl.runbinding needs a context and a key")
             return
         }
-        await hostHintHandler()
+        await runHostAction({ kind: "binding", context, key })
         return
     }
     if (name.startsWith("vim.")) {

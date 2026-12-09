@@ -246,10 +246,20 @@ async function main() {
             ["--mode=input", "<Escape>"],
             ["--mode=input", "<C-[>"],
           ]) await cmds.unbindurl("127.0.0.1", mode, key);
+          await cmds.bind(
+            "--mode=externalvisual",
+            "f",
+            "hint",
+            "-J",
+            "-c",
+            ".slack-format-button",
+          );
           return true;
         })()
       `)
-      console.log("Tridactyl: unbound insert/input Escape for 127.0.0.1")
+      console.log(
+        "Tridactyl: unbound insert/input Escape for 127.0.0.1 and bound externalvisual f",
+      )
     }
 
     await driver.installAddon(EXTENSION, true)
@@ -553,7 +563,7 @@ async function main() {
         await send("v")
         await waitMode("visual")
       }
-      const hintButtonLabel = async () => {
+      const hintLabels = async () => {
         await driver.wait(
           () =>
             exec(
@@ -563,7 +573,7 @@ async function main() {
           "Tridactyl hints did not appear",
         )
         return exec(
-          'return document.querySelector(".TridactylHintBUTTON")?.textContent ?? null',
+          'return [...document.querySelectorAll(".TridactylHint")].map(el => el.textContent)',
         )
       }
       const hintsGone = () =>
@@ -580,34 +590,81 @@ async function main() {
           throw new Error(`focus did not return to #area: ${JSON.stringify(active)}`)
       }
 
-      await check("Tridactyl hint selects a target and restores visual", async () => {
+      await check("external visual f hints only the formatting buttons", async () => {
         await enterVisualSelection()
+        await exec(
+          "delete document.body.dataset.formatClicked; delete document.body.dataset.otherClicked; return true",
+        )
+        // Tridactyl hints only in-viewport elements; the fixture puts the
+        // toolbar below the textarea so both buttons need to be visible.
+        await exec(
+          'document.querySelector("#slack-toolbar").scrollIntoView({ block: "center" }); return true',
+        )
+        await sleep(200)
         await send("f")
-        const label = await hintButtonLabel()
-        if (!label) throw new Error("no hint label for the button")
-        await sendPaused([...label], 80)
+        const labels = await hintLabels()
+        if (labels.length !== 2)
+          throw new Error(
+            `expected 2 formatting hints, got ${labels.length}: ${JSON.stringify(labels)}`,
+          )
+        if (labels.some((label) => !label))
+          throw new Error(`missing hint label: ${JSON.stringify(labels)}`)
+        await sendPaused([...labels[0]], 80)
         await driver.wait(
-          () => exec('return document.body.dataset.hintClicked === "1"'),
+          () => exec("return document.body.dataset.formatClicked != null"),
           5000,
-          "the hint action did not click the button",
+          "the formatting hint did not click its button",
         )
         await driver.wait(hintsGone, 5000, "hints did not close")
+        const format = await exec(
+          "return document.body.dataset.formatClicked ?? null",
+        )
+        if (!["bold", "italic"].includes(format))
+          throw new Error(`wrong formatting button clicked: ${format}`)
+        if (await exec("return document.body.dataset.otherClicked ?? null"))
+          throw new Error("the non-formatting button was clicked")
         await selectionRestored(2, 8)
-        return `hint ${label} clicked the button`
+        return `hint ${labels[0]} clicked ${format}`
       })
 
-      await check("Escape cancels a Tridactyl hint and restores visual", async () => {
+      await check("Escape cancels an external hint and restores visual", async () => {
         await enterVisualSelection()
+        await exec(
+          "delete document.body.dataset.formatClicked; delete document.body.dataset.otherClicked; return true",
+        )
+        await exec(
+          'document.querySelector("#slack-toolbar").scrollIntoView({ block: "center" }); return true',
+        )
+        await sleep(200)
         await send("f")
-        const label = await hintButtonLabel()
-        if (!label) throw new Error("no hint label for the button")
+        const labels = await hintLabels()
+        if (labels.length !== 2)
+          throw new Error(
+            `expected 2 formatting hints, got ${labels.length}: ${JSON.stringify(labels)}`,
+          )
         await send(Key.ESCAPE)
         await driver.wait(hintsGone, 5000, "hints did not close on Escape")
         await sleep(100)
         await selectionRestored(2, 8)
-        if (await exec('return document.body.dataset.hintClicked ?? null'))
+        if (await exec("return document.body.dataset.formatClicked ?? null"))
           throw new Error("cancel clicked the hint target")
-        return `hint ${label} cancelled`
+        return `hint ${labels.join(",")} cancelled`
+      })
+
+      await check("normal-mode f still finds a character", async () => {
+        await driver.get(url)
+        await click("#area")
+        await waitMode("insert")
+        await send(Key.ESCAPE)
+        await waitMode("normal")
+        await setTextareaCaret("#area", 0)
+        await sendPaused(["f", "t"])
+        await driver.wait(
+          async () => (await selectionOf("#area")).start === 4,
+          5000,
+          "normal-mode f did not find the first t",
+        )
+        return "f t moved the caret to 4"
       })
     }
   } finally {

@@ -16,6 +16,7 @@ The defaults live in [`src/keymaps.ts`](src/keymaps.ts) and
 | `mode insert` | Enter insert mode. Also `normal`, `visual`, `visualline`, `operator`, `char`. |
 | `prompt_search forward` | Open the `/` prompt; `backward` opens `?`. |
 | `tridactyl.hint` | Run Tridactyl's hint mode from visual/visual-line mode (`f`), then restore the editor and selection. |
+| `tridactyl.runbinding <context> <key>` | Run the Tridactyl binding for `context`/`key`. The guest adds these for keys in Tridactyl's `external*` maps; normal user maps rarely need them. |
 | `composite a ; b` | Run several commands in sequence. |
 
 Map strings use `gg`, `<C-u>`, `<S-Tab>`, `i"` and so on. An empty command in
@@ -113,6 +114,17 @@ The default operator argument map is in
 `f` runs Tridactyl's hint mode when the host interface is available, then
 returns to the same selection and mode. Without Tridactyl it is a no-op with a
 one-time notice; normal-mode `f` remains find-char.
+
+To customise visual-mode hinting per site, bind `f` in Tridactyl's
+`externalvisualmaps` instead of the guest maps:
+
+```vim
+bindurl '^https://app\.slack\.com' --mode=externalvisual f hint -J -c "[data-qa='texty-formatting-button'], .c-texty_button"
+```
+
+The guest fetches those keys when an editor activates, runs the binding on
+`f`, and still restores the editor, selection and mode afterwards. See
+[`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md).
 
 | Command | Description |
 | --- | --- |

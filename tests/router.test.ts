@@ -13,7 +13,7 @@ import {
 } from "./test_helpers"
 
 const { state } = require("../src/state")
-const { runCommand } = require("../src/router")
+const { dispatchExstr, runCommand, setHostActionHandler } = require("../src/router")
 
 const writeText = jest.fn()
 
@@ -37,6 +37,29 @@ afterEach(() => {
     state.register = null
     state.editor = null
     document.body.innerHTML = ""
+    setHostActionHandler(null)
+})
+
+test("tridactyl.runbinding forwards its context and key to the host handler", async () => {
+    const handler = jest.fn(async () => undefined)
+    setHostActionHandler(handler)
+
+    await dispatchExstr("tridactyl.runbinding visual f")
+
+    expect(handler).toHaveBeenCalledWith({
+        kind: "binding",
+        context: "visual",
+        key: "f",
+    })
+})
+
+test("tridactyl.hint forwards a hint action", async () => {
+    const handler = jest.fn(async () => undefined)
+    setHostActionHandler(handler)
+
+    await dispatchExstr("tridactyl.hint")
+
+    expect(handler).toHaveBeenCalledWith({ kind: "hint" })
 })
 
 test("dd stores the deleted line and p pastes it back", async () => {

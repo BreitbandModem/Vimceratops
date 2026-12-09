@@ -1,6 +1,7 @@
 # Tridactyl bindings plan
 
-Status: design note. Option A is paused. Option B is the recommended direction.
+Status: implemented on the local Vimceratops and Tridactyl branches. Option A
+stays paused; Option B is the shipped direction.
 
 This document records two related ways to get site-specific and Tridactyl-native
 behaviour into Vimceratops:
@@ -9,10 +10,11 @@ behaviour into Vimceratops:
 - **Option B:** expose a dedicated external binding map that Vimceratops can
   dispatch keys into.
 
-The current generic Tridactyl external API (`ping`, `mode`, `unfocus`, `hint`)
-is already implemented on the Tridactyl branch `feature/external-api`. The guest
-side in Vimceratops already uses it for the visual-mode host hint and the
-release sequence. Neither option below is implemented yet.
+The current generic Tridactyl external API (`ping`, `mode`, `unfocus`, `hint`,
+`bindings`, `runbinding`) is implemented on the Tridactyl branch
+`feature/external-api`. The guest side in Vimceratops uses it for the
+visual-mode host hint, the release sequence, and user-configured external
+bindings. Option A below remains paused and is not implemented.
 
 ## Goals
 

@@ -44,6 +44,8 @@ export interface HostResponse {
     hintActive?: boolean
     status?: HostStatus
     target?: HintTarget
+    bindings?: Record<string, string[]>
+    handled?: boolean
 }
 
 export interface HostHintResult {
@@ -167,6 +169,41 @@ export async function requestHostHint(): Promise<HostHintResult> {
     return { status: "cancelled" }
 }
 
+/** Ask Tridactyl for the canonical keys in the requested external contexts.
+ * Only keys cross the channel; the commands stay in Tridactyl and are run by
+ * `requestHostRunBinding`. Any failure yields an empty map, so an old or
+ * missing host simply leaves the guest maps unchanged. */
+export async function fetchHostBindings(
+    contexts: string[],
+    timeoutMs = PING_TIMEOUT_MS,
+): Promise<Record<string, string[]>> {
+    if (!contexts.length) return {}
+    const response = await sendHostRequest("bindings", contexts, timeoutMs)
+    if (!response || response.ok !== true) return {}
+
+    const bindings: Record<string, string[]> = {}
+    for (const context of contexts) {
+        const keys = response.bindings?.[context]
+        if (Array.isArray(keys))
+            bindings[context] = keys.filter(
+                (key): key is string => typeof key === "string" && !!key,
+            )
+    }
+    return bindings
+}
+
+/** Ask Tridactyl to run the binding configured for `key` in `context`. There
+ * is no timeout: the host owns the keyboard until the binding, for example a
+ * hint, finishes. A stale key answers with `handled: false`. */
+export async function requestHostRunBinding(
+    context: string,
+    key: string,
+): Promise<{ handled: boolean }> {
+    const response = await sendHostRequest("runbinding", [context, key], 0)
+    if (!response || response.ok !== true) return { handled: false }
+    return { handled: response.handled === true }
+}
+
 /** Blur the editor and ask Tridactyl to enter normal mode. The blur happens
  * first so the current editor never keeps the host in insert. The host call
  * is best effort; the guest's own blur remains the fallback. */
@@ -198,7 +235,8 @@ export async function releaseToHost(editor: HTMLElement | null): Promise<void> {
 }
 
 /** Tridactyl's controller only hooks the top frame and same-origin frames.
- * A guest in a cross-origin frame would otherwise hint the top page. */
+ * A guest in a cross-origin frame would otherwise hint the top page, and the
+ * external binding namespace is likewise resolved in the top frame. */
 export function hostHintUsableHere(): boolean {
     if (IS_EMBEDDED) return false
     if (window.top === window) return true

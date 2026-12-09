@@ -3,10 +3,12 @@
 import {
     PING_TIMEOUT_MS,
     TRIDACTYL_IDS,
+    fetchHostBindings,
     hostHintUsableHere,
     pingHost,
     releaseToHost,
     requestHostHint,
+    requestHostRunBinding,
     resetHostCache,
     sendHostRequest,
 } from "../src/host"
@@ -97,6 +99,58 @@ test("hint reports selected, cancelled and unavailable", async () => {
     await expect(requestHostHint()).resolves.toEqual({
         status: "unavailable",
         error: "hint unavailable",
+    })
+})
+
+test("fetch bindings returns only known string keys per context", async () => {
+    sendMessage.mockResolvedValue({
+        ok: true,
+        bindings: {
+            normal: ["f", "gs", 3],
+            visual: ["f"],
+            visualline: [],
+        },
+    })
+    await expect(
+        fetchHostBindings(["normal", "visual", "visualline"]),
+    ).resolves.toEqual({
+        normal: ["f", "gs"],
+        visual: ["f"],
+        visualline: [],
+    })
+    expect(sendMessage.mock.calls[0][1]).toMatchObject({
+        command: "bindings",
+        args: ["normal", "visual", "visualline"],
+    })
+})
+
+test("fetch bindings is empty when the host is missing or unpatched", async () => {
+    sendMessage.mockRejectedValue(new Error("not installed"))
+    await expect(fetchHostBindings(["normal"])).resolves.toEqual({})
+
+    resetHostCache()
+    sendMessage.mockResolvedValue({ ok: false, error: "unknown command" })
+    await expect(fetchHostBindings(["normal"])).resolves.toEqual({})
+})
+
+test("runbinding forwards context and key and reports handled", async () => {
+    sendMessage.mockResolvedValue({ ok: true, handled: true })
+    await expect(requestHostRunBinding("visual", "f")).resolves.toEqual({
+        handled: true,
+    })
+    expect(sendMessage.mock.calls[0][1]).toMatchObject({
+        command: "runbinding",
+        args: ["visual", "f"],
+    })
+
+    sendMessage.mockResolvedValue({ ok: true, handled: false })
+    await expect(requestHostRunBinding("visual", "g")).resolves.toEqual({
+        handled: false,
+    })
+
+    sendMessage.mockResolvedValue({ ok: false, error: "no content script" })
+    await expect(requestHostRunBinding("visual", "f")).resolves.toEqual({
+        handled: false,
     })
 })
 
