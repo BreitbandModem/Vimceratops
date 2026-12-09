@@ -1,5 +1,6 @@
 import { vimCommandMeta, vimCommands } from "../src/vim/commands"
-import { normalMaps } from "../src/keymaps"
+import { modeKeymaps, normalMaps } from "../src/keymaps"
+import { matchKeymap } from "../src/keymap"
 import {
     editorOperatorMaps,
     editorVisualLineMaps,
@@ -29,4 +30,13 @@ test("every command with metadata exists in the Vim surface", () => {
     for (const command of Object.keys(vimCommandMeta))
         expect(typeof (vimCommands as Record<string, unknown>)[command])
             .toBe("function")
+})
+
+test("f starts a host hint in both visual modes", () => {
+    expect(matchKeymap(modeKeymaps.visual!, ["f"]).command).toBe(
+        "tridactyl.hint",
+    )
+    expect(matchKeymap(modeKeymaps.visualline!, ["f"]).command).toBe(
+        "tridactyl.hint",
+    )
 })

@@ -174,6 +174,51 @@ function hide(): void {
     syncFieldMode(null)
 }
 
+let noticeElement: HTMLDivElement | null = null
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+
+/** A short, non-interactive toast for one-time host-interface notices. It is
+ * deliberately separate from the mode badge: an unavailable host must not
+ * make the badge claim a mode the guest is not in. */
+export function notice(message: string): void {
+    if (!document.documentElement) return
+    if (!noticeElement || !noticeElement.isConnected) {
+        noticeElement = document.createElement("div")
+        noticeElement.id = "vimceratops-notice"
+        noticeElement.className = "vimceratops-notice"
+        noticeElement.style.cssText = [
+            "position:fixed",
+            "z-index:2147483647",
+            "font:600 11px ui-monospace,monospace",
+            "line-height:normal",
+            "letter-spacing:.06em",
+            "padding:5px 9px",
+            "border-radius:4px",
+            "background:#333",
+            "color:#fff",
+            "box-shadow:0 1px 4px rgba(0,0,0,.4)",
+            "white-space:nowrap",
+            "pointer-events:none",
+            "max-width:calc(100vw - 16px)",
+            "overflow:hidden",
+            "text-overflow:ellipsis",
+        ].join(";")
+        document.documentElement.appendChild(noticeElement)
+    }
+    const position = settings.badgePosition
+    const inset = "var(--vimceratops-badge-inset, 2px)"
+    noticeElement.style.left = position.includes("left") ? inset : "auto"
+    noticeElement.style.right = position.includes("right") ? inset : "auto"
+    noticeElement.style.top = position.includes("top") ? "28px" : "auto"
+    noticeElement.style.bottom = position.includes("bottom") ? "28px" : "auto"
+    noticeElement.textContent = message
+    noticeElement.style.display = "block"
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => {
+        if (noticeElement) noticeElement.style.display = "none"
+    }, 2500)
+}
+
 export function setActive(value: boolean): void {
     active = value
     if (!TOP) {

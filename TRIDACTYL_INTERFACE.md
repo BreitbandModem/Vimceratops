@@ -1,12 +1,14 @@
 # Tridactyl host interface
 
-Snapshot: 2026-12-08. Status: proposed; not implemented. The host side is
-expected to live in the local Tridactyl fork first; upstreaming it is a
-separate decision.
+Snapshot: 2026-12-08. Status: implemented on the local Tridactyl fork
+(`feature/external-api`); upstreaming it is a separate decision.
 
 This document defines the narrow external interface between Vimceratops (the
 guest) and Tridactyl (the host). It replaces the earlier claim/stand-down
 proposal for the current feature set.
+
+The API itself is generic: any client extension can register its manifest ID
+with Tridactyl and use the same four commands. Vimceratops is the first client.
 
 ## Purpose
 
@@ -56,25 +58,33 @@ remote command palette, or a general `excmd` endpoint.
 - Tridactyl listens with `browser.runtime.onMessageExternal` in its background
   script.
 - Firefox does not support `externally_connectable`, so Tridactyl must validate
-  the sender itself. Only `sender.id` equal to the permanent Vimceratops ID
-  `{12592dde-ffd-491c-bd88-4d144050e12f}` is accepted. A development ID can be
-  added behind a test/development setting, never enabled in a release build.
+  the sender itself. The host keeps an allowlist of registered client extension
+  IDs in `REGISTERED_CLIENTS`; this client uses the permanent Vimceratops ID
+  `{12592dde-4ffd-491c-bd88-4d144050e12f}`. No runtime-configured development
+  ID is provided: temporary Firefox add-ons use the manifest ID, and the
+  handler is tested with synthetic senders. A test-only build may compile in
+  another ID if that ever becomes necessary.
 - Messages are scoped to the sender's tab with `sender.tab.id`; a caller cannot
   choose another tab. Host commands run in the top frame of that tab, because
   that is where Tridactyl's controller lives. Tridactyl is not present in
   cross-origin child frames.
-- Envelopes are versioned and shape-checked: `api === "vimceratops"`,
+- Envelopes are versioned and shape-checked: `api === "tridactyl"`,
   `version === 1`, a known `command`, and a string array for `args` with a
   length cap. Unknown commands, versions, or argument types are rejected.
 - Unauthorized senders are ignored. The handler does not fall back to a
   different sender or tab.
 
 Tridactyl has more than one published ID depending on the build. The guest
-tries, in order or by configuration:
+tries this order:
 
+- `tridactyl.vim.fork@bidlingmeyer.dev.xpi` (local development fork)
 - `tridactyl.vim@cmcaine.co.uk` (stable AMO build)
 - `tridactyl.vim.betas@cmcaine.co.uk` (beta build)
 - `tridactyl.vim.betas.nonewtab@cmcaine.co.uk` (beta without new-tab page)
+
+The local development fork keeps its own manifest ID, so the guest must try
+it too. The order lives in `src/host.ts` and can be adjusted if a profile needs
+a different preference.
 
 ## API
 
@@ -84,7 +94,7 @@ Request:
 
 ```json
 {
-  "api": "vimceratops",
+  "api": "tridactyl",
   "version": 1,
   "command": "mode",
   "args": ["normal"]
@@ -108,20 +118,25 @@ active element. On failure, `ok` is false and `error` describes the reason.
 
 ### `ping`
 
-No arguments. Returns capabilities and version:
+No arguments. Returns capabilities, version and the current Tridactyl mode:
 
 ```json
 {
   "ok": true,
-  "api": "vimceratops",
+  "api": "tridactyl",
   "version": 1,
-  "commands": ["mode", "unfocus", "hint"]
+  "commands": ["ping", "mode", "unfocus", "hint"],
+  "mode": "normal"
 }
 ```
 
-The guest uses this for feature detection and fallback. A missing Tridactyl,
+The `mode` field is the current content mode (`normal`, `insert`, `hint`,
+`ignore`, etc.). The guest uses `ping` for feature detection and fallback. A
+missing Tridactyl,
 an unpatched Tridactyl, or a disabled/superignored tab must fail this call
-rather than blocking the editor.
+rather than blocking the editor. `ping` is therefore forwarded to the
+top-frame content script like every other command; answering it in the
+background alone would report success in a superignored tab.
 
 ### `mode X`
 
@@ -143,7 +158,7 @@ Calls Tridactyl's existing `mode` command with the string `X`.
 Example:
 
 ```json
-{ "api": "vimceratops", "version": 1, "command": "mode", "args": ["normal"] }
+{ "api": "tridactyl", "version": 1, "command": "mode", "args": ["normal"] }
 ```
 
 ### `unfocus`
@@ -152,12 +167,14 @@ Calls Tridactyl's existing `unfocus` command. No arguments.
 
 - Blurs Tridactyl's deep active element.
 - Resets Tridactyl hint state.
-- Does not change the mode itself.
+- In the current implementation the hint reset also sets `contentState.mode`
+  to `normal`; the explicit `mode normal` in the release sequence keeps the
+  client's intent clear and remains correct.
 
 Example:
 
 ```json
-{ "api": "vimceratops", "version": 1, "command": "unfocus", "args": [] }
+{ "api": "tridactyl", "version": 1, "command": "unfocus", "args": [] }
 ```
 
 ### `hint`
@@ -170,7 +187,15 @@ cancelled. No arguments in version 1.
 - It returns after the selected hint's action has run.
 - Cancellation (Escape/`hint.reset`) and "no hint targets" both resolve with
   `status: "cancelled"`.
-- The result must be serializable. Do not return a DOM element.
+- A hint is rejected with `ok: false` while another hint is already active.
+- The result must be serializable. Do not return a DOM element. The value the
+  vanilla `hint` command resolves with is the selected action's return value;
+  the content handler reports `selected` for any non-empty value and includes
+  `target` only when that value is an element. Actions that return `undefined`
+  are still `selected`, just without a `target`.
+- Transport failures and thrown errors are reported as `ok: false` with an
+  `error`. `status: "unavailable"` is the guest-side result when the host
+  cannot be reached; it is not a normal host response.
 
 Example response:
 
@@ -185,7 +210,8 @@ Example response:
 }
 ```
 
-`status` is one of `selected`, `cancelled` or `unavailable`. `target` is
+`status` is `selected` or `cancelled` in a successful host response; the
+guest synthesizes `unavailable` when the host cannot be reached. `target` is
 present only for `selected`, and only for fields that are safe to serialize.
 The raw element may be used inside Tridactyl to perform the action, but it is
 not sent over the message channel.
@@ -197,6 +223,12 @@ accepts no hint arguments so that no callback/eval path exists.
 
 ### Hint from visual mode
 
+Tridactyl's controller is top-frame only and hooks same-origin frames. A guest
+in a cross-origin frame must not call `hint`: the request would hint the top
+page, not the editor's frame. The guest should keep the existing visual state
+and show a one-time notice instead. Release can still run, because the guest
+blurs its own editor before asking the host.
+
 1. Map `f` in `visual` and `visualline` to a guest command such as
    `tridactyl.hint`. Normal-mode `f` remains find-char.
 2. Before calling `hint`, snapshot:
@@ -207,13 +239,16 @@ accepts no hint arguments so that no callback/eval path exists.
    - the guest mode (`visual` or `visualline`);
    - the visual-line state where applicable.
 3. Set a `hostHint` suspension flag. While it is set, the guest must not parse
-   keys, swallow hint labels, or deactivate on focus/mouse events. The guest
-   should keep focus in the editor so the live selection survives; Tridactyl's
-   window-level hint listener still receives the keys.
+   keys or deactivate on focus/mouse events. The guest should keep focus in the
+   editor so the live selection survives; Tridactyl's window-level hint
+   listener still receives the keys. A key that would edit text may be
+   `preventDefault`ed without `stopPropagation`: Tridactyl still observes it,
+   but the editor cannot type during the asynchronous hint startup.
 4. Await `hint`.
 5. On `selected`, `cancelled`, `unavailable` or an error, clear the flag. If
    the source editor is still connected, focus it, restore the saved selection,
-   and restore the saved mode. Do not call `focusinput`.
+   restore the visual-line state, and restore the saved mode. Do not call
+   `focusinput`.
 
 Tridactyl's hint action may focus the clicked target or blur the editor; the
 guest's saved selection and focus restore are what make the round trip safe.
@@ -223,8 +258,9 @@ If the editor has been replaced or the tab navigated, skip restoration.
 
 Recommended sequence:
 
-1. The guest blurs its exact editor (`state.editor`). This is a fallback for
-   wrappers that defeat `unfocus` (for example some Notion overlays).
+1. The guest blurs its exact editor (`state.editor`) and the deep active
+   element. This is a fallback for wrappers that defeat `unfocus` (for example
+   some Notion overlays).
 2. Call `unfocus`.
 3. Call `mode normal`.
 4. Inspect the post-state. If `editable` is still true, the handoff did not
@@ -243,53 +279,70 @@ the existing `bind`/`mode` model.
 
 ## Tridactyl implementation sketch
 
-- Add a small interop module (`src/interop/vimceratops.ts` or equivalent) and
-  register it from `background.ts`.
-- The background handler validates `sender.id`, envelope, version and command.
-  It forwards to the top frame with `browser.tabs.sendMessage(tabId, ..., {
-  frameId: 0 })`.
-- Add a dedicated tab message type (for example `vimceratops_host`) to
+- `src/interop/external_api_types.ts` holds the request/response types and
+  protocol constants (`api: "tridactyl"`, version 1, command list). This is the
+  file a client can read as the interface definition. A brief usage guide
+  lives in `src/interop/README.md`.
+- `src/interop/external_api.ts` holds command/argument validation, safe target
+  serialization and the `REGISTERED_CLIENTS` allowlist. Add a client's manifest
+  ID there; unauthorized senders are ignored.
+- `src/interop/external_api_background.ts` registers the
+  `browser.runtime.onMessageExternal` listener from `background.ts`. It checks
+  `sender.id`, validates the envelope, forwards to the top frame with
+  `browser.tabs.sendMessage(tabId, ..., { frameId: 0 })`, and returns the
+  content response.
+- `src/interop/external_api_content.ts` invokes the vanilla `mode`, `unfocus`
+  and `hint` implementations and returns the post-state. `content.ts`
+  registers it only after the `superignore` check, so a disabled tab cannot
+  answer. The listener returns a Promise from `browser.runtime.onMessage`
+  rather than deferring `sendResponse`; the existing messaging helper does not
+  propagate asynchronous responses.
+- A dedicated `external_api_command` tab message type is declared in
   `src/lib/messaging.ts`.
-- In the content script, invoke the vanilla `mode`, `unfocus` and `hint`
-  implementations, then return the post-state. A helper reads
-  `contentState.mode`, `isTextEditable(activeElement())` and
-  `contentState.mode === "hint"`.
-- For `hint`, wrap the returned element in a serializable descriptor before
+- For `hint`, wrap the returned value in a serializable descriptor before
   sending the response.
-- Optionally add Vimceratops to `src/lib/extension_info.ts`'s
+- Optionally add a client to `src/lib/extension_info.ts`'s
   `KNOWN_EXTENSIONS` for the reverse direction later.
 - Tests: unauthorized sender rejected; `js`/`native`/unknown commands
   rejected; `mode`/`unfocus` post-state; `hint` selected, cancelled and
-  no-targets; tab close/navigation; no content script.
+  no-targets; tab close/navigation; no content script. A client-facing
+  integration test calls `browser.runtime.sendMessage` with the documented
+  envelope and serves as a usage template.
 
 ## Vimceratops implementation sketch
 
-- Add `src/host.ts`: Tridactyl ID list, `ping`, `mode`, `unfocus`, `hint`,
-  envelope/response types and a small request timeout for `ping`.
-- Add a guest command such as `tridactyl.hint` to `dispatchExstr` and the
-  keymap command validator. Update `COMMANDS.md` with the user-facing command.
-- Add `f` to the visual and visual-line maps, with a setting or automatic
-  fallback when the interface is unavailable. A no-op with a one-time notice
-  is better than breaking the existing visual maps.
+- `src/host.ts`: Tridactyl ID list, `ping`, `mode`, `unfocus`, `hint`,
+  envelope/response types, a small request timeout for `ping`, and the
+  `releaseToHost` sequence.
+- `src/host_hint.ts`: the visual-mode round trip. It snapshots, suspends,
+  awaits the host, and restores the source editor and mode.
+- `src/selection.ts`: direction-aware snapshots for text fields and
+  contenteditable editors. `src/vim/visual.ts` exposes matching
+  snapshot/restore helpers for the internal visual-line state.
+- Add the `tridactyl.hint` command to `dispatchExstr` and the keymap command
+  validator. Update `COMMANDS.md` with the user-facing command.
+- Add `f` to the visual and visual-line maps. The guest-only map additions
+  live in `src/keymaps.ts`; an unavailable host is a no-op with a one-time
+  notice, not a broken map.
 - Add the `hostHint` suspension checks at the top of `onKeyDown`,
-  `onKeyPress`, `focusin`, `focusout` (including its timer), `mousedown` and
-  `mouseup`.
-- Add selection snapshot/restore helpers. The search prompt's existing
-  `cloneRange` path in `src/router.ts` is a starting point, but visual mode
-  needs direction-aware restore (`setBaseAndExtent`), not only a cloned range.
+  `onKeyPress`, `focusin`, `focusout` (including its timer), `mousedown`,
+  `mouseup`, `activateIfFocused` and the settings-change activation path.
 - Use the release sequence for `escapeReleases` instead of the current
-  `document.activeElement.blur()` path, with the current blur as fallback.
-- Tests: unit tests for snapshot/restore and unavailable-host fallback; e2e
-  with a patched Tridactyl artifact for hint selection, cancellation,
-  selection/mode restoration, release and no double key handling.
+  `document.activeElement.blur()` path. The guest blur remains the fallback.
+- Tests: unit tests for snapshot/restore and unavailable-host fallback; a
+  real integration smoke against a patched Tridactyl artifact for hint
+  selection, cancellation, selection/mode restoration, release and no double
+  key handling.
 
 ## Compatibility and limitations
 
 - **Cross-origin iframes.** Tridactyl's controller is top-frame only and hooks
-  same-origin iframes. A guest in a cross-origin iframe can call the API, but
-  hint keys in that frame will not reach Tridactyl. Same-origin iframes and
-  the top frame work. A future `all_frames` Tridactyl build or a guest hint
-  fallback would be needed for cross-origin editors.
+  same-origin iframes. A guest in a cross-origin iframe must not start a host
+  hint, because the request would target the top page; the guest keeps its
+  visual state and shows a one-time notice. Release still works because the
+  guest blurs its own editor first. Same-origin iframes and the top frame work.
+  A future `all_frames` Tridactyl build or a guest hint fallback would be
+  needed for cross-origin editors.
 - **User activation.** Starting hint through the background is asynchronous.
   Tridactyl's `hintautoselect` can auto-click a single hint after the keydown
   gesture has ended. Most link actions still work; if a particular action
@@ -352,11 +405,17 @@ than a bidirectional claim/release state machine.
 ## Open questions
 
 - Should `hint` accept a small allowlist of safe flags such as `-b` later?
-- Should `mode` enforce a type/length only, or document a semantic subset?
-  Version 1 keeps vanilla behaviour and reports the resulting mode.
-- Should the guest mapping for `f` be on by default or behind a setting?
-- Which Tridactyl IDs should the guest try automatically, and in what order?
 - Is a structured composite (validated command list, not a raw string) worth
   adding for atomic release, or are the two calls sufficient?
-- What should the guest do in a cross-origin iframe: no-op, notice, or use its
-  own hint implementation once Phase 8 exists?
+
+Decided for version 1:
+
+- `mode` keeps vanilla behaviour: a type/length check only, then report the
+  resulting mode.
+- The `f` mapping in `visual`/`visualline` is on by default. An unavailable or
+  cross-origin host is a no-op with a one-time notice; a user override or an
+  empty mapping can remove it.
+- The guest tries the local fork, stable, beta and beta-nonewtab IDs. Callers
+  may reorder their own list, but no runtime configuration is required.
+- A cross-origin iframe keeps the guest's visual state and shows the notice;
+  it does not hint the top page.

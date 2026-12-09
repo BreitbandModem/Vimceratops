@@ -62,15 +62,15 @@ Working:
 
 Verified in this repo:
 
-- 241 extracted engine unit tests pass (`npm test`).
+- 264 unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
-  58 suites / 303 tests, including the ProseMirror, Quill and Slate editor
+  58 suites / 304 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
-- The same 16 checks pass with the newest Tridactyl artifact installed in
-  the same profile, using the real `:unbindurl` coexistence path
-  (`npm run e2e:tridactyl`).
+- The same checks plus the real host-hint round trip pass with the newest
+  patched Tridactyl artifact installed in the same profile, using the real
+  `:unbindurl` coexistence path (`npm run e2e:tridactyl`).
 - Confirmed working on real Notion (`notion.com`) by the maintainer.
 
 Not done yet:
@@ -135,10 +135,14 @@ cannot disagree with the Vimceratops badge. The guest badge (bottom right) is
 authoritative while editing. `npm run e2e:tridactyl` runs the smoke test with a
 Tridactyl artifact installed.
 
-A planned optional host interface (`ping`, `mode`, `unfocus`, `hint`) for
-deterministic handoff and Tridactyl hints is described in
-[`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). Until it is implemented,
-the unbind above remains required.
+The optional host interface (`ping`, `mode`, `unfocus`, `hint`) for
+deterministic handoff and Tridactyl hints is implemented on the local
+Tridactyl fork and described in
+[`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md). In visual and visual-line
+mode, `f` asks Tridactyl for hints and restores the editor, selection and mode
+afterwards. Without a patched Tridactyl the key is a no-op with a one-time
+notice. The unbind above remains required because Vimceratops still owns
+`Escape` in editable fields.
 
 ## Google Docs (accessibility mode)
 
@@ -358,15 +362,18 @@ src/keymap.ts        prefix-aware map matcher
 src/keymaps.ts       default normal/visual/line/operator maps
 src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
 src/router.ts        command metadata, registers, mode transitions
+src/host.ts          optional Tridactyl host client and release sequence
+src/host_hint.ts     visual-mode hint round trip and selection restore
+src/selection.ts     direction-aware editor selection snapshots
 src/commandline.ts   top-frame / and ? prompt and iframe channel
-src/ui.ts            mode badge and cross-frame status channel
+src/ui.ts            mode badge, transient notices, cross-frame status channel
 src/settings.ts      typed settings, site matching and storage
 src/theme.ts         badge palette and text-contrast helper
 src/options.ts       options page form
 src/content.ts       listeners, activation, release, parser loop
 src/testhook.ts      test-build config plumbing (no production behaviour)
 COMMANDS.md          keymap command and motion reference
-TRIDACTYL_INTERFACE.md  planned narrow Tridactyl host API
+TRIDACTYL_INTERFACE.md  generic Tridactyl external API
 build.mjs            esbuild bundle + manifest/icon copy
 extension/           manifest, icons, options page and test harness
 amo/                 listing metadata, reviewer notes and screenshots

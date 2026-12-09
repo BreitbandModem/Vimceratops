@@ -541,6 +541,75 @@ async function main() {
       await waitMode("insert")
       return "focus left, j was passive, click re-entered insert"
     })
+
+    if (WITH_TRIDACTYL) {
+      const enterVisualSelection = async () => {
+        await driver.get(url)
+        await click("#area")
+        await waitMode("insert")
+        await setTextareaCaret("#area", 2, 8)
+        await send(Key.ESCAPE)
+        await waitMode("normal")
+        await send("v")
+        await waitMode("visual")
+      }
+      const hintButtonLabel = async () => {
+        await driver.wait(
+          () =>
+            exec(
+              'return document.querySelectorAll(".TridactylHint").length > 0',
+            ),
+          8000,
+          "Tridactyl hints did not appear",
+        )
+        return exec(
+          'return document.querySelector(".TridactylHintBUTTON")?.textContent ?? null',
+        )
+      }
+      const hintsGone = () =>
+        exec('return document.querySelectorAll(".TridactylHint").length === 0')
+      const selectionRestored = async (start, end) => {
+        const selection = await selectionOf("#area")
+        if (selection.start !== start || selection.end !== end)
+          throw new Error(
+            `selection is ${selection.start}..${selection.end}, expected ${start}..${end}`,
+          )
+        await waitMode("visual")
+        const active = await activeInfo()
+        if (active.id !== "area")
+          throw new Error(`focus did not return to #area: ${JSON.stringify(active)}`)
+      }
+
+      await check("Tridactyl hint selects a target and restores visual", async () => {
+        await enterVisualSelection()
+        await send("f")
+        const label = await hintButtonLabel()
+        if (!label) throw new Error("no hint label for the button")
+        await sendPaused([...label], 80)
+        await driver.wait(
+          () => exec('return document.body.dataset.hintClicked === "1"'),
+          5000,
+          "the hint action did not click the button",
+        )
+        await driver.wait(hintsGone, 5000, "hints did not close")
+        await selectionRestored(2, 8)
+        return `hint ${label} clicked the button`
+      })
+
+      await check("Escape cancels a Tridactyl hint and restores visual", async () => {
+        await enterVisualSelection()
+        await send("f")
+        const label = await hintButtonLabel()
+        if (!label) throw new Error("no hint label for the button")
+        await send(Key.ESCAPE)
+        await driver.wait(hintsGone, 5000, "hints did not close on Escape")
+        await sleep(100)
+        await selectionRestored(2, 8)
+        if (await exec('return document.body.dataset.hintClicked ?? null'))
+          throw new Error("cancel clicked the hint target")
+        return `hint ${label} cancelled`
+      })
+    }
   } finally {
     try {
       console.log("\nfixture log:\n" + (await fixtureLog()))

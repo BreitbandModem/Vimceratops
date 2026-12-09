@@ -15,6 +15,7 @@ The defaults live in [`src/keymaps.ts`](src/keymaps.ts) and
 | `vim.<command> [argument]` | Run an engine command. |
 | `mode insert` | Enter insert mode. Also `normal`, `visual`, `visualline`, `operator`, `char`. |
 | `prompt_search forward` | Open the `/` prompt; `backward` opens `?`. |
+| `tridactyl.hint` | Run Tridactyl's hint mode from visual/visual-line mode (`f`), then restore the editor and selection. |
 | `composite a ; b` | Run several commands in sequence. |
 
 Map strings use `gg`, `<C-u>`, `<S-Tab>`, `i"` and so on. An empty command in
@@ -108,6 +109,10 @@ The default operator argument map is in
 [`src/vim/modes.ts`](src/vim/modes.ts) (`editorOperatorMaps`).
 
 ## Visual mode
+
+`f` runs Tridactyl's hint mode when the host interface is available, then
+returns to the same selection and mode. Without Tridactyl it is a no-op with a
+one-time notice; normal-mode `f` remains find-char.
 
 | Command | Description |
 | --- | --- |

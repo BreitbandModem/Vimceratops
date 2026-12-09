@@ -274,12 +274,13 @@ describe("validateKeymapCommand", () => {
         "mode insert",
         "prompt_search forward",
         "composite vim.forward_char ; mode insert",
+        "tridactyl.hint",
         "",
     ])("accepts %s", command => {
         expect(validateKeymapCommand(command)).toBeNull()
     })
 
-    test.each(["mode input", "foo", "composite", "vim."])(
+    test.each(["mode input", "foo", "composite", "vim.", "tridactyl.js"])(
         "rejects %s",
         command => {
             expect(validateKeymapCommand(command)).not.toBeNull()

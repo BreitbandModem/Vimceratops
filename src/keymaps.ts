@@ -14,6 +14,21 @@ import {
 } from "./vim/modes"
 import { Mode } from "./state"
 
+/** Guest-only additions to the engine maps. Tridactyl host hints are a guest
+ * feature, not an engine command, so they live here rather than in
+ * `vim/modes.ts`. */
+const guestVisualExtras: Record<string, string> = {
+    f: "tridactyl.hint",
+}
+const guestVisualMaps: Record<string, string> = {
+    ...editorVisualMaps,
+    ...guestVisualExtras,
+}
+const guestVisualLineMaps: Record<string, string> = {
+    ...editorVisualLineMaps,
+    ...guestVisualExtras,
+}
+
 export const normalMaps: Record<string, string> = {
     // Entering text.
     i: "mode insert",
@@ -107,10 +122,10 @@ function buildModeKeymaps(): void {
         withOverrides(normalMaps, settings.keymaps.normal),
     )
     modeKeymaps.visual = buildKeymap(
-        withOverrides(editorVisualMaps, settings.keymaps.visual),
+        withOverrides(guestVisualMaps, settings.keymaps.visual),
     )
     modeKeymaps.visualline = buildKeymap(
-        withOverrides(editorVisualLineMaps, settings.keymaps.visualline),
+        withOverrides(guestVisualLineMaps, settings.keymaps.visualline),
     )
     modeKeymaps.operator = buildKeymap(
         withOverrides(editorOperatorMaps, settings.keymaps.operator),
@@ -119,8 +134,8 @@ function buildModeKeymaps(): void {
 
 export const modeKeymaps: Partial<Record<Mode, Keymap>> = {
     normal: buildKeymap(normalMaps),
-    visual: buildKeymap(editorVisualMaps),
-    visualline: buildKeymap(editorVisualLineMaps),
+    visual: buildKeymap(guestVisualMaps),
+    visualline: buildKeymap(guestVisualLineMaps),
     operator: buildKeymap(editorOperatorMaps),
 }
 

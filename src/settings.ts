@@ -102,6 +102,7 @@ const COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const MODE_COMMAND = /^mode\s+(insert|normal|visual|visualline|operator|char)$/
 const PROMPT_COMMAND = /^prompt_search\s+(forward|backward)$/
 const VIM_COMMAND = /^vim\.[A-Za-z0-9_]+(?:\s.*)?$/
+const HOST_COMMAND = /^tridactyl\.hint$/
 
 export const SETTINGS_STORAGE_KEY = "settings"
 
@@ -216,7 +217,8 @@ export function validateKeymapCommand(command: string): string | null {
     if (
         MODE_COMMAND.test(trimmed) ||
         PROMPT_COMMAND.test(trimmed) ||
-        VIM_COMMAND.test(trimmed)
+        VIM_COMMAND.test(trimmed) ||
+        HOST_COMMAND.test(trimmed)
     )
         return null
     return `unknown command: ${trimmed}`
