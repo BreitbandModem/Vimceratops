@@ -26,7 +26,7 @@ Verified in the repo:
   installed, including the real host-hint round trip, a Slack-like external
   binding, `hintRules` narrowing the default visual-line hint, and
   insert/input `<Escape>` unbound (`node tests/smoke.cjs --tridactyl`).
-- Tridactyl's own **884/884** unit tests, typecheck, build and zip pass on the
+- Tridactyl's own **877/877** unit tests, typecheck, build and zip pass on the
   `feature/external-api` branch.
 - `web-ext lint` clean.
 - The built zip ships `LICENSE` and `NOTICE.md`.
@@ -248,11 +248,10 @@ and `src/selection.ts`:
    visual-line state and visual mode. The guest suspends its key/focus/mouse
    handlers while the host owns the keyboard.
 4. The guest's `hintRules` setting narrows the default visual `f` per host.
-   The host `hint` command accepts only target-selection flags (`-c`/`-C`,
-   `-x`, `-f`, `-J`), parses them with `HintConfig`, rejects callbacks, excmds,
-   action/open modes, rapid/immediate modes, invisible elements and regex
-   filters, then executes the canonical safe flags. An old host's rejection
-   falls back to a plain hint.
+   The host `hint` command accepts `:hint` arguments, parses them with
+   `HintConfig` and rejects only callbacks (`-F`) and excmds (`-W`); every
+   other flag is a capability. An old host's rejection falls back to a plain
+   hint.
 5. `bindings` returns canonical keys from Tridactyl's `externalmaps` and
    `external<context>maps`; `runbinding` resolves a context and key against the
    user's maps and runs the command. No command text crosses the channel. The

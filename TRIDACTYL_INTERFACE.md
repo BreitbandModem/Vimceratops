@@ -187,22 +187,21 @@ Example:
 ### `hint [flags]`
 
 Starts Tridactyl's normal hint mode and resolves when the hint is selected or
-cancelled. The optional arguments are a validated subset of `:hint` options,
-used by Vimceratops's `hintRules` setting for the default visual `f` map.
+cancelled. The optional arguments are `:hint` options. Vimceratops's
+`hintRules` setting uses the target-selection flags for the default visual `f`
+map, but the interface itself treats the rest as capabilities.
 
-Allowed: `-c`/`-C` selectors, `-x` exclusions, `-f` text filters and `-J`
-(disable JavaScript-only hintables). Everything else is rejected, notably:
+The host parses the arguments with `HintConfig` and rejects only the two
+code-execution paths:
 
-- `-F` callbacks and `-W` excmds (code execution),
-- `-pipe` and the action/open modes (`-t`, `-b`, `-w`, `-h`, `-i`, `-k`,
-  `-s`, `-r`, `-y`, `-p`, `-#`, `-z`, `-;`),
-- rapid (`-q*`) and immediate (`-!`) modes,
-- invisible elements (`-V`) and the regex filter (`-fr`).
+- `-F` callbacks,
+- `-W` excmds (including `-W js …` and `-W shell …`).
 
-The host parses the arguments with `HintConfig`, validates the parsed config
-and re-serialises it into the canonical safe flags before running them. Raw
-client arguments are never executed, and combined flags such as `-Jc` are
-handled by the parser rather than by string matching.
+Everything else is allowed — selectors (`-c`/`-C`), exclusions (`-x`), text
+filters (`-f`/`-fr`), `-J`, `-V`, pipes, rapid/immediate modes and the
+action/open modes. The arguments are then passed through to the vanilla `hint`
+implementation. Combined flags such as `-Jc` or `-cF` are handled by
+`HintConfig`, not by string matching.
 
 - `hint` is mode-agnostic: it sets Tridactyl's hint mode regardless of whether
   Tridactyl currently considers itself insert or normal.
@@ -251,8 +250,8 @@ present only for `selected`, and only for fields that are safe to serialize.
 The raw element may be used inside Tridactyl to perform the action, but it is
 not sent over the message channel.
 
-Safe hint flags (`-b`, for example) can be added later if needed. Version 1
-accepts no hint arguments so that no callback/eval path exists.
+Version 1 accepts `:hint` arguments except the two code-execution paths,
+`-F` and `-W`. Other flags are available to clients as capabilities.
 
 ### `bindings [contexts]`
 
@@ -456,7 +455,8 @@ the existing `bind`/`mode` model.
 - `src/interop/external_api_content.ts` invokes the vanilla `mode`, `unfocus`
   and `hint` implementations, and resolves `bindings`/`runbinding` against the
   injected external maps. For `hint` it parses the optional arguments with
-  `HintConfig`, rejects unsafe fields and runs only the canonical safe flags.
+  `HintConfig` and rejects only callbacks (`-F`) and excmds (`-W`) before
+  passing the rest through.
   `content.ts` registers it only after the `superignore` check, so a disabled
   tab cannot answer. The listener returns a Promise from
   `browser.runtime.onMessage` rather than deferring `sendResponse`; the

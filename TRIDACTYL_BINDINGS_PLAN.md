@@ -143,9 +143,9 @@ Cons:
   arbitrary Tridactyl bindings in normal/visual mode.
 - The callable action is fixed to hinting.
 
-Status: **implemented** as the target-selection subset. `-F`, `-W`, `-pipe`,
-rapid/immediate modes, action/open modes, `-V` and `-fr` are rejected; the
-guest's `hintRules` setting supplies `-c`/`-C`, `-x`, `-f` and `-J`.
+Status: **implemented**. `-F` and `-W` are rejected; every other hint flag is a
+capability. The guest's `hintRules` setting supplies `-c`/`-C`, `-x`, `-f` and
+`-J` for the default visual `f`.
 
 ## Option B — external binding dispatch
 
@@ -452,7 +452,7 @@ Rules:
 | Hint completion | Awaited by `hint` | Awaited by `runbinding` |
 | Flexibility | Selector/filter options | Any user-configured Tridactyl command |
 | Security surface | Allowed hint flags | All bindings in external maps |
-| Status | Implemented (target-selection subset) | Implemented |
+| Status | Implemented | Implemented |
 
 Option A is a useful complement for the default visual `f`; Option B remains
 the broader mechanism for arbitrary Tridactyl bindings.
@@ -462,16 +462,14 @@ the broader mechanism for arbitrary Tridactyl bindings.
 ### Option A — validated hint arguments
 
 1. Allow `hint` arguments in the external protocol envelope.
-2. Parse them with `HintConfig`; reject callbacks, excmds, pipes,
-   rapid/immediate modes, action/open modes, invisible elements and regex
-   filters; reject parser warnings.
-3. Re-serialise the validated config into canonical `-c`/`-C`, `-x`, `-f` and
-   `-J` arguments and run only those.
+2. Parse them with `HintConfig`; reject callbacks (`-F`) and excmds (`-W`),
+   including combined forms such as `-cF` and `-JcW`.
+3. Pass the remaining arguments through to the vanilla hint implementation.
 4. Add the guest `hintRules` setting, first-match host resolution and
    `hintArgsFor` conversion.
 5. Fall back to a plain hint when the host rejects the arguments.
-6. Add unit tests for parsing, rejection, canonicalisation, setting sanitising,
-   rule matching and fallback, and an options-page JSON editor.
+6. Add unit tests for parsing, `-F`/`-W` rejection, pass-through, setting
+   sanitising, rule matching and fallback, and an options-page JSON editor.
 
 ### Phase 1 — Tridactyl external bindings
 
