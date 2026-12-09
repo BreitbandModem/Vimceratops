@@ -184,10 +184,25 @@ Example:
 { "api": "tridactyl", "version": 1, "command": "unfocus", "args": [] }
 ```
 
-### `hint`
+### `hint [flags]`
 
 Starts Tridactyl's normal hint mode and resolves when the hint is selected or
-cancelled. No arguments in version 1.
+cancelled. The optional arguments are a validated subset of `:hint` options,
+used by Vimceratops's `hintRules` setting for the default visual `f` map.
+
+Allowed: `-c`/`-C` selectors, `-x` exclusions, `-f` text filters and `-J`
+(disable JavaScript-only hintables). Everything else is rejected, notably:
+
+- `-F` callbacks and `-W` excmds (code execution),
+- `-pipe` and the action/open modes (`-t`, `-b`, `-w`, `-h`, `-i`, `-k`,
+  `-s`, `-r`, `-y`, `-p`, `-#`, `-z`, `-;`),
+- rapid (`-q*`) and immediate (`-!`) modes,
+- invisible elements (`-V`) and the regex filter (`-fr`).
+
+The host parses the arguments with `HintConfig`, validates the parsed config
+and re-serialises it into the canonical safe flags before running them. Raw
+client arguments are never executed, and combined flags such as `-Jc` are
+handled by the parser rather than by string matching.
 
 - `hint` is mode-agnostic: it sets Tridactyl's hint mode regardless of whether
   Tridactyl currently considers itself insert or normal.
@@ -195,6 +210,8 @@ cancelled. No arguments in version 1.
 - Cancellation (Escape/`hint.reset`) and "no hint targets" both resolve with
   `status: "cancelled"`.
 - A hint is rejected with `ok: false` while another hint is already active.
+- An old host rejects any arguments with `hint takes no arguments`; the guest
+  retries once with a plain `hint`, so visual `f` keeps working.
 - The result must be serializable. Do not return a DOM element. The value the
   vanilla `hint` command resolves with is the selected action's return value;
   the content handler reports `selected` for any non-empty value and includes
@@ -203,6 +220,17 @@ cancelled. No arguments in version 1.
 - Transport failures and thrown errors are reported as `ok: false` with an
   `error`. `status: "unavailable"` is the guest-side result when the host
   cannot be reached; it is not a normal host response.
+
+Example request:
+
+```json
+{
+  "api": "tridactyl",
+  "version": 1,
+  "command": "hint",
+  "args": ["-J", "-c", "[data-qa='texty-formatting-button'], .c-texty_button"]
+}
+```
 
 Example response:
 
@@ -337,6 +365,33 @@ Tridactyl's hint action may focus the clicked target or blur the editor; the
 guest's saved selection and focus restore are what make the round trip safe.
 If the editor has been replaced or the tab navigated, skip restoration.
 
+### Per-site hint rules
+
+The default visual and visual-line `f` map reads `hintRules` from the guest
+settings. Rules are ordered; the first pattern matching the editor's host wins,
+using the same syntax as site rules.
+
+```ts
+interface HintRule {
+  pattern: string
+  selector?: string
+  excludeSelector?: string
+  textFilter?: string
+  includeDefaultHintables?: boolean
+}
+```
+
+The guest converts the rule into safe arguments:
+
+- `selector` → `-c` (or `-C` when `includeDefaultHintables` is true), plus
+  `-J`;
+- `excludeSelector` → `-x`;
+- `textFilter` → `-f`.
+
+No rule means a plain hint. If the host rejects the arguments (old host or a
+bad selector), the guest retries once with no arguments. Option B's
+`externalvisualmaps.f` still overrides this path when configured.
+
 ### External Tridactyl bindings
 
 1. When an editor first activates on a page, call
@@ -400,11 +455,12 @@ the existing `bind`/`mode` model.
   content response.
 - `src/interop/external_api_content.ts` invokes the vanilla `mode`, `unfocus`
   and `hint` implementations, and resolves `bindings`/`runbinding` against the
-  injected external maps. `content.ts` registers it only after the
-  `superignore` check, so a disabled tab cannot answer. The listener returns a
-  Promise from `browser.runtime.onMessage` rather than deferring
-  `sendResponse`; the existing messaging helper does not propagate
-  asynchronous responses.
+  injected external maps. For `hint` it parses the optional arguments with
+  `HintConfig`, rejects unsafe fields and runs only the canonical safe flags.
+  `content.ts` registers it only after the `superignore` check, so a disabled
+  tab cannot answer. The listener returns a Promise from
+  `browser.runtime.onMessage` rather than deferring `sendResponse`; the
+  existing messaging helper does not propagate asynchronous responses.
 - `content.ts` supplies `externalBindingMap(context)` (merged `externalmaps` and
   `external<context>maps`) and `runExternalBinding(command)` (the background
   controller's `acceptExCmd`), so command strings never leave the host.
@@ -432,6 +488,9 @@ the existing `bind`/`mode` model.
   selection, visual-line state and mode, suspends the guest, awaits an action,
   and restores the source editor on every exit path. Both the default visual
   hint and external bindings use it.
+- `src/hint_rules.ts`: converts the first matching `hintRules` entry into the
+  safe `-c`/`-C`, `-x`, `-f` and `-J` arguments, or an empty list for a plain
+  hint. `src/settings.ts` holds and sanitises the rules.
 - `src/selection.ts`: direction-aware snapshots for text fields and
   contenteditable editors. `src/vim/visual.ts` exposes matching
   snapshot/restore helpers for the internal visual-line state.
@@ -498,6 +557,9 @@ the existing `bind`/`mode` model.
   them.
 - With `externalvisualmaps.f` set to `hint -J -c ".format"`, visual `f` hints
   only the configured buttons, and normal-mode `f` still performs find-char.
+- With a matching `hintRules` entry, the default visual/visual-line `f` sends
+  only the safe flags, hints only its selector and restores the editor; an old
+  host that rejects arguments falls back to a plain hint.
 - A selected external binding runs its user-configured command; the guest
   restores focus, selection and visual mode afterwards.
 - `unfocus` followed by `mode normal` returns `editable: false` in a normal

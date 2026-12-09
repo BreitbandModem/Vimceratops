@@ -86,7 +86,56 @@ async function main() {
     .setFirefoxService(service)
     .build()
 
-  const exec = (script) => driver.executeScript(script)
+  const exec = (script, ...args) => driver.executeScript(script, ...args)
+  const extensionUuid = async (addonId) => {
+    await driver.get("about:debugging#/runtime/this-firefox")
+    await sleep(800)
+    return exec(
+      `
+      const lines = document.body.innerText.split("\\n").map(l => l.trim())
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i] === "Extension ID" && lines[i + 1] === arguments[0]) {
+          for (let j = i; j < Math.min(lines.length, i + 8); j++)
+            if (lines[j] === "Internal UUID") return lines[j + 1]
+        }
+      }
+      return null
+    `,
+      addonId,
+    )
+  }
+  const configureHintRules = async (addonId) => {
+    const uuid = await extensionUuid(addonId)
+    if (!uuid) throw new Error("Vimceratops internal UUID not found")
+    await driver.get(`moz-extension://${uuid}/options.html`)
+    await driver.wait(
+      () => exec('return Boolean(document.getElementById("hintRules"))'),
+      15000,
+      "the hint rules field did not appear",
+    )
+    await exec(
+      `
+      const el = document.getElementById("hintRules")
+      el.value = arguments[0]
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+      return el.value
+    `,
+      JSON.stringify([
+        { pattern: "127.0.0.1", selector: ".slack-format-button" },
+      ]),
+    )
+    const save = await driver.findElement(By.id("save"))
+    if (!(await save.isEnabled()))
+      throw new Error("the hint rules edit did not mark the form dirty")
+    await save.click()
+    await driver.wait(
+      async () =>
+        (await exec('return document.getElementById("status").textContent')) ===
+        "Saved.",
+      8000,
+      "the hint rules were not saved",
+    )
+  }
   const mode = () =>
     exec(
       'return document.getElementById("vimceratops-mode")?.dataset.mode ?? null',
@@ -262,7 +311,8 @@ async function main() {
       )
     }
 
-    await driver.installAddon(EXTENSION, true)
+    const vimceratopsId = await driver.installAddon(EXTENSION, true)
+    if (WITH_TRIDACTYL) await configureHintRules(vimceratopsId)
 
     await driver.get(url)
     await driver.wait(
@@ -563,6 +613,16 @@ async function main() {
         await send("v")
         await waitMode("visual")
       }
+      const enterVisualLineSelection = async () => {
+        await driver.get(url)
+        await click("#area")
+        await waitMode("insert")
+        await setTextareaCaret("#area", 2, 8)
+        await send(Key.ESCAPE)
+        await waitMode("normal")
+        await send("V")
+        await waitMode("visualline")
+      }
       const hintLabels = async () => {
         await driver.wait(
           () =>
@@ -649,6 +709,45 @@ async function main() {
         if (await exec("return document.body.dataset.formatClicked ?? null"))
           throw new Error("cancel clicked the hint target")
         return `hint ${labels.join(",")} cancelled`
+      })
+
+      await check("hintRules narrow the default visual-line hint", async () => {
+        await enterVisualLineSelection()
+        await exec(
+          "delete document.body.dataset.formatClicked; delete document.body.dataset.otherClicked; return true",
+        )
+        await exec(
+          'document.querySelector("#slack-toolbar").scrollIntoView({ block: "center" }); return true',
+        )
+        await sleep(200)
+        const before = await selectionOf("#area")
+        await send("f")
+        const labels = await hintLabels()
+        if (labels.length !== 2)
+          throw new Error(
+            `expected 2 hintRules targets, got ${labels.length}: ${JSON.stringify(labels)}`,
+          )
+        await sendPaused([...labels[0]], 80)
+        await driver.wait(
+          () => exec("return document.body.dataset.formatClicked != null"),
+          5000,
+          "the hintRules hint did not click its button",
+        )
+        await driver.wait(hintsGone, 5000, "hints did not close")
+        const after = await selectionOf("#area")
+        if (after.start !== before.start || after.end !== before.end)
+          throw new Error(
+            `selection is ${after.start}..${after.end}, expected ${before.start}..${before.end}`,
+          )
+        await waitMode("visualline")
+        const active = await activeInfo()
+        if (active.id !== "area")
+          throw new Error(
+            `focus did not return to #area: ${JSON.stringify(active)}`,
+          )
+        if (await exec("return document.body.dataset.otherClicked ?? null"))
+          throw new Error("the non-formatting button was clicked")
+        return `hintRules hinted ${labels.join(",")} in visual-line`
       })
 
       await check("normal-mode f still finds a character", async () => {

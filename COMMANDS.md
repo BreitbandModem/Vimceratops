@@ -126,6 +126,11 @@ The guest fetches those keys when an editor activates, runs the binding on
 `f`, and still restores the editor, selection and mode afterwards. See
 [`TRIDACTYL_INTERFACE.md`](TRIDACTYL_INTERFACE.md).
 
+To narrow the guest's own `f` hint without an external binding, add a
+`hintRules` entry in the options page:
+`{ "pattern": "app.slack.com", "selector": ".formatting-button" }`. The first
+matching rule becomes `-c`/`-C`, `-x` and `-f` arguments for the host hint.
+
 | Command | Description |
 | --- | --- |
 | `vim.visual_motion <motion>` | Extend the selection by a named motion. |

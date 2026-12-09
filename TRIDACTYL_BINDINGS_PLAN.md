@@ -1,7 +1,8 @@
 # Tridactyl bindings plan
 
-Status: implemented on the local Vimceratops and Tridactyl branches. Option A
-stays paused; Option B is the shipped direction.
+Status: implemented on the local Vimceratops and Tridactyl branches. Option B
+is the primary direction; Option A is available for the default visual `f`
+through the `hintRules` setting.
 
 This document records two related ways to get site-specific and Tridactyl-native
 behaviour into Vimceratops:
@@ -13,8 +14,9 @@ behaviour into Vimceratops:
 The current generic Tridactyl external API (`ping`, `mode`, `unfocus`, `hint`,
 `bindings`, `runbinding`) is implemented on the Tridactyl branch
 `feature/external-api`. The guest side in Vimceratops uses it for the
-visual-mode host hint, the release sequence, and user-configured external
-bindings. Option A below remains paused and is not implemented.
+visual-mode host hint, the release sequence, user-configured external bindings,
+and per-site `hintRules` arguments. Both options below are implemented; Option B
+remains the broader mechanism.
 
 ## Goals
 
@@ -141,7 +143,9 @@ Cons:
   arbitrary Tridactyl bindings in normal/visual mode.
 - The callable action is fixed to hinting.
 
-Status: **paused** in favour of Option B.
+Status: **implemented** as the target-selection subset. `-F`, `-W`, `-pipe`,
+rapid/immediate modes, action/open modes, `-V` and `-fr` are rejected; the
+guest's `hintRules` setting supplies `-c`/`-C`, `-x`, `-f` and `-J`.
 
 ## Option B — external binding dispatch
 
@@ -379,11 +383,13 @@ Canonical host keys contain no whitespace. Space is canonicalised as
 
 ### Interaction with the existing hint command
 
-- Option A remains paused.
-- The external `hint` command remains no-argument.
-- The existing visual `f` default continues to work.
-- A user who wants Slack formatting buttons binds `f` in `externalvisual` to
-  a normal Tridactyl `hint -c …` command.
+- Option A is implemented for the default visual `f` through `hintRules`.
+- The external `hint` command now accepts the validated target-selection flags.
+- The existing visual `f` default continues to work with no rules configured.
+- A user who wants Slack formatting buttons can either add a `hintRules` entry
+  or bind `f` in `externalvisual` to a normal Tridactyl `hint -J -c …` command.
+- With no external binding, visual `f` behaves as the `hintRules` setting
+  describes; with no rule, it is a plain hint.
 - No Vimceratops `hintRules` setting is needed for the Slack case.
 - If no external binding is added, visual `f` behaves exactly as today.
 
@@ -446,13 +452,26 @@ Rules:
 | Hint completion | Awaited by `hint` | Awaited by `runbinding` |
 | Flexibility | Selector/filter options | Any user-configured Tridactyl command |
 | Security surface | Allowed hint flags | All bindings in external maps |
-| Status | Paused | Recommended |
+| Status | Implemented (target-selection subset) | Implemented |
 
-Option A is a useful fallback if Option B proves too broad. It is not the
-primary design because it still limits the user to hinting and does not solve
-the broader “add any Tridactyl binding” goal.
+Option A is a useful complement for the default visual `f`; Option B remains
+the broader mechanism for arbitrary Tridactyl bindings.
 
 ## Implementation plan
+
+### Option A — validated hint arguments
+
+1. Allow `hint` arguments in the external protocol envelope.
+2. Parse them with `HintConfig`; reject callbacks, excmds, pipes,
+   rapid/immediate modes, action/open modes, invisible elements and regex
+   filters; reject parser warnings.
+3. Re-serialise the validated config into canonical `-c`/`-C`, `-x`, `-f` and
+   `-J` arguments and run only those.
+4. Add the guest `hintRules` setting, first-match host resolution and
+   `hintArgsFor` conversion.
+5. Fall back to a plain hint when the host rejects the arguments.
+6. Add unit tests for parsing, rejection, canonicalisation, setting sanitising,
+   rule matching and fallback, and an options-page JSON editor.
 
 ### Phase 1 — Tridactyl external bindings
 
@@ -481,7 +500,8 @@ the broader “add any Tridactyl binding” goal.
 - Vimceratops `TRIDACTYL_INTERFACE.md`: Option B API, no live mode switch,
   limitations.
 - Vimceratops `README.md`: user-facing Tridactyl binding examples.
-- `NEXT_STEPS.md`: record Option A as paused and Option B as the direction.
+- `NEXT_STEPS.md`: record both options as implemented, with Option B as the
+  broader mechanism and Option A available through `hintRules`.
 
 ### Phase 4 — Integration test
 

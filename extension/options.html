@@ -514,6 +514,47 @@ html[data-vimceratops-field-mode]
                 <p id="keymaps-error" class="error" hidden></p>
             </section>
 
+            <section>
+                <div class="section-head">
+                    <h2>Tridactyl hint rules (advanced)</h2>
+                    <button type="button" class="section-reset"
+                            data-reset="hintRules"
+                            title="Clear the hint rules; save to apply.">Reset section</button>
+                </div>
+                <p class="hint">
+                    Ordered rules for the default visual and visual-line
+                    <kbd>f</kbd> hint when the patched Tridactyl interface is
+                    installed. The first matching pattern wins and uses the
+                    same host, <code>*.host</code> and <code>/regex/</code>
+                    syntax as site rules. A <code>selector</code> replaces the
+                    default hint targets; <code>excludeSelector</code> and
+                    <code>textFilter</code> refine them;
+                    <code>includeDefaultHintables</code> keeps the defaults
+                    alongside the selector. Selectors also disable
+                    JavaScript-only hints. See
+                    <a href="https://github.com/BreitbandModem/Vimceratops/blob/main/TRIDACTYL_INTERFACE.md"
+                       target="_blank" rel="noreferrer">the host interface</a>
+                    for details.
+                </p>
+                <textarea id="hintRules" rows="8" spellcheck="false"
+                          data-vimceratops-editor
+                          placeholder="[]"></textarea>
+                <details class="help" id="hintRules-example">
+                    <summary>Example hint rules</summary>
+                    <p>
+                        On Slack, visual <kbd>f</kbd> hints only the text
+                        formatting buttons.
+                    </p>
+                    <pre><code>[
+  {
+    "pattern": "app.slack.com",
+    "selector": "[data-qa='texty-formatting-button'], .c-texty_button"
+  }
+]</code></pre>
+                </details>
+                <p id="hintRules-error" class="error" hidden></p>
+            </section>
+
             <div class="actions" id="actions">
                 <button type="submit" class="primary" id="save">Save settings</button>
                 <button type="button" id="discard" disabled>Discard changes</button>

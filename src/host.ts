@@ -148,17 +148,7 @@ export async function pingHost(timeoutMs = PING_TIMEOUT_MS): Promise<boolean> {
     )
 }
 
-/** Ask Tridactyl to run its normal hint mode and wait for selection or
- * cancellation. There is deliberately no timeout: hints may stay open while
- * the user reads. Tridactyl reports cancellation through the resolved value. */
-export async function requestHostHint(): Promise<HostHintResult> {
-    const response = await sendHostRequest("hint", [], 0)
-    if (!response) return { status: "unavailable", error: "host unavailable" }
-    if (response.ok !== true)
-        return {
-            status: "unavailable",
-            error: response.error || "host rejected hint",
-        }
+function hintResult(response: HostResponse): HostHintResult {
     if (response.status === "selected")
         return { status: "selected", target: response.target }
     if (response.status === "unavailable")
@@ -167,6 +157,30 @@ export async function requestHostHint(): Promise<HostHintResult> {
             error: response.error || "hint unavailable",
         }
     return { status: "cancelled" }
+}
+
+/** Ask Tridactyl to run its normal hint mode and wait for selection or
+ * cancellation. `args` carries the small validated flag subset from a
+ * `hintRules` entry. An older host rejects arguments; that case retries the
+ * plain hint once, so the default visual map keeps working. There is
+ * deliberately no timeout: hints may stay open while the user reads. */
+export async function requestHostHint(
+    args: string[] = [],
+): Promise<HostHintResult> {
+    let response = await sendHostRequest("hint", args, 0)
+    if (response && response.ok !== true && args.length) {
+        // Old hosts answer "hint takes no arguments"; a bad selector can also
+        // fail before hint mode starts. Retry the plain hint rather than
+        // leaving visual `f` dead.
+        response = await sendHostRequest("hint", [], 0)
+    }
+    if (!response) return { status: "unavailable", error: "host unavailable" }
+    if (response.ok !== true)
+        return {
+            status: "unavailable",
+            error: response.error || "host rejected hint",
+        }
+    return hintResult(response)
 }
 
 /** Ask Tridactyl for the canonical keys in the requested external contexts.

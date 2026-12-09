@@ -8,9 +8,12 @@ import { Mode } from "./state"
 import { BADGE_COLOURS } from "./theme"
 import {
     DEFAULT_SETTINGS,
+    HintRule,
     KEYMAP_MODES,
     KeymapOverrides,
     MAX_CUSTOM_CSS,
+    MAX_HINT_RULES,
+    MAX_HINT_VALUE,
     Settings,
     SiteRule,
     isValidMapKey,
@@ -60,6 +63,8 @@ const siteError = byId<HTMLParagraphElement>("site-error")
 const siteList = byId<HTMLUListElement>("site-list")
 const keymapsInput = byId<HTMLTextAreaElement>("keymaps")
 const keymapsError = byId<HTMLParagraphElement>("keymaps-error")
+const hintRulesInput = byId<HTMLTextAreaElement>("hintRules")
+const hintRulesError = byId<HTMLParagraphElement>("hintRules-error")
 const escapeKeyInput = byId<HTMLInputElement>("insertEscapeKey")
 const escapeKeyError = byId<HTMLParagraphElement>("escape-key-error")
 const escapeKeyWarning = byId<HTMLParagraphElement>("escape-key-warning")
@@ -139,6 +144,11 @@ function playgroundPatch(): Partial<Settings> {
         patch.keymaps = parseKeymaps(keymapsInput.value)
     } catch (_) {
         // Keep the playground's current keymaps while the JSON is invalid.
+    }
+    try {
+        patch.hintRules = parseHintRules(hintRulesInput.value)
+    } catch (_) {
+        // Keep the playground's current rules while the JSON is invalid.
     }
     return patch
 }
@@ -280,6 +290,7 @@ function render(): void {
     byId<HTMLInputElement>("ringEnabled").checked = settings.ringEnabled
     customCssInput.value = settings.customCss ?? ""
     keymapsInput.value = JSON.stringify(settings.keymaps ?? {}, null, 2)
+    hintRulesInput.value = JSON.stringify(settings.hintRules ?? [], null, 2)
     escapeKeyInput.value =
         settings.insertEscapeKey === " " ? "<Space>" : settings.insertEscapeKey
     updateEscapeKeyHint()
@@ -365,7 +376,90 @@ function parseKeymaps(text: string): KeymapOverrides {
     return keymaps
 }
 
-function collect(insertEscapeKey: string): Partial<Settings> {
+function parseHintRules(text: string): HintRule[] {
+    const parsed = text.trim() ? JSON.parse(text) : []
+    if (!Array.isArray(parsed)) throw new Error("Hint rules must be a JSON array.")
+    if (parsed.length > MAX_HINT_RULES)
+        throw new Error(`Use at most ${MAX_HINT_RULES} hint rules.`)
+    const rules: HintRule[] = []
+    const problems: string[] = []
+    const fields = [
+        "pattern",
+        "selector",
+        "excludeSelector",
+        "textFilter",
+        "includeDefaultHintables",
+    ]
+    parsed.forEach((entry, index) => {
+        const label = `Rule ${index + 1}`
+        if (!isRecord(entry)) {
+            problems.push(`${label} must be an object.`)
+            return
+        }
+        for (const key of Object.keys(entry)) {
+            if (!fields.includes(key))
+                problems.push(`${label}: unknown field "${key}".`)
+        }
+        const pattern =
+            typeof entry.pattern === "string" ? entry.pattern.trim() : ""
+        if (!pattern) {
+            problems.push(`${label}: pattern is required.`)
+            return
+        }
+        if (pattern.length > 500) {
+            problems.push(`${label}: pattern is too long.`)
+            return
+        }
+        const patternProblem = patternError(pattern)
+        if (patternProblem) problems.push(`${label}: ${patternProblem}`)
+        const rule: HintRule = { pattern }
+        for (const field of ["selector", "excludeSelector", "textFilter"]) {
+            const value = entry[field]
+            if (value === undefined) continue
+            if (typeof value !== "string" || !value.trim()) {
+                problems.push(`${label}: ${field} must be a non-empty string.`)
+                continue
+            }
+            const trimmed = value.trim()
+            if (trimmed.length > MAX_HINT_VALUE) {
+                problems.push(`${label}: ${field} is too long.`)
+                continue
+            }
+            if (field === "textFilter") {
+                rule.textFilter = trimmed
+                continue
+            }
+            try {
+                document.createDocumentFragment().querySelector(trimmed)
+            } catch (_) {
+                problems.push(`${label}: ${field} is not a valid CSS selector.`)
+                continue
+            }
+            if (field === "selector") rule.selector = trimmed
+            else rule.excludeSelector = trimmed
+        }
+        if (entry.includeDefaultHintables !== undefined) {
+            if (typeof entry.includeDefaultHintables !== "boolean")
+                problems.push(
+                    `${label}: includeDefaultHintables must be true or false.`,
+                )
+            else
+                rule.includeDefaultHintables =
+                    entry.includeDefaultHintables
+        }
+        if (!rule.selector && !rule.excludeSelector && !rule.textFilter) {
+            problems.push(
+                `${label}: set selector, excludeSelector or textFilter.`,
+            )
+            return
+        }
+        rules.push(rule)
+    })
+    if (problems.length) throw new Error(problems.join("\n"))
+    return rules
+}
+
+function collect(insertEscapeKey: string, hintRules: HintRule[]): Partial<Settings> {
     const keymaps = parseKeymaps(keymapsInput.value)
     const colours: Partial<Record<Mode, string>> = {}
     for (const mode of COLOUR_MODES) {
@@ -390,6 +484,7 @@ function collect(insertEscapeKey: string): Partial<Settings> {
         sites: rules.map(rule => ({ ...rule })),
         badgeColours: colours,
         keymaps,
+        hintRules,
     }
 }
 
@@ -397,6 +492,7 @@ form.addEventListener("submit", event => {
     event.preventDefault()
     if (!dirty) return
     setError(keymapsError, null)
+    setError(hintRulesError, null)
     setError(escapeKeyError, null)
     setError(customCssError, null)
     if (customCssInput.value.length > MAX_CUSTOM_CSS) {
@@ -418,8 +514,16 @@ form.addEventListener("submit", event => {
         return
     }
     let patch: Partial<Settings>
+    let hintRules: HintRule[]
     try {
-        patch = collect(escapeKey)
+        hintRules = parseHintRules(hintRulesInput.value)
+    } catch (error) {
+        setError(hintRulesError, (error as Error).message)
+        setStatus("Not saved.", "error")
+        return
+    }
+    try {
+        patch = collect(escapeKey, hintRules)
     } catch (error) {
         setError(keymapsError, (error as Error).message)
         setStatus("Not saved.", "error")
@@ -430,6 +534,7 @@ form.addEventListener("submit", event => {
         updateEscapeKeyHint()
         clearDirty("Saved.")
         setError(keymapsError, null)
+        setError(hintRulesError, null)
     })
 })
 
@@ -447,7 +552,13 @@ form.addEventListener("input", onEdit)
 form.addEventListener("change", onEdit)
 escapeKeyInput.addEventListener("input", updateEscapeKeyHint)
 
-type SectionName = "general" | "sites" | "appearance" | "customCss" | "keymaps"
+type SectionName =
+    | "general"
+    | "sites"
+    | "appearance"
+    | "customCss"
+    | "keymaps"
+    | "hintRules"
 
 /** Restore one section's controls to defaults. This is a form edit, not an
  * immediate save, so unsaved changes in other sections survive. */
@@ -495,6 +606,9 @@ function resetSection(section: SectionName): void {
     } else if (section === "keymaps") {
         keymapsInput.value = "{}"
         setError(keymapsError, null)
+    } else if (section === "hintRules") {
+        hintRulesInput.value = "[]"
+        setError(hintRulesError, null)
     }
     markDirty()
     if (status.classList.contains("error"))
@@ -576,6 +690,7 @@ byId<HTMLButtonElement>("discard").addEventListener("click", () => {
     sitePattern.value = ""
     setError(siteError, null)
     setError(keymapsError, null)
+    setError(hintRulesError, null)
     setStatus("Changes discarded.")
 })
 

@@ -25,6 +25,22 @@ export interface SiteRule {
     enabled: boolean
 }
 
+/** A site-specific default for the visual-mode Tridactyl hint. Rules are
+ * ordered and the first matching pattern wins, using the same syntax as
+ * `SiteRule.pattern`. */
+export interface HintRule {
+    pattern: string
+    /** CSS selector to hint instead of the default hintables. */
+    selector?: string
+    /** CSS selector to exclude. */
+    excludeSelector?: string
+    /** Only hint elements whose text matches this string. */
+    textFilter?: string
+    /** With a selector, also hint the default hintables (`-C` instead of
+     * `-c`). Defaults to false. */
+    includeDefaultHintables?: boolean
+}
+
 export type KeymapOverrides = Partial<Record<Mode, Record<string, string>>>
 
 export interface Settings {
@@ -57,6 +73,8 @@ export interface Settings {
     debug: boolean
     /** Advanced map overrides; an empty command removes a mapping. */
     keymaps: KeymapOverrides
+    /** Ordered per-site rules for the default visual-mode hint. */
+    hintRules: HintRule[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -75,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
     customCss: "",
     debug: false,
     keymaps: {},
+    hintRules: [],
 }
 
 const MODES: Mode[] = [
@@ -122,6 +141,7 @@ function clone(value: Settings): Settings {
         sites: (value.sites || []).map(rule => ({ ...rule })),
         badgeColours: { ...(value.badgeColours || {}) },
         keymaps,
+        hintRules: (value.hintRules || []).map(rule => ({ ...rule })),
     }
 }
 
@@ -180,6 +200,17 @@ export function isEnabledFor(
     for (const rule of value.sites || [])
         if (matchesSiteRule(host, rule.pattern)) return rule.enabled
     return value.defaultEnabled
+}
+
+/** The first hint rule matching `host`, or null when the default hint applies.
+ * Rules use the same ordered first-match policy as site rules. */
+export function hintRuleFor(
+    host: string,
+    value: Pick<Settings, "hintRules"> = settings,
+): HintRule | null {
+    for (const rule of value.hintRules || [])
+        if (matchesSiteRule(host, rule.pattern)) return rule
+    return null
 }
 
 // ------------------------------------------------------------ validation
@@ -246,6 +277,41 @@ function sanitizeSites(value: unknown): SiteRule[] {
     return rules
 }
 
+/** Maximum number of hint rules and length of one selector/filter value. */
+export const MAX_HINT_RULES = 50
+export const MAX_HINT_VALUE = 256
+
+function optionalHintValue(value: unknown): string | undefined {
+    if (typeof value !== "string") return undefined
+    const trimmed = value.trim()
+    if (!trimmed || trimmed.length > MAX_HINT_VALUE) return undefined
+    return trimmed
+}
+
+function sanitizeHintRules(value: unknown): HintRule[] {
+    if (!Array.isArray(value)) return []
+    const rules: HintRule[] = []
+    for (const entry of value.slice(0, MAX_HINT_RULES)) {
+        if (!isRecord(entry)) continue
+        const pattern =
+            typeof entry.pattern === "string" ? entry.pattern.trim() : ""
+        if (!pattern || pattern.length > 500) continue
+        const rule: HintRule = { pattern }
+        const selector = optionalHintValue(entry.selector)
+        const excludeSelector = optionalHintValue(entry.excludeSelector)
+        const textFilter = optionalHintValue(entry.textFilter)
+        if (selector) rule.selector = selector
+        if (excludeSelector) rule.excludeSelector = excludeSelector
+        if (textFilter) rule.textFilter = textFilter
+        if (typeof entry.includeDefaultHintables === "boolean")
+            rule.includeDefaultHintables = entry.includeDefaultHintables
+        // A pattern-only rule is a no-op; it would just run the plain hint.
+        if (!selector && !excludeSelector && !textFilter) continue
+        rules.push(rule)
+    }
+    return rules
+}
+
 function sanitizeColours(value: unknown): Partial<Record<Mode, string>> {
     const colours: Partial<Record<Mode, string>> = {}
     if (!isRecord(value)) return colours
@@ -304,6 +370,8 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         result.badgeColours = sanitizeColours(value.badgeColours)
     if (isRecord(value.keymaps))
         result.keymaps = sanitizeKeymaps(value.keymaps)
+    if (Array.isArray(value.hintRules))
+        result.hintRules = sanitizeHintRules(value.hintRules)
     if (
         typeof value.customCss === "string" &&
         value.customCss.length <= MAX_CUSTOM_CSS

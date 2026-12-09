@@ -154,6 +154,37 @@ test("runbinding forwards context and key and reports handled", async () => {
     })
 })
 
+test("hint sends the safe args and falls back on an old host", async () => {
+    sendMessage
+        .mockResolvedValueOnce({ ok: false, error: "hint takes no arguments" })
+        .mockResolvedValueOnce({ ok: true, status: "cancelled" })
+
+    await expect(
+        requestHostHint(["-J", "-c", ".toolbar"]),
+    ).resolves.toEqual({ status: "cancelled" })
+
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    expect(sendMessage.mock.calls[0][1]).toMatchObject({
+        command: "hint",
+        args: ["-J", "-c", ".toolbar"],
+    })
+    expect(sendMessage.mock.calls[1][1]).toMatchObject({
+        command: "hint",
+        args: [],
+    })
+})
+
+test("hint reports unavailable when both the args and fallback fail", async () => {
+    sendMessage
+        .mockResolvedValueOnce({ ok: false, error: "bad selector" })
+        .mockResolvedValueOnce({ ok: false, error: "no hint targets" })
+
+    await expect(requestHostHint(["-c", ".missing"])).resolves.toEqual({
+        status: "unavailable",
+        error: "no hint targets",
+    })
+})
+
 test("release blurs the editor, then calls unfocus and mode normal", async () => {
     document.body.innerHTML = '<textarea id="editor"></textarea>'
     const editor = document.getElementById("editor") as HTMLTextAreaElement

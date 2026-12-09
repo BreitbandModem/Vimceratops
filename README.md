@@ -62,16 +62,16 @@ Working:
 
 Verified in this repo:
 
-- 279 unit tests pass (`npm test`).
+- 291 unit tests pass (`npm test`).
 - The full POC end-to-end suite is ported and passes (`npm run test:e2e`):
   58 suites / 304 tests, including the ProseMirror, Quill and Slate editor
   sandboxes, iframes, shadow roots, hostile fixtures and the commandline.
 - A 16-check Selenium smoke test passes headlessly on the package fixture
   (`npm run e2e`).
-- The same checks plus the real host-hint round trip and a Slack-like external
-  binding pass with the newest patched Tridactyl artifact installed in the same
-  profile, using the real `:unbindurl` coexistence path
-  (`npm run e2e:tridactyl`).
+- The same checks plus the real host-hint round trip, a Slack-like external
+  binding and a `hintRules` visual-line hint pass with the newest patched
+  Tridactyl artifact installed in the same profile, using the real `:unbindurl`
+  coexistence path (`npm run e2e:tridactyl`).
 - Confirmed working on real Notion (`notion.com`) by the maintainer.
 
 Not done yet:
@@ -161,6 +161,26 @@ Normal-mode `f` still performs find-char, because the binding is scoped to
 Changing these binds while an editor stays focused is picked up on the next
 reload or refocus. These maps are a grant to registered clients, so keep
 sensitive bindings out of them.
+
+If you would rather keep the guest's default visual `f` and just narrow its
+targets, add an entry to **Tridactyl hint rules (advanced)** on the options
+page instead:
+
+```json
+[
+  {
+    "pattern": "app.slack.com",
+    "selector": "[data-qa='texty-formatting-button'], .c-texty_button"
+  }
+]
+```
+
+Rules are ordered and matched with the same host/`*.host`/`/regex/` syntax as
+site rules. `selector` replaces the default targets, `excludeSelector` and
+`textFilter` refine them, and `includeDefaultHintables` keeps the defaults
+alongside the selector. The guest sends only the safe `-c`/`-C`, `-x`, `-f` and
+`-J` flags; if the host is older and rejects arguments, it falls back to a
+plain hint.
 
 ## Google Docs (accessibility mode)
 
@@ -353,8 +373,8 @@ page.
 ## Tests
 
 ```sh
-npm test          # 234 extracted engine unit tests (jsdom)
-npm run test:e2e  # full 56-suite / 291-test POC end-to-end suite
+npm test          # 291 extracted engine unit tests (jsdom)
+npm run test:e2e  # full 58-suite / 304-test POC end-to-end suite
 npm run e2e       # 16-check package smoke test
 npm run e2e:tridactyl   # the same smoke with a Tridactyl artifact installed
 ```
@@ -382,6 +402,7 @@ src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
 src/router.ts        command metadata, registers, mode transitions
 src/host.ts          optional Tridactyl host client and release sequence
 src/host_action.ts   host hint/binding round trip and selection restore
+src/hint_rules.ts    hintRules -> safe Tridactyl hint arguments
 src/selection.ts     direction-aware editor selection snapshots
 src/commandline.ts   top-frame / and ? prompt and iframe channel
 src/ui.ts            mode badge, transient notices, cross-frame status channel

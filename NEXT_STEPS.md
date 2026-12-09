@@ -17,16 +17,16 @@ source of truth for AMO signing and the permanent extension ID.
 Verified in the repo:
 
 - TypeScript clean (`npm run typecheck`).
-- **279/279** unit tests (`npm test`).
+- **291/291** unit tests (`npm test`).
 - **58/58 e2e suites, 304/304 tests** (`npm run test:e2e`), including the
   real ProseMirror/Quill/Slate sandboxes, iframes, shadow roots, hostile
   fixtures, yanks and the commandline.
 - **16/16** package smoke checks (`npm run e2e`).
-- **19/19** coexistence smoke checks with the newest Tridactyl artifact
+- **20/20** coexistence smoke checks with the newest Tridactyl artifact
   installed, including the real host-hint round trip, a Slack-like external
-  binding that hints only its formatting buttons, and insert/input `<Escape>`
-  unbound (`node tests/smoke.cjs --tridactyl`).
-- Tridactyl's own **871/871** unit tests, typecheck, build and zip pass on the
+  binding, `hintRules` narrowing the default visual-line hint, and
+  insert/input `<Escape>` unbound (`node tests/smoke.cjs --tridactyl`).
+- Tridactyl's own **884/884** unit tests, typecheck, build and zip pass on the
   `feature/external-api` branch.
 - `web-ext lint` clean.
 - The built zip ships `LICENSE` and `NOTICE.md`.
@@ -138,6 +138,7 @@ new defaults reach existing users):
 | `customCss` | string | `""` | User stylesheet injected into enabled pages; empty means off. Capped at 256 KB. |
 | `debug` | boolean | `false` | `console.info` activation/release logs. |
 | `keymaps` | `Partial<Record<Mode, Record<string, string>>>` | `{}` | Overrides merged over the defaults; an empty command removes a mapping. |
+| `hintRules` | `{ pattern; selector?; excludeSelector?; textFilter?; includeDefaultHintables? }[]` | `[]` | Ordered per-site targets for the default visual/visual-line `f` hint. |
 
 **Implemented:**
 
@@ -246,7 +247,13 @@ and `src/selection.ts`:
    selection/cancel, then restores the source editor, selection direction,
    visual-line state and visual mode. The guest suspends its key/focus/mouse
    handlers while the host owns the keyboard.
-4. `bindings` returns canonical keys from Tridactyl's `externalmaps` and
+4. The guest's `hintRules` setting narrows the default visual `f` per host.
+   The host `hint` command accepts only target-selection flags (`-c`/`-C`,
+   `-x`, `-f`, `-J`), parses them with `HintConfig`, rejects callbacks, excmds,
+   action/open modes, rapid/immediate modes, invisible elements and regex
+   filters, then executes the canonical safe flags. An old host's rejection
+   falls back to a plain hint.
+5. `bindings` returns canonical keys from Tridactyl's `externalmaps` and
    `external<context>maps`; `runbinding` resolves a context and key against the
    user's maps and runs the command. No command text crosses the channel. The
    guest merges the keys after its own overrides, so external exact bindings
@@ -255,10 +262,11 @@ and `src/selection.ts`:
 5. Release uses `unfocus` + `mode normal` (after blurring the exact editor and
    the deep active element) and checks `editable` in the response.
 6. Tests cover protocol validation, sender rejection, tab scoping, key
-   canonicalisation/filtering, external-map precedence and execution, the hint
-   lifecycle and guest selection restore/fallback. A real integration smoke
-   runs both extensions together, including a Slack-like toolbar whose visual
-   `f` hints only the formatting buttons.
+   canonicalisation/filtering, external-map precedence and execution, safe
+   hint-flag validation and fallback, the hint lifecycle and guest selection
+   restore/fallback. A real integration smoke runs both extensions together,
+   including a Slack-like toolbar whose visual `f` hints only the formatting
+   buttons.
 
 Acceptance: `f` in visual/visualline opens Tridactyl hints; after selection or
 cancellation the source editor is focused with the same selection and mode;
@@ -416,6 +424,7 @@ src/target.ts        editable resolution, sensitive-field exclusion, iframes
 src/router.ts        command metadata, registers, mode transitions
 src/host.ts          optional Tridactyl host client and release sequence
 src/host_action.ts   host hint/binding round trip and selection restore
+src/hint_rules.ts    hintRules -> safe Tridactyl hint arguments
 src/selection.ts     direction-aware editor selection snapshots
 src/commandline.ts   / and ? prompt, incl. the iframe-to-top channel
 src/ui.ts            badge, transient notices, cross-frame status

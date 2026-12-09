@@ -38,6 +38,7 @@ import {
     requestHostRunBinding,
 } from "./host"
 import { runHostAction } from "./host_action"
+import { hintArgsFor } from "./hint_rules"
 import { isTextInput } from "./editor_utils"
 import { isEditorBlockableKey } from "./vim/modes"
 import {
@@ -315,7 +316,7 @@ async function startHostHint(): Promise<void> {
             notifyHostUnavailable()
             return
         }
-        await requestHostHint()
+        await requestHostHint(hintArgsFor(location.hostname))
     })
 }
 

@@ -2,6 +2,7 @@ import {
     DEFAULT_SETTINGS,
     MAX_CUSTOM_CSS,
     applyStored,
+    hintRuleFor,
     isEnabledFor,
     matchesSiteRule,
     normaliseEscapeKey,
@@ -56,6 +57,55 @@ describe("site matching", () => {
         expect(
             matchesSiteRule("docs.example.com", "https://docs.example.com/x"),
         ).toBe(true)
+    })
+})
+
+describe("hintRules", () => {
+    test("the first matching rule wins", () => {
+        const rules = [
+            { pattern: "*.example.com", selector: ".generic" },
+            { pattern: "docs.example.com", selector: ".docs" },
+        ]
+        expect(hintRuleFor("docs.example.com", { hintRules: rules })).toEqual(
+            rules[0],
+        )
+        expect(hintRuleFor("other.com", { hintRules: rules })).toBeNull()
+    })
+
+    test("sanitises valid rules and drops no-op or invalid ones", () => {
+        const clean = sanitizeSettings({
+            hintRules: [
+                {
+                    pattern: " example.com ",
+                    selector: " .toolbar ",
+                    excludeSelector: ".ignored",
+                    textFilter: " Edit ",
+                    includeDefaultHintables: true,
+                },
+                { pattern: "empty.example", selector: "  " },
+                { pattern: "", selector: ".x" },
+                { pattern: "noop.example" },
+                "not-an-object",
+            ],
+        })
+        expect(clean.hintRules).toEqual([
+            {
+                pattern: "example.com",
+                selector: ".toolbar",
+                excludeSelector: ".ignored",
+                textFilter: "Edit",
+                includeDefaultHintables: true,
+            },
+        ])
+    })
+
+    test("ignores a non-array hintRules value", () => {
+        expect(sanitizeSettings({ hintRules: {} }).hintRules).toBeUndefined()
+    })
+
+    test("resets to an empty list by default", () => {
+        expect(DEFAULT_SETTINGS.hintRules).toEqual([])
+        expect(settings.hintRules).toEqual([])
     })
 })
 
