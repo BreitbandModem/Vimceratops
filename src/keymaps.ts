@@ -62,9 +62,10 @@ export function setExternalBindings(
 }
 
 export const normalMaps: Record<string, string> = {
-    // Entering text.
+    // Entering text. There is no block caret, so `a` must not step over the
+    // next character: the jump would look like a glitch.
     i: "mode insert",
-    a: "composite vim.forward_char ; mode insert",
+    a: "mode insert",
     I: "composite vim.motion line_first_nonblank ; mode insert",
     A: "composite vim.motion line_end ; mode insert",
     o: "vim.open_below",

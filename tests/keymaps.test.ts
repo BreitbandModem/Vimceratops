@@ -69,6 +69,13 @@ test("normal-mode find-char survives a visual-only external binding", () => {
     )
 })
 
+test("normal-mode i and a enter insert at the same caret", () => {
+    expect(matchKeymap(modeKeymaps.normal!, ["i"]).command).toBe("mode insert")
+    expect(matchKeymap(modeKeymaps.normal!, ["a"]).command).toBe(
+        matchKeymap(modeKeymaps.normal!, ["i"]).command,
+    )
+})
+
 test("invalid external keys cannot split the synthetic command", () => {
     setExternalBindings({ normal: ["a b", "", "gs"] })
     expect(matchKeymap(modeKeymaps.normal!, ["a", "b"]).command).toBeUndefined()
