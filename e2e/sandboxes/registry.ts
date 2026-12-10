@@ -18,6 +18,9 @@ export interface Sandbox {
     kind: SandboxKind
     /** Element id to click when focusing the editor; defaults to the mount. */
     editor?: string
+    /** Selector to click when focusing; defaults to `#<editor>`. Editors
+     * whose centre is chrome (a pill's remove control) point at their text. */
+    focus?: string
     /** Hostname to serve the page from, for site policies ("jira.atlassian.net"). */
     host?: string
     /** Extra assets (skins, workers) in this directory, served at /assets/<id>/. */
@@ -26,6 +29,12 @@ export interface Sandbox {
     heavy?: boolean
     /** Matrix case ids this editor is known to fail. Remove as they are fixed. */
     knownFailures?: string[]
+    /** Matrix case ids that do not apply to this editor (e.g. counts on a
+     * single-line bar); they print as `..` instead of running. */
+    skip?: string[]
+    /** Text the shared matrix installs before each case; defaults to the
+     * multi-line canonical fixture. */
+    fixture?: string
 }
 
 /** The built file a registry entry produces. A `.jsx` entry becomes `.js`. */
@@ -61,5 +70,24 @@ export const SANDBOXES: Sandbox[] = [
         editor: "slate-editor",
         // 3x and 2dd ignore the count.
         knownFailures: ["3x", "2dd"],
+    },
+    {
+        // Datadog's Druids rich search bar: one line of inline pill atoms
+        // with a non-editable remove control inside the editable root.
+        id: "datadog",
+        page: "/datadog",
+        bundle: "datadog-pillbar.js",
+        kind: "rich",
+        editor: "dd-editor",
+        focus: "#dd-editor .pill-value",
+        // A query bar is one logical line: the matrix's fixture is one line
+        // of pills, a linewise put has no second line to open, and 2dd has
+        // no second line to remove (so it would pass without exercising the
+        // count).
+        fixture: "alpha beta gamma",
+        skip: ["p", "2dd"],
+        // The count repeat needs the asynchronous caret restore the page
+        // applies after a pill edit; counts stay deferred.
+        knownFailures: ["3x"],
     },
 ]

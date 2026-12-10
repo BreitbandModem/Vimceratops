@@ -1,11 +1,14 @@
 import {
+    blockBoundary,
     blockCaret,
     blockCaretAt,
     blockParagraphTarget,
+    buildBlockText,
     caretEditor,
     deleteRichSelection,
     dispatchSyntheticBeforeInput,
     dispatchSyntheticKey,
+    editorBlocks,
     editorLines,
     editorParagraphs,
     editorText,
@@ -31,6 +34,55 @@ function caretAt(node: Node, offset: number) {
 afterEach(() => {
     document.getSelection()?.removeAllRanges()
     document.body.innerHTML = ""
+})
+
+describe("non-editable chrome and inline atoms", () => {
+    /** A Datadog-style pill bar: one line whose inline pill carries a
+     * non-editable remove control. */
+    function pillBar(): HTMLElement {
+        document.body.innerHTML =
+            '<div contenteditable="true" id="editor">alpha ' +
+            '<span role="listitem"><span class="value">beta</span>' +
+            '<span class="joiner">\u2060</span>' +
+            '<span contenteditable="false" role="button">\u00d7</span></span>' +
+            ' gamma<div contenteditable="false" role="button">\u00d7</div></div>'
+        return document.getElementById("editor")
+    }
+
+    test("editorBlocks ignores non-editable chrome", () => {
+        const e = pillBar()
+        expect(editorBlocks(e)).toEqual([e])
+
+        const nested = editor(
+            '<p>one</p><div contenteditable="false"><div>chrome</div></div>',
+        )
+        expect(editorBlocks(nested)).toEqual([nested.querySelector("p")])
+
+        // An editable island inside a non-editable wrapper stays editable.
+        const island = editor(
+            '<div contenteditable="false"><p contenteditable="true">editable</p></div>',
+        )
+        const leaf = island.querySelector("p")
+        expect(editorBlocks(island)).toEqual([leaf])
+        expect(buildBlockText(leaf).text).toBe("editable")
+    })
+
+    test("buildBlockText skips chrome and word joiners", () => {
+        const e = pillBar()
+        const model = buildBlockText(e)
+        expect(model.text).toBe("alpha beta gamma")
+        const value = e.querySelector(".value").firstChild as Text
+        caretAt(value, 2)
+        expect(blockCaret(e)?.textOffset).toBe(8)
+    })
+
+    test("blockBoundary stops at editable text", () => {
+        const e = pillBar()
+        const gamma = Array.from(e.childNodes).find(node =>
+            node.nodeType === Node.TEXT_NODE && node.textContent.includes("gamma"))
+        expect(blockBoundary(e, false)).toEqual([e.firstChild, 0])
+        expect(blockBoundary(e, true)).toEqual([gamma, (gamma as Text).length])
+    })
 })
 
 describe("blockCaret", () => {
@@ -140,6 +192,23 @@ describe("beforeinput delegation", () => {
         const native = jest.fn(() => true)
         await expect(deleteRichSelection(e, native)).resolves.toBe(true)
         expect(native).not.toHaveBeenCalled()
+    })
+
+    test("a consumed key with no edit falls through to the native delete", async () => {
+        if (typeof InputEvent === "undefined") return
+        const e = editor("<p>alpha</p>")
+        caretAt(e.querySelector("p").firstChild, 0)
+        // A token editor may cancel a selection delete that covers a whole
+        // token without changing the DOM.
+        e.addEventListener("keydown", event => event.preventDefault())
+        e.addEventListener("beforeinput", event => event.preventDefault())
+        const native = jest.fn(() => {
+            e.innerHTML = "<p>lpha</p>"
+            return true
+        })
+        await expect(deleteRichSelection(e, native)).resolves.toBe(true)
+        expect(native).toHaveBeenCalledTimes(1)
+        expect(e.innerHTML).toBe("<p>lpha</p>")
     })
 })
 

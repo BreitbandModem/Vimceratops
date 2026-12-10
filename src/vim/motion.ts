@@ -4,10 +4,11 @@
 
 import { applyToElem, isTextInput } from "../editor_utils"
 import { inputCaret } from "./caret"
-import { motionTarget, vimMotions, vimWordTarget } from "./text"
+import { lineBounds, motionTarget, vimMotions, vimWordTarget } from "./text"
 import {
     blockCaret,
     blockMotionTarget,
+    blockPointToDom,
     blockWordStartTarget,
     setBlockCaret,
 } from "./dom"
@@ -92,6 +93,25 @@ function caretRect(e: HTMLElement): DOMRect | null {
     return rect
 }
 
+/** Move one character in the block text model, stopping at the line edges.
+ * Used when the browser's own character motion cannot cross a pill's
+ * non-editable chrome or an invisible word joiner. */
+function moveBlockChar(
+    e: HTMLElement,
+    model: NonNullable<ReturnType<typeof blockCaret>>,
+    direction: "forward" | "backward",
+): boolean {
+    const [lineStart, lineEnd] = lineBounds(model.text, model.textOffset)
+    const target = direction === "forward"
+        ? Math.min(lineEnd, model.textOffset + 1)
+        : Math.max(lineStart, model.textOffset - 1)
+    if (target === model.textOffset) return false
+    const [node, offset] = blockPointToDom(model.block, target)
+    if (!node || !e.contains(node)) return false
+    setBlockCaret(e, { block: model.block, offset: target })
+    return true
+}
+
 /** Move the browser's own caret in a rich-text field, or the plain
  * selection in an input/textarea. */
 function moveCaret(
@@ -113,6 +133,7 @@ function moveCaret(
     const focus = selection.focusNode
     const focusOffset = selection.focusOffset
     const before = granularity === "line" ? caretRect(e) : null
+    const characterModel = granularity === "character" ? blockCaret(e) : null
     selection.modify("move", direction, granularity)
     if (!selection.anchorNode || !e.contains(selection.anchorNode)) {
         selection.setBaseAndExtent(node, offset, node, offset)
@@ -129,8 +150,23 @@ function moveCaret(
         Math.abs(before.top - after.top) < 1 &&
         Math.abs(before.bottom - after.bottom) < 1
     if (unchanged) {
+        // Firefox cannot step across a pill's word joiner or non-editable
+        // chrome; move in the block text model instead.
+        if (characterModel && moveBlockChar(e, characterModel, direction))
+            return true
         selection.setBaseAndExtent(node, offset, node, offset)
         return false
+    }
+    if (granularity === "character" && characterModel) {
+        // The caret may have landed inside invisible chrome without moving
+        // in text terms. Treat that as no move and use the text model.
+        const landed = blockCaret(e)
+        if (landed?.block === characterModel.block &&
+            landed.textOffset === characterModel.textOffset) {
+            if (moveBlockChar(e, characterModel, direction)) return true
+            selection.setBaseAndExtent(node, offset, node, offset)
+            return false
+        }
     }
     if (sameLine) {
         // Firefox can stop at the current line's edge instead of moving to

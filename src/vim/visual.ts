@@ -99,9 +99,31 @@ function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "ch
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !e.contains(selection.anchorNode)) return false
         const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+        const model = unit === "character" ? blockCaret(e) : null
         selection.modify("extend", direction, unit)
-        if (!selection.focusNode || !e.contains(selection.focusNode))
+        const unchanged = selection.focusNode === focusNode &&
+            selection.focusOffset === focusOffset
+        if (!selection.focusNode || !e.contains(selection.focusNode)) {
             selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+            return false
+        }
+        if (unit === "character" && model) {
+            const landed = blockCaret(e)
+            if (unchanged || (landed?.block === model.block &&
+                landed.textOffset === model.textOffset)) {
+                // The browser cannot step across a pill's invisible chrome;
+                // extend in the block text model instead.
+                const [lineStart, lineEnd] = lineBounds(model.text, model.textOffset)
+                const target = direction === "forward"
+                    ? Math.min(lineEnd, model.textOffset + 1)
+                    : Math.max(lineStart, model.textOffset - 1)
+                const [node, offset] = target === model.textOffset
+                    ? [focusNode, focusOffset]
+                    : blockPointToDom(model.block, target)
+                if (!node || !e.contains(node)) return false
+                selection.setBaseAndExtent(anchorNode, anchorOffset, node, offset)
+            }
+        }
         return true
     }
     return applyToElem(e, input => {
@@ -839,6 +861,41 @@ export function selectedText(e: HTMLElement): string | null {
     })
 }
 
+/** The pill containing the whole selection, if the selection stays inside
+ * one inline token. Pills are inline tokens with non-editable hover chrome;
+ * whole-token selections, and pills whose value is quoted or multi-word, are
+ * ignored by the page's own delete, so those use the native channel. */
+function selectedAtom(e: HTMLElement, range: Range): HTMLElement | null {
+    let node: Node | null = range.commonAncestorContainer
+    while (node && node !== e) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            const atom = node as HTMLElement
+            if (atom.getAttribute("role") === "listitem" &&
+                atom.querySelector('[contenteditable="false"]') &&
+                atom.contains(range.startContainer) &&
+                atom.contains(range.endContainer)) {
+                const value = buildBlockText(atom).text
+                if (/[\s"]/.test(value)) return atom
+                const segments = buildBlockText(atom).segments
+                    .filter(segment => !segment.isBr && segment.length > 0)
+                const first = segments[0]
+                const last = segments[segments.length - 1]
+                if (!first || !last) return null
+                const visible = e.ownerDocument.createRange()
+                visible.setStart(first.node, 0)
+                visible.setEnd(last.node, last.length)
+                if (range.compareBoundaryPoints(
+                        Range.START_TO_START, visible) <= 0 &&
+                    range.compareBoundaryPoints(
+                        Range.END_TO_END, visible) >= 0)
+                    return atom
+            }
+        }
+        node = node.parentNode
+    }
+    return null
+}
+
 /** Delete the current editor visual selection without rewriting surrounding
  * markup, reporting the removed text for the unnamed register. */
 export function visual_delete(e: HTMLElement): Register | false | Promise<Register | false> {
@@ -846,6 +903,30 @@ export function visual_delete(e: HTMLElement): Register | false | Promise<Regist
     const text = selectedText(e)
     if (text === null) return false
     if (e.isContentEditable) {
+        const selection = e.ownerDocument.getSelection()
+        const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+        const atom = range ? selectedAtom(e, range) : null
+        if (atom) {
+            // Token editors can consume a delete key for a selection that
+            // covers a whole token without editing. Delete it with the
+            // native command instead, synchronously, so a following `c`
+            // enters insert mode only after the token is gone.
+            const html = e.innerHTML
+            e.ownerDocument.execCommand("insertText", false, "")
+            if (e.innerHTML === html)
+                e.ownerDocument.execCommand("delete")
+            if (atom.isConnected && !buildBlockText(atom).text) {
+                const whole = e.ownerDocument.createRange()
+                whole.selectNode(atom)
+                selection?.removeAllRanges()
+                selection?.addRange(whole)
+                if (!e.ownerDocument.execCommand("delete"))
+                    atom.remove()
+            }
+            const deleted = e.innerHTML !== html || !atom.isConnected ||
+                !buildBlockText(atom).text
+            return deleted ? { text, linewise: false } : false
+        }
         return deletionOutcome(text, false, deleteRichSelection(e,
             () => e.ownerDocument.execCommand("insertText", false, "")))
     }

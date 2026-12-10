@@ -21,9 +21,36 @@ import {
 
 export const blockSelector = "p,h1,h2,h3,h4,h5,h6,div,li,pre,blockquote"
 
+/** The non-editable host above a node, if any. Query bars put chrome such
+ * as a pill's remove button inside the editable root with
+ * `contenteditable="false"`; that subtree is not part of the text model.
+ * The nearest element declaring contenteditable wins, so an editable island
+ * nested in a non-editable wrapper stays editable. */
+function nonEditableHost(node: Node): Element | null {
+    const element = node.nodeType === Node.ELEMENT_NODE
+        ? node as Element
+        : node.parentElement
+    const host = element?.closest("[contenteditable]")
+    return host?.getAttribute("contenteditable") === "false" ? host : null
+}
+
+/** True for a text node that renders nothing the user typed: editor
+ * placeholders and word joiners used to keep inline atoms attached to
+ * their neighbours. */
+export function isInvisibleText(node: Text): boolean {
+    return /^[\u200b\u2060]+$/.test(node.textContent)
+}
+
+/** The leaf blocks of an editor, ignoring non-editable chrome. A pill bar
+ * can put `contenteditable="false"` containers inside the only block; those
+ * must not become leaves, or the caret's real block disappears. Leaves are
+ * computed among the editable candidates only, so a block is not rejected
+ * merely because its descendant chrome looks like a block. */
 export function editorBlocks(e: HTMLElement): HTMLElement[] {
-    const blocks = Array.from(e.querySelectorAll<HTMLElement>(blockSelector))
-        .filter(block => !block.querySelector(blockSelector))
+    const candidates = Array.from(e.querySelectorAll<HTMLElement>(blockSelector))
+        .filter(block => !nonEditableHost(block))
+    const blocks = candidates.filter(block =>
+        !candidates.some(other => other !== block && block.contains(other)))
     return blocks.length ? blocks : [e]
 }
 
@@ -313,7 +340,8 @@ export function blockBoundary(block: HTMLElement, after: boolean): [Node, number
     let last: Text | null = null
     while (walker.nextNode()) {
         const text = walker.currentNode as Text
-        if (!text.length || isPlaceholderText(text)) continue
+        if (!text.length || isPlaceholderText(text) || isInvisibleText(text)) continue
+        if (nonEditableHost(text)) continue
         first = first || text
         last = text
     }
@@ -388,6 +416,9 @@ export interface BlockSegment {
     start: number
     length: number
     isBr: boolean
+    /** Skipped non-editable or invisible content precedes this segment, so
+     * a text offset on the boundary belongs to the preceding text node. */
+    gapBefore?: boolean
 }
 
 export interface BlockCaretModel {
@@ -410,24 +441,39 @@ export function buildBlockText(
     const segments: BlockSegment[] = []
     let caretTextOffset = -1
     let length = 0
+    let gap = false
     const walk = (node: Node) => {
         if (node.nodeType === Node.TEXT_NODE) {
             const text = node as Text
-            if (isPlaceholderText(text)) {
+            if (isPlaceholderText(text) || isInvisibleText(text)) {
                 if (caret && node === caret.node) caretTextOffset = length
+                gap = true
                 return
             }
             if (caret && node === caret.node)
                 caretTextOffset = length + Math.min(caret.offset, text.length)
-            segments.push({ node, start: length, length: text.length, isBr: false })
+            segments.push({
+                node, start: length, length: text.length, isBr: false,
+                gapBefore: gap,
+            })
+            gap = false
             length += text.length
             return
         }
         if (node.nodeType === Node.ELEMENT_NODE) {
             const element = node as Element
+            if (nonEditableHost(element)) {
+                if (caret && node === caret.node) caretTextOffset = length
+                gap = true
+                return
+            }
             if (element.nodeName === "BR") {
                 if (caret && node === caret.node) caretTextOffset = length
-                segments.push({ node, start: length, length: 1, isBr: true })
+                segments.push({
+                    node, start: length, length: 1, isBr: true,
+                    gapBefore: gap,
+                })
+                gap = false
                 length += 1
                 return
             }
@@ -538,14 +584,23 @@ export function blockPointToDom(block: HTMLElement, offset: number): [Node, numb
         if (last && !last.isBr) return [last.node, last.length]
         return blockBoundary(block, true)
     }
-    for (const segment of segments) {
-        if (offset < segment.start + segment.length) {
-            if (segment.isBr) {
+    for (let index = 0; index < segments.length; index++) {
+        const segment = segments[index]
+        if (segment.isBr) {
+            if (offset < segment.start + segment.length) {
                 const parent = segment.node.parentNode
                 return [parent, Array.prototype.indexOf.call(parent.childNodes, segment.node)]
             }
-            return [segment.node, offset - segment.start]
+            continue
         }
+        const end = segment.start + segment.length
+        if (offset < end)
+            return [segment.node, offset - segment.start]
+        // A boundary followed by skipped chrome belongs to the preceding
+        // text, so a selection ending on a pill's last character does not
+        // swallow the pill's remove control.
+        if (offset === end && segments[index + 1]?.gapBefore)
+            return [segment.node, segment.length]
     }
     return blockBoundary(block, true)
 }
@@ -1174,18 +1229,38 @@ export function deleteRichSelection(
             ? selection.getRangeAt(0).cloneRange()
             : null
         const html = e.innerHTML
-        await new Promise<void>(resolve => setTimeout(resolve, 0))
+        const pageTurn = () =>
+            new Promise<void>(resolve => setTimeout(resolve, 0))
+        // A token editor can consume the deletion key for a selection that
+        // covers a whole token and then leave the DOM untouched. Only in
+        // that case (the page said it handled the key) wait for a change and
+        // fall through to the next channel if none arrives. Unconsumed keys
+        // keep the original one-turn path, where the native command works.
+        const waitForChange = async (): Promise<boolean> => {
+            if (e.innerHTML !== html) return true
+            for (let attempt = 0; attempt < 5; attempt++) {
+                await new Promise<void>(resolve => setTimeout(resolve, 2))
+                if (e.innerHTML !== html) return true
+            }
+            return false
+        }
+        await pageTurn()
         const consumed = dispatchSyntheticKey(e, "Backspace")
-        if (consumed) return true
-        // Some editors update their DOM on a later task rather than in the
-        // keydown handler itself.
-        await new Promise<void>(resolve => setTimeout(resolve, 0))
-        if (e.innerHTML !== html) return true
+        if (consumed) {
+            if (await waitForChange()) return true
+        } else {
+            await pageTurn()
+            if (e.innerHTML !== html) return true
+        }
         // Slate and other Level 2 editors ignore synthetic keydown entirely
         // and only follow beforeinput.
-        if (dispatchSyntheticBeforeInput(e)) return true
-        await new Promise<void>(resolve => setTimeout(resolve, 0))
-        if (e.innerHTML !== html) return true
+        const prevented = dispatchSyntheticBeforeInput(e)
+        if (prevented) {
+            if (await waitForChange()) return true
+        } else {
+            await pageTurn()
+            if (e.innerHTML !== html) return true
+        }
         // Nobody took it: re-apply the range (the page may have reacted to
         // the selection change) and delete natively.
         if (range && selection)

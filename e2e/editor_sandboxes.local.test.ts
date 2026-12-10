@@ -9,13 +9,25 @@ jest.setTimeout(60000)
 
 // One generic command matrix runs against every sandbox in the registry;
 // editor-specific model assertions stay as separate cases keyed by id.
-// The sandboxes are model-faithful stand-ins, not clones of Jira, Slack or
-// Discord: they run the real framework and schema, and the assertions read
-// the editor's own model, not just the DOM.
+// The sandboxes are model-faithful stand-ins, not clones of Jira, Slack,
+// Discord or Datadog: they run the real framework and schema, or reproduce a
+// captured DOM shape, and the assertions read the editor's own model, not
+// just the DOM.
 
 /** The shared fixture. `reset()` turns this into paragraphs/lines in every
- * sandbox so one expected string works everywhere. */
+ * sandbox so one expected string works everywhere. A sandbox that only has
+ * one logical line (a query bar) sets its own `fixture`. */
 const CANONICAL = "alpha beta gamma\nsecond line\nthird line"
+
+/** The fixture for the case currently running. */
+let canonical = CANONICAL
+
+const fixtureLines = (): string[] => canonical.split("\n")
+const firstLine = (): string => fixtureLines()[0]
+const editFirstLine = (edit: (line: string) => string): string =>
+    [edit(firstLine()), ...fixtureLines().slice(1)].join("\n")
+const dropLines = (count: number): string =>
+    fixtureLines().slice(count).join("\n")
 
 const HEAVY = process.env.SANDBOX_HEAVY === "1"
 const active = SANDBOXES.filter(sandbox => HEAVY || !sandbox.heavy)
@@ -92,6 +104,13 @@ afterEach(async () => {
     if (ready) await session.reset()
 })
 
+/** Click the editor's focus target: the root for framework sandboxes, or a
+ * safe text leaf for editors whose centre is non-editable chrome. */
+async function focusEditor(sandbox: Sandbox): Promise<void> {
+    const selector = sandbox.focus ?? `#${sandbox.editor ?? "editor"}`
+    await session.driver.findElement(By.css(selector)).click()
+}
+
 /** Click the shared mount; the editable child takes focus. */
 async function openSandbox(sandbox: Sandbox): Promise<void> {
     if (!pages) throw new Error("Editor sandboxes are not built")
@@ -103,7 +122,7 @@ async function openSandbox(sandbox: Sandbox): Promise<void> {
         session.execute<boolean>("return Boolean(window.ready)"), 15000)
     expect(await session.execute<string>("return window.kind"))
         .toBe(sandbox.kind)
-    await session.driver.findElement(By.id(sandbox.editor ?? "editor")).click()
+    await focusEditor(sandbox)
     await session.press(Key.F8)
     await session.waitForMode("input")
 }
@@ -202,7 +221,7 @@ const MATRIX: MatrixCase[] = [
             await place("beta", 0)
             await session.press("x")
             await session.waitForMode("input")
-            await expectText("alpha eta gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line => line.replace("beta", "eta")))
         },
     },
     {
@@ -211,7 +230,7 @@ const MATRIX: MatrixCase[] = [
             await place("beta", 0)
             await session.pressWithPause(["3", "x"])
             await session.waitForMode("input")
-            await expectText("alpha a gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line => line.replace("beta", "a")))
         },
     },
     {
@@ -222,7 +241,7 @@ const MATRIX: MatrixCase[] = [
             await session.waitForMode("editorchar")
             await session.press("z")
             await session.waitForMode("input")
-            await expectText("alpha zeta gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line => line.replace("beta", "zeta")))
         },
     },
     {
@@ -231,7 +250,8 @@ const MATRIX: MatrixCase[] = [
             await place("beta", 0)
             await session.press("D")
             await session.waitForMode("input")
-            await expectText("alpha \nsecond line\nthird line")
+            await expectText(editFirstLine(line =>
+                line.slice(0, line.indexOf("beta"))))
         },
     },
     {
@@ -242,7 +262,7 @@ const MATRIX: MatrixCase[] = [
             await session.waitForMode("editoroperator")
             await session.press("d")
             await session.waitForMode("input")
-            await expectText("second line\nthird line")
+            await expectText(dropLines(1))
         },
     },
     {
@@ -251,7 +271,7 @@ const MATRIX: MatrixCase[] = [
             await place("beta", 0)
             await session.pressWithPause(["2", "d", "d"])
             await session.waitForMode("input")
-            await expectText("third line")
+            await expectText(dropLines(2))
         },
     },
     {
@@ -262,7 +282,7 @@ const MATRIX: MatrixCase[] = [
             await session.waitForMode("editoroperator")
             await session.pressWithPause(["i", "w"])
             await session.waitForMode("input")
-            await expectText("alpha  gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line => line.replace("beta", "")))
         },
     },
     {
@@ -276,7 +296,8 @@ const MATRIX: MatrixCase[] = [
             await session.press("NEW")
             await session.press(Key.ESCAPE)
             await session.waitForMode("input")
-            await expectText("alpha NEW gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line =>
+                line.replace("beta", "NEW")))
         },
     },
     {
@@ -289,7 +310,8 @@ const MATRIX: MatrixCase[] = [
             await session.waitForMode("input")
             await session.press("p")
             await session.waitForMode("input")
-            await expectText("alpha betabeta gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line =>
+                line.replace("beta", "betabeta")))
         },
     },
     {
@@ -302,23 +324,23 @@ const MATRIX: MatrixCase[] = [
             await session.waitForMode("input")
             await session.press("p")
             await session.waitForMode("input")
-            await expectText(
-                "alpha beta gamma\nalpha beta gamma\nsecond line\nthird line")
+            await expectText([firstLine(), ...fixtureLines()].join("\n"))
         },
     },
     {
         id: "u",
         run: async () => {
+            const deleted = editFirstLine(line => line.replace("beta", "eta"))
             await place("beta", 0)
             await session.press("x")
             await session.waitForMode("input")
-            await expectText("alpha eta gamma\nsecond line\nthird line")
+            await expectText(deleted)
             await session.press("u")
             await session.waitForMode("input")
-            await expectText(CANONICAL)
+            await expectText(canonical)
             await session.press("R")
             await session.waitForMode("input")
-            await expectText("alpha eta gamma\nsecond line\nthird line")
+            await expectText(deleted)
         },
     },
     {
@@ -330,7 +352,7 @@ const MATRIX: MatrixCase[] = [
             await session.press("w")
             await session.press("d")
             await session.waitForMode("input")
-            await expectText("alpha gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line => line.replace("beta ", "")))
         },
     },
     {
@@ -341,7 +363,7 @@ const MATRIX: MatrixCase[] = [
             await session.waitForMode("editorvisual")
             await session.press("d")
             await session.waitForMode("input")
-            await expectText("alpha  gamma\nsecond line\nthird line")
+            await expectText(editFirstLine(line => line.replace("beta", "")))
         },
     },
 ]
@@ -352,6 +374,11 @@ for (const editor of active)
         if (!matrixIds.includes(knownFailure))
             console.warn(
                 `Sandbox ${editor.id} lists unknown matrix case ${knownFailure}`)
+for (const editor of active)
+    for (const skipped of editor.skip ?? [])
+        if (!matrixIds.includes(skipped))
+            console.warn(
+                `Sandbox ${editor.id} skips unknown matrix case ${skipped}`)
 
 type Outcome = "ok" | "xfail" | "fail"
 const outcomes: Record<string, Record<string, Outcome>> = {}
@@ -362,7 +389,11 @@ function matrixTest(editor: Sandbox, testCase: MatrixCase): void {
         // Boot failures are infrastructure, not command semantics: keep them
         // outside the knownFailures catch so they cannot hide as an xfail.
         await openSandbox(editor)
-        await resetDocument(CANONICAL)
+        canonical = editor.fixture ?? CANONICAL
+        await resetDocument(canonical)
+        // reset() rewrites the editor's content; a real click restores the
+        // browser's key target before the case places its caret.
+        await focusEditor(editor)
         const row = (outcomes[editor.id] ??= {})
         knownCase = known
         try {
@@ -391,7 +422,9 @@ function matrixTest(editor: Sandbox, testCase: MatrixCase): void {
 }
 
 for (const editor of active)
-    for (const testCase of MATRIX) matrixTest(editor, testCase)
+    for (const testCase of MATRIX)
+        if (!editor.skip?.includes(testCase.id))
+            matrixTest(editor, testCase)
 
 /** Print the matrix as a table after the suite: it is the bug list. */
 function printSummary(): void {
@@ -559,4 +592,163 @@ sandboxTest("linewise p in a Slack composer does not send", async () => {
     await session.press("p")
     await waitForText("second line\nsecond line")
     expect(await session.execute<number>("return window.sentCount()")).toBe(0)
+})
+
+/** Reset a sandbox to an explicit document, for model-specific checks. */
+async function resetTo(text: string, id = "datadog"): Promise<void> {
+    expect(await session.execute<boolean>(
+        `return window.reset(${JSON.stringify(text)})`)).toBe(true)
+    await focusEditor(sandbox(id))
+}
+
+sandboxTest("diw edits only the word inside a Datadog pill", async () => {
+    // A pill value can contain punctuation (service:web); diw is an ordinary
+    // word delete, so it leaves the rest of the value in place.
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web status:error")
+    await place("service", 0)
+    await session.press("d")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", "w"])
+    await session.waitForMode("input")
+    await expectText(":web status:error")
+    expect(JSON.parse(await docJSON())).toEqual([":web", "status:error"])
+})
+
+sandboxTest("ciw edits only the word inside a Datadog pill", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web status:error")
+    await place("service", 0)
+    await session.press("c")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", "w"])
+    await session.waitForMode("insert")
+    await session.press("NEW")
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("input")
+    await expectText("NEW:web status:error")
+    expect(JSON.parse(await docJSON())).toEqual(["NEW:web", "status:error"])
+})
+
+sandboxTest("diW removes a whole Datadog pill", async () => {
+    // A motion that covers the whole value empties the pill, and the page
+    // removes it just as it does when the last character is typed away.
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web")
+    await place("service", 0)
+    await session.press("d")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", "W"])
+    await session.waitForMode("input")
+    await expectText("")
+    expect(JSON.parse(await docJSON())).toEqual([])
+})
+
+sandboxTest("ciW removes a whole Datadog pill before insert", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web")
+    await place("service", 0)
+    await session.press("c")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", "W"])
+    await session.waitForMode("insert")
+    await session.press("NEW")
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("input")
+    await expectText("NEW")
+    expect(JSON.parse(await docJSON())).toEqual([])
+})
+
+sandboxTest("di\" deletes the quoted contents of a Datadog pill", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo('"service:web"')
+    await place("service", 0)
+    await session.press("d")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", '"'])
+    await session.waitForMode("input")
+    await expectText('""')
+    expect(JSON.parse(await docJSON())).toEqual(['""'])
+})
+
+sandboxTest("diW deletes a word from a quoted multi-word Datadog pill", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo('"some filter" tail')
+    await place("some", 0)
+    await session.press("d")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", "W"])
+    await session.waitForMode("input")
+    await expectText(' filter" tail')
+    expect(JSON.parse(await docJSON())).toEqual([' filter"', "tail"])
+})
+
+sandboxTest("ciW changes a word in a quoted multi-word Datadog pill", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo('"some filter" tail')
+    await place("filter", 0)
+    await session.press("c")
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(["i", "W"])
+    await session.waitForMode("insert")
+    await session.press("NEW")
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("input")
+    await expectText('"some NEW tail')
+    expect(JSON.parse(await docJSON())).toEqual(['"some NEW', "tail"])
+})
+
+sandboxTest("l crosses a Datadog pill's trailing chrome", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo('"some filter" tail')
+    await session.execute(`
+        const value = document.querySelector("#dd-editor .pill-value").firstChild
+        document.getSelection().setBaseAndExtent(
+            value, value.length, value, value.length)
+        return true
+    `)
+    await session.press("l")
+    await session.waitForMode("input")
+    expect(JSON.parse(await selectionJSON()).focus).toBe(14)
+})
+
+sandboxTest("x edits inside a Datadog pill without touching its chrome", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web status:error")
+    await place("service", 1)
+    await session.press("x")
+    await session.waitForMode("input")
+    await expectText("srvice:web status:error")
+    expect(JSON.parse(await docJSON()))
+        .toEqual(["srvice:web", "status:error"])
+})
+
+sandboxTest("dd clears the whole Datadog pill bar line", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web status:error")
+    await place("status", 0)
+    await session.press("d")
+    await session.waitForMode("editoroperator")
+    await session.press("d")
+    await session.waitForMode("input")
+    await expectText("")
+    expect(JSON.parse(await docJSON())).toEqual([])
+})
+
+sandboxTest("cc empties the Datadog pill bar for replacement", async () => {
+    await openSandbox(sandbox("datadog"))
+    await resetTo("service:web status:error")
+    await place("status", 0)
+    await session.press("c")
+    await session.waitForMode("editoroperator")
+    await session.press("c")
+    await session.waitForMode("insert")
+    // cc empties the root, so send the replacement to the editor element
+    // itself: emptying the focused content is what moves the key target.
+    const editor = await session.driver.findElement(By.id("dd-editor"))
+    await editor.sendKeys("NEW", Key.ESCAPE)
+    await session.waitForMode("input")
+    await expectText("NEW")
+    // Typed replacement text is free text, not a new pill.
+    expect(JSON.parse(await docJSON())).toEqual([])
 })

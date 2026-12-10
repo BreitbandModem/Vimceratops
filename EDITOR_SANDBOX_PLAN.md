@@ -1,6 +1,7 @@
 # Editor sandbox plan
 
-Snapshot: 2026-12-09. Status: proposed.
+Snapshot: 2026-12-09. Status: Step 0 (harness) and Step 1 (Datadog pill
+fixture and fixes) implemented; Datadog is fixed for now. Step 2 next.
 
 This plan expands the editor sandbox suite and uses it to drive bug fixing.
 Step 0 is deliberately the harness itself: adding editors before the harness
@@ -22,6 +23,7 @@ Sandboxes live in `e2e/sandboxes/` and are exercised by
 | Jira | `prosemirror-jira.js` | ProseMirror + ADF-like code mark |
 | Slack | `quill-slack.js` | Quill 2 |
 | Discord | `slate-discord.jsx` | Slate |
+| Datadog query bar | `datadog-pillbar.js` | plain contenteditable pill atoms |
 
 Observed compatibility with the current build (manual reproduction against
 real libraries, not yet pinned in the suite):
@@ -33,7 +35,7 @@ real libraries, not yet pinned in the suite):
 | Ace | partial | `x`, `D`, `r`, visual work; `dd`, `diw` fail |
 | Monaco | no | hidden textarea; model and selection not mirrored |
 | CodeMirror 5 | no | deferred; hidden textarea is empty |
-| Datadog query bar | no | custom contenteditable with pill atoms; see Step 1 |
+| Datadog query bar | work, fixed for now | custom contenteditable with pill atoms; covered by the Step 1 sandbox |
 
 Known harness problems:
 
@@ -152,12 +154,16 @@ starting new drivers.
 - Adding a sandbox requires only: a bundle file, a registry entry, and (for
   special assets) an assets entry.
 
-## Step 1 — Datadog pill fixture
+## Step 1 — Datadog pill fixture (implemented; fixed for now)
 
 Add a rich-editor fixture built from the captured Datadog DOM: a
 single-line `contenteditable` root whose children are `role="listitem"` pills
 containing an editable value span, a word joiner, and a
 `contenteditable="false"` delete-button container.
+
+The fixture is in place and the reported Datadog bugs are fixed for now:
+edits no longer disappear behind the pill chrome, quoted/multi-word pills
+delete correctly, and `h`/`l` can cross a pill's trailing chrome.
 
 This fixture exists for two reasons:
 
@@ -165,8 +171,10 @@ This fixture exists for two reasons:
    breaks the block model (`editorBlocks` picks the delete-button divs, so
    `blockCaret` is null and normal-mode edits no-op).
 2. It pins the pill semantics requested for the real site:
-   `x` deletes a character inside the pill; `diw` deletes the whole pill;
-   `dd` clears the whole line.
+   `x` deletes a character inside the pill; `diw`/`ciw` edit only the word
+   inside it; a motion that covers the whole value (`diW`, or a text object
+   spanning it) empties the pill, and the page removes it just as typing the
+   last character would; `dd` clears the whole line.
 
 Fix under test:
 
@@ -176,14 +184,17 @@ Fix under test:
 - Whole-line paths (`delete_line`, `change_line`, visual-line) use editable
   text boundaries or a site hook, not element-level ranges that include
   chrome.
-- A site atom policy supplies `atoms`/`deleteAtom`/`deleteLine`; the fixture
-  implements `beforeinput`/remove-button behaviour so the policy can be
-  exercised end to end.
+- No atom-specific text objects: ordinary word/text-object selection and the
+  normal delete channel handle pills. A whole-token selection is deleted
+  natively when the page consumes the key without editing, and an emptied
+  token is removed, exactly as typing the last character would.
 
 Acceptance: the fixture's matrix row passes for `x`, `r`, `D`, `diw`,
-`ciw`, `yiw`, `dd`, `cc`, visual and mouse delete; registers contain the
-pill/line text. The detailed design lives with the Datadog work; this plan
-owns the fixture and its matrix row.
+`ciw`, `yiw`, `dd`, `cc`, visual and mouse delete; a whole-value motion
+removes the pill; registers contain the selected pill/line text. Regression
+tests also cover quoted/multi-word pills and character movement across pill
+chrome. The detailed design lives with the Datadog work; this plan owns the
+fixture and its matrix row.
 
 ## Step 2 — Tier 1 sandboxes
 

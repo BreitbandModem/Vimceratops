@@ -1,9 +1,10 @@
 # Editor sandboxes
 
 Model-faithful stand-ins for the editors behind the sites the Vim layer is
-tested against. Each sandbox runs a real open-source editor framework and a
-representative schema. The e2e suite drives them through Tridactyl's key
-mappings and asserts the editor's own model, not only the DOM.
+tested against. Most sandboxes run a real open-source editor framework and a
+representative schema; the Datadog one reproduces a captured DOM shape. The
+e2e suite drives them through Tridactyl's key mappings and asserts the
+editor's own model, not only the DOM.
 
 ## Install and build
 
@@ -54,6 +55,13 @@ source bundle plus a registry entry:
 Optional fields:
 
 - `host` — serve the page from a real hostname so a site policy matches.
+- `focus` — CSS selector to click when focusing; defaults to `#<editor>`.
+  Use it when the editor's centre is non-editable chrome (a pill's remove
+  control).
+- `fixture` — text the shared matrix installs before each case; defaults to
+  the multi-line canonical fixture. A single-line query bar sets its own.
+- `skip` — matrix case ids that do not apply to this editor (for example a
+  linewise put on a single-line bar). They print as `..` and do not run.
 - `heavy` — run only when `SANDBOX_HEAVY=1`, keeping the default fast path small.
 - `assets` — directory of extra assets served at `/assets/<id>/`.
 - `knownFailures` — matrix case ids this editor is known to fail. They run
@@ -72,6 +80,7 @@ editor        x  3x     r  D  dd 2dd    diw ciw yiw p   u  visual mouse
 prosemirror   ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 quill         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 slate         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
+datadog       ok xfail  ok ok ok ..     ok  ok  ok  ..  ok ok     ok
 ```
 
 Cells are `ok`, `xfail` (a registered gap), `fail`, or `..` (not run). The
@@ -86,11 +95,17 @@ Jira code mark surviving `x`) stay as separate cases keyed by registry id.
   its composer, with inline code.
 - `slate-discord.jsx` — Slate, the framework Discord's composer uses, with a
   Discord-like paragraph/code schema.
+- `datadog-pillbar.js` — a Datadog-like Druids rich search bar: one
+  `contenteditable` line of inline pill atoms, each with an editable value,
+  a word joiner and a non-editable remove control (hover chrome). It is plain
+  DOM, not a framework: the page owns its text through `beforeinput` and
+  removes a pill when its whole value is deleted, just as it does after
+  typing the last character away.
 
-These sandboxes are approximations, not clones of Jira, Slack or Discord.
-They model the editor framework, schema and input behavior. Site chrome,
-authentication, server state and proprietary plugins are out of scope; those
-need the manual live-site checklist.
+These sandboxes are approximations, not clones of the sites they model.
+They reproduce the editor framework, schema and input behavior, or a captured
+DOM shape. Site chrome, authentication, server state and proprietary plugins
+are out of scope; those need the manual live-site checklist.
 
 ## What the model-specific tests check
 
@@ -104,3 +119,7 @@ need the manual live-site checklist.
   `beforeinput` after the keydown is ignored by the page.
 - ProseMirror's own history keys restore text and leave a collapsed caret.
 - Opening lines and linewise put in a Slack-like composer do not send.
+- The Datadog pill bar keeps a character edit inside a pill, `diw`/`ciw` edit
+  only the word inside a pill, a whole-value motion such as `diW` removes the
+  pill as typing would, `x` leaves the surrounding pills intact, `dd` clears
+  the line, and `cc` empties it for replacement.
