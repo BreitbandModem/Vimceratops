@@ -92,6 +92,40 @@ function App() {
         window.docText = () =>
             editor.children.map(node => Node.string(node)).join("\n")
         window.selectionJSON = () => JSON.stringify(editor.selection)
+        const pointOffset = point => {
+            if (!point) return 0
+            let total = 0
+            for (let index = 0; index < point.path[0]; index++)
+                total += Node.string(editor.children[index]).length + 1
+            const block = editor.children[point.path[0]]
+            if (!block) return total
+            let within = 0
+            for (let index = 0; index < point.path[1]; index++)
+                within += Node.string(block.children[index]).length
+            return total + within + point.offset
+        }
+        window.caret = () => pointOffset(editor.selection?.focus)
+        window.range = () => {
+            const selection = editor.selection
+            if (!selection) return { anchor: 0, focus: 0, text: "" }
+            const anchor = pointOffset(selection.anchor)
+            const focus = pointOffset(selection.focus)
+            const text = window.docText()
+            const value = text.slice(Math.min(anchor, focus), Math.max(anchor, focus))
+            // Slate can normalize the model selection forward while the
+            // native selection keeps the user's active end; `o` relies on
+            // that direction.
+            const dom = document.getSelection()
+            if (dom?.anchorNode && dom.focusNode) {
+                const probe = document.createRange()
+                probe.setStart(dom.anchorNode, dom.anchorOffset)
+                probe.collapse(true)
+                if (probe.comparePoint(dom.focusNode, dom.focusOffset) < 0
+                    && anchor < focus)
+                    return { anchor: focus, focus: anchor, text: value }
+            }
+            return { anchor, focus, text: value }
+        }
         window.kind = "rich"
         window.reset = (text = null) => {
             editor.children = text === null ? clone(initialValue) : valueFor(text)

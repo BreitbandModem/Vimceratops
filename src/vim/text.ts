@@ -11,6 +11,8 @@ export type VimMotion =
     | "line_start"
     | "line_first_nonblank"
     | "line_end"
+    | "big_word"
+    | "backward_big_word"
     | "word_end"
     | "big_word_end"
     | "backward_word_end"
@@ -27,6 +29,8 @@ export const vimMotions = new Set<string>([
     "line_start",
     "line_first_nonblank",
     "line_end",
+    "big_word",
+    "backward_big_word",
     "word_end",
     "big_word_end",
     "backward_word_end",
@@ -319,6 +323,10 @@ export function motionTarget(
         }
         case "line_end":
             return visibleLineEnd(text, caret)
+        case "big_word":
+            return vimBigWordTarget(text, caret, "forward")
+        case "backward_big_word":
+            return vimBigWordTarget(text, caret, "backward")
         case "word_end":
             return wordEndTarget(text, caret, false)
         case "big_word_end":
@@ -479,6 +487,25 @@ export function wordTextBounds(text: string, caret: number, around: boolean, big
 export function vimWordClass(char: string): number {
     if (char === "\u200b" || /\s/.test(char)) return 0
     return /[\p{L}\p{M}\p{N}_]/u.test(char) ? 1 : 2
+}
+
+/** Vim W/B: a WORD is any whitespace-delimited run, punctuation included. */
+export function vimBigWordTarget(
+    text: string,
+    start: number,
+    direction: "forward" | "backward",
+): number {
+    if (direction === "backward") {
+        let position = start - 1
+        while (position >= 0 && vimWordClass(text[position]) === 0) position--
+        if (position < 0) return start
+        while (position > 0 && vimWordClass(text[position - 1]) !== 0) position--
+        return position
+    }
+    let position = start
+    while (position < text.length && vimWordClass(text[position]) !== 0) position++
+    while (position < text.length && vimWordClass(text[position]) === 0) position++
+    return position
 }
 
 export function vimWordTarget(text: string, start: number, direction: "forward" | "backward"): number {

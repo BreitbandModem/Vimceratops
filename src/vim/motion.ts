@@ -10,6 +10,7 @@ import {
     blockMotionTarget,
     blockPointToDom,
     blockWordStartTarget,
+    dispatchSyntheticKey,
     setBlockCaret,
 } from "./dom"
 import {
@@ -17,8 +18,30 @@ import {
     dispatchSiteBoundaryKey,
     semanticKeyForMotion,
     setSiteCaret,
+    siteKeyOnly,
     siteMotionTarget,
 } from "./sites"
+
+/** Move a mirror input's real caret to a text-model offset. Ace keeps its
+ * own selection behind a textarea that only mirrors the visible line, so
+ * setting the textarea selection does nothing. Arrow keys do reach its
+ * model; use one per character while the target stays on the mirrored
+ * line. Off the line (or off the mirror), return false so the router can
+ * send the page's own semantic key. */
+export function moveMirrorTo(
+    e: HTMLElement,
+    input: HTMLInputElement | HTMLTextAreaElement,
+    target: number,
+): boolean {
+    const caret = inputCaret(input)
+    if (target === caret) return false
+    const [lineStart, lineEnd] = lineBounds(input.value, caret)
+    if (target < lineStart || target > lineEnd) return false
+    const key = target > caret ? "ArrowRight" : "ArrowLeft"
+    for (let steps = Math.abs(target - caret); steps > 0; steps--)
+        dispatchSyntheticKey(e, key)
+    return true
+}
 
 export function vim_motion(e: HTMLElement, motion?: string): boolean {
     if (!e || !motion || !vimMotions.has(motion)) return false
@@ -39,12 +62,17 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
             return false
         return setBlockCaret(e, point)
     }
+    // Key-only targets (Ace's hidden textarea) cannot answer a motion by
+    // moving their mirrored selection. Move their real caret by arrows
+    // while the target is on the mirrored line; otherwise let the router
+    // send the page's own semantic key.
     return applyToElem(e, input => {
         if (!isTextInput(input)) return false
         if (input.selectionStart === null || input.selectionEnd === null) return false
         const caret = inputCaret(input)
         const target = motionTarget(input.value, caret, motion)
         if (target === null || target === caret) return false
+        if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
         input.setSelectionRange(target, target)
         return true
     })
@@ -65,6 +93,7 @@ function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boole
         const caret = inputCaret(input)
         const target = vimWordTarget(input.value, caret, direction)
         if (target === caret) return false
+        if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
         input.setSelectionRange(target, target)
         return true
     })
@@ -120,12 +149,24 @@ function moveCaret(
     granularity: "character" | "line",
     plain: (input: HTMLInputElement | HTMLTextAreaElement) => boolean,
 ): boolean {
-    if (!e?.isContentEditable) return applyToElem(e, input => {
-        if (!isTextInput(input))
-            return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        return plain(input)
-    })
+    if (!e?.isContentEditable) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input))
+                return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            if (siteKeyOnly(e)) {
+                // The mirrored value cannot represent a line move, so let
+                // the page's own ArrowDown/ArrowUp keep the column.
+                if (granularity === "line")
+                    return dispatchSyntheticKey(e,
+                        direction === "forward" ? "ArrowDown" : "ArrowUp")
+                return moveMirrorTo(e, input,
+                    Math.max(0, Math.min(input.value.length,
+                        inputCaret(input) + (direction === "forward" ? 1 : -1))))
+            }
+            return plain(input)
+        })
+    }
     const selection = e.ownerDocument.getSelection()
     if (!selection?.anchorNode || !e.contains(selection.anchorNode)) return false
     const node = selection.anchorNode

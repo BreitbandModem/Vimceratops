@@ -15,6 +15,7 @@ import {
     paragraphBounds,
     parenPair,
     quotePair,
+    vimBigWordTarget,
     vimMotions,
     vimWordTarget,
     visualLinePosition,
@@ -33,6 +34,7 @@ import {
     caretEditor,
     deleteRichSelection,
     deletionOutcome,
+    dispatchSyntheticKey,
     editorBlocks,
     editorLineAtCaret,
     editorLines,
@@ -61,6 +63,25 @@ import {
 } from "./put"
 import { siteKeyOnly, siteLineBlocks } from "./sites"
 
+/** Extend a key-only mirror input's selection by one arrow per character.
+ * Ace owns the real selection behind its textarea; Shift+Arrow moves it,
+ * while setting the textarea selection directly does not. Off the mirrored
+ * line, return false so the caller can keep its fallback. */
+function moveMirrorSelectionTo(
+    e: HTMLElement,
+    input: HTMLInputElement | HTMLTextAreaElement,
+    target: number,
+): boolean {
+    const { focus } = inputSelectionEnds(input)
+    if (target === focus) return false
+    const [lineStart, lineEnd] = lineBounds(input.value, focus)
+    if (target < lineStart || target > lineEnd) return false
+    const key = target > focus ? "ArrowRight" : "ArrowLeft"
+    for (let steps = Math.abs(target - focus); steps > 0; steps--)
+        dispatchSyntheticKey(e, { key, shiftKey: true })
+    return true
+}
+
 /** Extend the active visual selection to a Vim motion target. */
 export function visual_motion(e: HTMLElement, motion?: string): boolean {
     if (!e || !motion || !vimMotions.has(motion)) return false
@@ -87,6 +108,7 @@ export function visual_motion(e: HTMLElement, motion?: string): boolean {
         const { anchor, focus } = inputSelectionEnds(input)
         const target = motionTarget(input.value, focus, motion)
         if (target === null || target === focus) return false
+        if (siteKeyOnly(e)) return moveMirrorSelectionTo(e, input, target)
         input.setSelectionRange(Math.min(anchor, target), Math.max(anchor, target),
             target < anchor ? "backward" : "forward")
         return true
@@ -132,6 +154,16 @@ function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "ch
         if (start === null || end === null) return false
         const anchor = selectionDirection === "backward" ? end : start
         const focus = selectionDirection === "backward" ? start : end
+        if (siteKeyOnly(e)) {
+            if (unit === "line")
+                return dispatchSyntheticKey(e, {
+                    key: direction === "forward" ? "ArrowDown" : "ArrowUp",
+                    shiftKey: true,
+                })
+            return moveMirrorSelectionTo(e, input,
+                Math.max(0, Math.min(input.value.length,
+                    focus + (direction === "forward" ? 1 : -1))))
+        }
         const target = unit === "line"
             ? visualLinePosition(input.value, focus, direction)
             : Math.max(0, Math.min(input.value.length, focus + (direction === "forward" ? 1 : -1)))
@@ -812,7 +844,11 @@ export function visual_line_to_char(e: HTMLElement): boolean {
     return true
 }
 
-export function visualWord(e: HTMLElement, direction: "forward" | "backward"): boolean {
+export function visualWord(
+    e: HTMLElement,
+    direction: "forward" | "backward",
+    big = false,
+): boolean {
     if (!e) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
@@ -821,7 +857,7 @@ export function visualWord(e: HTMLElement, direction: "forward" | "backward"): b
         const { anchorNode, anchorOffset } = selection
         const model = blockCaret(e)
         if (!model) return false
-        const point = blockWordStartTarget(e, model, direction)
+        const point = blockWordStartTarget(e, model, direction, big)
         if (!point) return false
         const [focusNode, focusOffset] = blockPointToDom(point.block, point.offset)
         if (!focusNode || !e.contains(focusNode)) return false
@@ -833,7 +869,10 @@ export function visualWord(e: HTMLElement, direction: "forward" | "backward"): b
         if (!isTextInput(input)) return false
         if (input.selectionStart === null || input.selectionEnd === null) return false
         const { anchor, focus } = inputSelectionEnds(input)
-        const target = vimWordTarget(input.value, focus, direction)
+        const target = big
+            ? vimBigWordTarget(input.value, focus, direction)
+            : vimWordTarget(input.value, focus, direction)
+        if (siteKeyOnly(e)) return moveMirrorSelectionTo(e, input, target)
         input.setSelectionRange(Math.min(anchor, target), Math.max(anchor, target),
             target < anchor ? "backward" : "forward")
         return true
@@ -842,6 +881,10 @@ export function visualWord(e: HTMLElement, direction: "forward" | "backward"): b
 
 export const visual_forward_word = (e: HTMLElement) => visualWord(e, "forward")
 export const visual_backward_word = (e: HTMLElement) => visualWord(e, "backward")
+export const visual_forward_big_word = (e: HTMLElement) =>
+    visualWord(e, "forward", true)
+export const visual_backward_big_word = (e: HTMLElement) =>
+    visualWord(e, "backward", true)
 
 /** Read the selected editor text without changing the selection, or null
  * when the selection is collapsed or outside the editor. Shared by yank

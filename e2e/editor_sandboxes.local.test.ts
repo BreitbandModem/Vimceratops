@@ -138,6 +138,11 @@ async function place(needle: string, offset = 0): Promise<void> {
         `return window.placeAt(${JSON.stringify(needle)}, ${offset})`,
     )
     expect(placed).toBe(true)
+    // Model-owned editors can publish their DOM selection after the model
+    // selection changes (ProseMirror waits for its next frame). Let the
+    // block model read the new caret before a motion runs.
+    await session.execute(
+        "return new Promise(resolve => setTimeout(resolve, 200))")
 }
 
 /** The editors end their text differently (Quill keeps a trailing newline);
@@ -150,6 +155,10 @@ const docJSON = (): Promise<string> =>
     session.execute<string>("return window.docJSON()")
 const selectionJSON = (): Promise<string> =>
     session.execute<string>("return window.selectionJSON()")
+const caret = (): Promise<number> =>
+    session.execute<number>("return window.caret()")
+const range = (): Promise<{ anchor: number; focus: number; text: string }> =>
+    session.execute("return window.range()")
 
 const waitForText = async (text: string, timeout = 5000): Promise<void> => {
     await session.waitFor(`model text ${JSON.stringify(text)}`, async () =>
@@ -228,6 +237,106 @@ async function mouseSelect(needle: string, id: string): Promise<void> {
         })()
     `)
     expect(selected).toBe(true)
+}
+
+/** Navigation fixture: punctuation distinguishes Vim words from WORDS. */
+const NAV = "alpha beta.gamma delta epsilon\nsecond line\nthird line"
+const NAV_AT = (needle: string, from = 0): number => NAV.indexOf(needle, from)
+const NAV_LINE0_END = NAV.indexOf("\n")
+const NAV_LINE1_START = NAV_AT("second")
+const NAV_LINE2_START = NAV_AT("third")
+
+async function resetNav(_editor: Sandbox): Promise<void> {
+    // The matrix harness has already focused the editor. Reset only the
+    // document: a second click here would land as a double-click and select
+    // a word, entering visual mode before the case even starts.
+    await resetDocument(NAV)
+}
+
+async function expectCaretOffset(expected: number, label: string): Promise<void> {
+    // Model-owned editors sync their selection from the DOM on the next
+    // turn; give a correct move a moment to surface before failing.
+    await session.waitFor(`${label} caret`, async () =>
+        (await caret()) === expected, 300).catch(() => undefined)
+    const actual = await caret()
+    if (actual !== expected)
+        throw new Error(`${label}: caret ${actual}, expected ${expected}`)
+}
+
+/** Run normal-mode keys from a text position and assert the model caret. */
+async function moveTo(
+    label: string,
+    start: string,
+    keys: string[],
+    expected: number,
+    offset = 0,
+): Promise<void> {
+    await place(start, offset)
+    await session.pressWithPause(keys)
+    await session.waitForMode("input")
+    await expectCaretOffset(expected, label)
+}
+
+interface ExpectedRange {
+    focus?: number
+    anchor?: number
+    text?: string
+    /** The selection must not be collapsed. */
+    moved?: boolean
+}
+
+/** Enter visual/visual-line mode, extend it, and assert the model range. */
+async function visualTo(
+    label: string,
+    start: string,
+    keys: string[],
+    expected: ExpectedRange,
+    offset = 0,
+    linewise = false,
+): Promise<void> {
+    const mode = linewise ? "editorvisualline" : "editorvisual"
+    await place(start, offset)
+    await session.press(linewise ? "V" : "v")
+    await session.waitForMode(mode)
+    await session.pressWithPause(keys)
+    await session.waitForMode(mode)
+    const actual = await range()
+    if (expected.anchor !== undefined && actual.anchor !== expected.anchor)
+        throw new Error(
+            `${label}: anchor ${actual.anchor}, expected ${expected.anchor}`)
+    if (expected.focus !== undefined && actual.focus !== expected.focus)
+        throw new Error(
+            `${label}: focus ${actual.focus}, expected ${expected.focus}`)
+    if (expected.text !== undefined && actual.text !== expected.text)
+        throw new Error(
+            `${label}: text ${JSON.stringify(actual.text)}, expected ${JSON.stringify(expected.text)}`)
+    if (expected.moved && actual.anchor === actual.focus)
+        throw new Error(`${label}: selection did not move`)
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("input")
+}
+
+/** Complete a d/c/y operator and assert the resulting document text. */
+async function operateTo(
+    editor: Sandbox,
+    label: string,
+    start: string,
+    keys: string[],
+    expected: string,
+    offset = 0,
+): Promise<void> {
+    await resetNav(editor)
+    await place(start, offset)
+    await session.press(keys[0])
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(keys.slice(1))
+    await session.waitForMode("input")
+    // Linewise deletes can leave an empty leading/trailing block in rich
+    // editors; navigation assertions compare the remaining lines.
+    const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+    if (actual !== expected)
+        throw new Error(
+            `${label}: text ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
 }
 
 interface MatrixCase {
@@ -387,6 +496,249 @@ const MATRIX: MatrixCase[] = [
             await expectText(editFirstLine(line => line.replace("beta", "")))
         },
     },
+    {
+        id: "nav-contract",
+        run: async editor => {
+            await resetNav(editor)
+            await place("alpha", 0)
+            await expectCaretOffset(0, "place alpha")
+            await place("gamma", 0)
+            await expectCaretOffset(NAV_AT("gamma"), "place gamma")
+            await place("third", 2)
+            await expectCaretOffset(NAV_LINE2_START + 2, "place third+2")
+        },
+    },
+    {
+        id: "nav-char",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("l", "alpha", ["l"], 1)
+            await moveTo("3l", "alpha", ["3", "l"], 3)
+            await moveTo("h", "beta", ["h"], NAV_AT("beta") - 1)
+        },
+    },
+    {
+        id: "nav-line",
+        run: async editor => {
+            await resetNav(editor)
+            // Start at line starts so the browser's visual-column motion
+            // cannot introduce off-by-one font differences.
+            await moveTo("j", "alpha", ["j"], NAV_LINE1_START)
+            await moveTo("k", "second", ["k"], 0)
+            await moveTo("2j", "alpha", ["2", "j"], NAV_LINE2_START)
+        },
+    },
+    {
+        id: "nav-word",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("w beta", "alpha", ["w"], NAV_AT("beta"))
+            // From beta, punctuation is its own word before gamma.
+            await moveTo("w punctuation", "beta", ["w"], NAV_AT("gamma") - 1)
+            await moveTo("b punctuation", "gamma", ["b"], NAV_AT("gamma") - 1)
+            await moveTo("e", "alpha", ["e"], 5)
+            await moveTo("ge", "beta", ["g", "e"], 5)
+            await moveTo("2w", "alpha", ["2", "w"], NAV_AT("gamma") - 1)
+            await moveTo("2b", "gamma", ["2", "b"], NAV_AT("beta"))
+        },
+    },
+    {
+        id: "nav-big-word",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("W1", "alpha", ["W"], NAV_AT("beta"))
+            await moveTo("W2", "beta", ["W"], NAV_AT("delta"))
+            await moveTo("B", "delta", ["B"], NAV_AT("beta"))
+            // E from the middle of beta.gamma reaches the end of that WORD.
+            await moveTo("E", "beta", ["E"], 16)
+            await moveTo("gE", "delta", ["g", "E"], 16)
+            await moveTo("2W", "alpha", ["2", "W"], NAV_AT("delta"))
+            await moveTo("2B", "delta", ["2", "B"], NAV_AT("alpha"))
+        },
+    },
+    {
+        id: "nav-line-bounds",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("0", "beta", ["0"], 0)
+            await moveTo("^", "beta", ["^"], 0)
+            await moveTo("$", "alpha", ["$"], NAV_LINE0_END)
+            await moveTo("gg", "second", ["g", "g"], 0)
+            await moveTo("G", "alpha", ["G"], NAV.length)
+        },
+    },
+    {
+        id: "nav-find",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("fa", "alpha", ["f", "a"], 4)
+            await moveTo("fa;", "alpha", ["f", "a", ";"], 9)
+            await moveTo("ta", "alpha", ["t", "a"], 3)
+            await moveTo("Fa", "delta", ["F", "a"], 15)
+            await moveTo("Ta", "delta", ["T", "a"], 16)
+        },
+    },
+    {
+        id: "nav-paragraph",
+        run: async editor => {
+            await resetNav(editor)
+            // With no blank lines the editor treats the whole document as
+            // one paragraph; the next paragraph point is the last line.
+            await moveTo("}", "alpha", ["}"], NAV_LINE1_START)
+            await moveTo("{", "second", ["{"], 0)
+        },
+    },
+    {
+        id: "nav-bracket",
+        run: async editor => {
+            const text = "alpha (beta) gamma\nsecond line"
+            await resetDocument(text)
+            await place("(", 0)
+            await session.press("%")
+            await session.waitForMode("input")
+            // The model's caret is an insertion point: forward lands after
+            // the closing bracket, backward on the opening one.
+            await expectCaretOffset(text.indexOf(")") + 1, "% forward")
+            await place(")", 0)
+            await session.press("%")
+            await session.waitForMode("input")
+            await expectCaretOffset(text.indexOf("("), "% backward")
+        },
+    },
+    {
+        id: "nav-visual-char",
+        run: async editor => {
+            await resetNav(editor)
+            await visualTo("v l", "alpha", ["l"], { focus: 1, text: "a" })
+            await visualTo("v 2l", "alpha", ["2", "l"], { focus: 2, text: "al" })
+            await visualTo("v 0", "beta", ["0"], { focus: 0 })
+        },
+    },
+    {
+        id: "nav-visual-line-bounds",
+        run: async editor => {
+            await resetNav(editor)
+            await visualTo("v $", "alpha", ["$"], { focus: NAV_LINE0_END })
+        },
+    },
+    {
+        id: "nav-visual-line-move",
+        run: async editor => {
+            await resetNav(editor)
+            await visualTo("v j", "alpha", ["j"], {
+                focus: NAV_LINE1_START,
+            })
+            await visualTo("v k", "second", ["k"], {
+                focus: 0,
+            })
+        },
+    },
+    {
+        id: "nav-visual-word",
+        run: async editor => {
+            await resetNav(editor)
+            await visualTo("v w", "alpha", ["w"], {
+                focus: NAV_AT("beta"),
+                text: "alpha ",
+            })
+            await visualTo("v b", "beta", ["b"], {
+                focus: NAV_AT("alpha"),
+                text: "alpha ",
+            })
+            await visualTo("v e", "alpha", ["e"], { focus: 5, text: "alpha" })
+            await visualTo("v 2w", "alpha", ["2", "w"], {
+                focus: NAV_AT("gamma") - 1,
+                text: "alpha beta",
+            })
+            await visualTo("v W", "alpha", ["W"], {
+                focus: NAV_AT("beta"),
+                text: "alpha ",
+            })
+            await visualTo("v B", "delta", ["B"], {
+                focus: NAV_AT("beta"),
+                text: "beta.gamma ",
+            })
+            await visualTo("v E", "beta", ["E"], {
+                focus: 16,
+                text: "beta.gamma",
+            })
+            await visualTo("v gE", "delta", ["g", "E"], { focus: 16 })
+        },
+    },
+    {
+        id: "nav-visual-line",
+        run: async editor => {
+            await resetNav(editor)
+            await visualTo("V j", "alpha", ["j"], { moved: true }, 0, true)
+            await visualTo("V k", "second", ["k"], { moved: true }, 0, true)
+            await visualTo("V G", "alpha", ["G"], { moved: true }, 0, true)
+        },
+    },
+    {
+        id: "nav-visual-swap",
+        run: async editor => {
+            await resetNav(editor)
+            await place("alpha", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.press("l")
+            await session.waitForMode("editorvisual")
+            const before = await range()
+            await session.press("o")
+            await session.waitForMode("editorvisual")
+            const after = await range()
+            expect(after.anchor).toBe(before.focus)
+            expect(after.focus).toBe(before.anchor)
+            await session.press(Key.ESCAPE)
+            await session.waitForMode("input")
+        },
+    },
+    {
+        id: "nav-operator-word",
+        run: async editor => {
+            await resetNav(editor)
+            await operateTo(editor, "dw", "alpha", ["d", "w"], NAV.replace("alpha ", ""))
+            await operateTo(editor, "dW", "beta", ["d", "W"], NAV.replace("beta.gamma ", ""))
+            await operateTo(editor, "db", "beta", ["d", "b"], NAV.replace("alpha ", ""))
+            await operateTo(editor, "dB", "delta", ["d", "B"], NAV.replace("beta.gamma ", ""))
+            await operateTo(editor, "de", "alpha", ["d", "e"], NAV.replace("alpha", ""))
+            await operateTo(editor, "dE", "beta", ["d", "E"], NAV.replace("beta.gamma", ""))
+        },
+    },
+    {
+        id: "nav-operator-bounds",
+        run: async editor => {
+            await resetNav(editor)
+            await operateTo(editor, "d0", "delta", ["d", "0"], NAV.slice(NAV_AT("delta")))
+            await operateTo(editor, "d$", "beta", ["d", "$"],
+                NAV.slice(0, NAV_AT("beta")) + NAV.slice(NAV_LINE0_END))
+        },
+    },
+    {
+        id: "nav-operator-document",
+        run: async editor => {
+            await resetNav(editor)
+            await operateTo(editor, "dgg", "second", ["d", "g", "g"], NAV.slice(NAV_LINE2_START))
+            await operateTo(editor, "dG", "second", ["d", "G"], NAV.slice(0, NAV_LINE0_END))
+        },
+    },
+    {
+        id: "nav-counts-word",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("3l", "alpha", ["3", "l"], 3)
+            await moveTo("2w", "alpha", ["2", "w"], NAV_AT("gamma") - 1)
+            await moveTo("2b", "gamma", ["2", "b"], NAV_AT("beta"))
+            await moveTo("2e", "alpha", ["2", "e"], 10)
+        },
+    },
+    {
+        id: "nav-counts-line",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("2j", "alpha", ["2", "j"], NAV_LINE2_START)
+        },
+    },
 ]
 
 const matrixIds = MATRIX.map(testCase => testCase.id)
@@ -447,20 +799,27 @@ for (const editor of active)
         if (!editor.skip?.includes(testCase.id))
             matrixTest(editor, testCase)
 
-/** Print the matrix as a table after the suite: it is the bug list. */
+/** Print the matrix as tables after the suite: it is the bug list. */
 function printSummary(): void {
-    const table = active.map(editor => [
-        editor.id,
-        ...matrixIds.map(id => outcomes[editor.id]?.[id] ?? ".."),
-    ])
-    const headers = ["editor", ...matrixIds]
-    const widths = headers.map((header, column) =>
-        Math.max(header.length, ...table.map(row => row[column].length)))
-    const line = (row: string[]): string =>
-        row.map((cell, column) => cell.padEnd(widths[column])).join(" ").trimEnd()
+    const groups = [
+        ["Edit matrix", matrixIds.filter(id => !id.startsWith("nav-"))],
+        ["Navigation matrix", matrixIds.filter(id => id.startsWith("nav-"))],
+    ]
     console.log("\nSandbox matrix (ok / xfail / fail / .. not run):")
-    console.log(line(headers))
-    for (const row of table) console.log(line(row))
+    for (const [title, ids] of groups) {
+        const table = active.map(editor => [
+            editor.id,
+            ...ids.map(id => outcomes[editor.id]?.[id] ?? ".."),
+        ])
+        const headers = ["editor", ...ids]
+        const widths = headers.map((header, column) =>
+            Math.max(header.length, ...table.map(row => row[column].length)))
+        const line = (row: string[]): string =>
+            row.map((cell, column) => cell.padEnd(widths[column])).join(" ").trimEnd()
+        console.log(`\n${title}:`)
+        console.log(line(headers))
+        for (const row of table) console.log(line(row))
+    }
 }
 
 // --- Editor-specific model assertions, keyed by registry id ---------------
@@ -695,6 +1054,29 @@ async function resetTo(text: string, id = "datadog"): Promise<void> {
         `return window.reset(${JSON.stringify(text)})`)).toBe(true)
     await focusEditor(sandbox(id))
 }
+
+sandboxTest("Ace h/l/j/k and w/b move its real caret", async () => {
+    await openSandbox(sandbox("ace"))
+    await resetTo("alpha beta gamma\nsecond line\nthird line", "ace")
+    await place("beta", 0)
+    const caret = async (): Promise<[number, number]> => {
+        const selection = JSON.parse(await selectionJSON())
+        return [selection.start.row, selection.start.column]
+    }
+    expect(await caret()).toEqual([0, 6])
+    for (const [key, expected] of [
+        ["l", [0, 7]],
+        ["h", [0, 6]],
+        ["w", [0, 11]],
+        ["b", [0, 6]],
+        ["j", [1, 6]],
+        ["k", [0, 6]],
+    ] as const) {
+        await session.press(key)
+        await session.waitForMode("input")
+        expect(await caret()).toEqual([...expected])
+    }
+})
 
 sandboxTest("diw edits only the word inside a Datadog pill", async () => {
     // A pill value can contain punctuation (service:web); diw is an ordinary

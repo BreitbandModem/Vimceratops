@@ -15,6 +15,7 @@ import {
     firstWordStart,
     lineBounds,
     textLineSpans,
+    vimBigWordTarget,
     vimWordTarget,
     wordEndTarget,
 } from "./text"
@@ -789,17 +790,19 @@ export function blockWordStartTarget(
     e: HTMLElement,
     model: BlockCaretModel,
     direction: "forward" | "backward",
+    big = false,
 ): BlockPoint | null {
     const blocks = editorBlocks(e)
     const index = blocks.indexOf(model.block)
     if (index < 0) return null
-    const target = vimWordTarget(model.text, model.textOffset, direction)
+    const wordTarget = big ? vimBigWordTarget : vimWordTarget
+    const target = wordTarget(model.text, model.textOffset, direction)
     if (direction === "backward") {
         if (target !== model.textOffset)
             return { block: model.block, offset: target }
         for (let i = index - 1; i >= 0; i--) {
             const text = buildBlockText(blocks[i]).text
-            const previous = vimWordTarget(text, text.length, "backward")
+            const previous = wordTarget(text, text.length, "backward")
             if (previous !== text.length) return { block: blocks[i], offset: previous }
         }
         return null
@@ -883,6 +886,10 @@ export function blockMotionTarget(
         }
         case "line_end":
             return { block: model.block, offset: lineBounds(model.text, model.textOffset)[1] }
+        case "big_word":
+            return blockWordStartTarget(e, model, "forward", true)
+        case "backward_big_word":
+            return blockWordStartTarget(e, model, "backward", true)
         case "word_end":
         case "big_word_end":
             return blockWordEndTarget(e, model, motion === "big_word_end")

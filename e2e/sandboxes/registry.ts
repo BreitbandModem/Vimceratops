@@ -101,8 +101,13 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "ace-code.js",
         kind: "code",
         editor: "ace-editor",
-        // The operator's count is still not carried into dd.
-        knownFailures: ["2dd"],
+        // The operator's count is still not carried into dd. The hidden
+        // textarea mirrors one line, so paragraph/document linewise motions
+        // and visual-line/direction state have no full document to read.
+        knownFailures: [
+            "2dd", "nav-paragraph", "nav-visual-line",
+            "nav-visual-swap", "nav-operator-document",
+        ],
     },
     {
         // Datadog's Druids rich search bar: one line of inline pill atoms
@@ -118,7 +123,15 @@ export const SANDBOXES: Sandbox[] = [
         // no second line to remove (so it would pass without exercising the
         // count).
         fixture: "alpha beta gamma",
-        skip: ["p", "2dd"],
+        skip: [
+            "p", "2dd",
+            // A query bar has no second line, paragraph or document walk.
+            "nav-line", "nav-line-bounds", "nav-paragraph", "nav-bracket",
+            "nav-visual-line", "nav-visual-line-move",
+            "nav-visual-line-bounds",
+            "nav-operator-word", "nav-operator-bounds",
+            "nav-operator-document", "nav-counts-line",
+        ],
         // The count repeat needs the asynchronous caret restore the page
         // applies after a pill edit; counts stay deferred.
         knownFailures: ["3x"],

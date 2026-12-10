@@ -18,13 +18,18 @@ import {
     visualBackticks,
     visual_around_big_word,
     visual_around_brackets,
-    visual_around_word,
-    visual_delete,
     visual_around_paragraph,
+    visual_around_word,
+    visual_backward_big_word,
+    visual_delete,
+    visual_forward_big_word,
     visual_inside_big_word,
     visual_inside_brackets,
     visual_inside_paragraph,
     visual_inside_word,
+    visual_line_delete,
+    visual_line_motion,
+    visual_line_start,
     visual_motion,
     visualTextObject,
     visualWord,
@@ -151,6 +156,8 @@ function selectChangeWord(e: HTMLElement): boolean {
 const operatorMotions: Record<string, (e: HTMLElement) => boolean> = {
     w: e => visualWord(e, "forward"),
     b: e => visualWord(e, "backward"),
+    big_word: visual_forward_big_word,
+    backward_big_word: visual_backward_big_word,
     inside_parens: e => visualTextObject(e, parenPair, false),
     around_parens: e => visualTextObject(e, parenPair, true),
     inside_quotes: e => visualTextObject(e, quotePair, false),
@@ -170,9 +177,23 @@ const operatorMotions: Record<string, (e: HTMLElement) => boolean> = {
 }
 
 /** Apply the pending operator to a Vim motion or text object. */
-export function operator_apply(e: HTMLElement, motion?: string): EditorOutcome | null {
+export function operator_apply(
+    e: HTMLElement,
+    motion?: string,
+): EditorOutcome | null | Promise<EditorOutcome | null> {
     const operator = e && pendingOperator(e)
     if (!operator) return null
+    // dgg/dG are linewise in Vim, unlike the characterwise document edges.
+    // Reuse the visual-line selection machinery so the caret's whole line
+    // goes with the range.
+    if (operator === "d" &&
+        (motion === "document_start" || motion === "document_end")) {
+        cancelOperator(e)
+        if (!visual_line_start(e)) return null
+        if (!visual_line_motion(e, motion)) return null
+        return Promise.resolve(visual_line_delete(e)).then(result =>
+            result ? { operator: "d" as const, text: result.text, linewise: true } : null)
+    }
     if (motion === "line") {
         if (operator === "y") {
             const text = yankWholeLine(e)

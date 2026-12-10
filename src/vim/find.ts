@@ -9,7 +9,8 @@ import {
     blockPointToDom,
     setBlockCaret,
 } from "./dom"
-import { siteReplaceText } from "./sites"
+import { siteKeyOnly, siteReplaceText } from "./sites"
+import { moveMirrorTo } from "./motion"
 import {
     applyOperatorSelection,
     cancelOperator,
@@ -118,6 +119,7 @@ export function vim_char_apply(
         const target = move(input.value, caret, false)
         if (target === null) return abort()
         if (!operator) {
+            if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
             input.setSelectionRange(target, target)
             return true
         }
@@ -170,6 +172,7 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
         const caret = inputCaret(input)
         const target = vimFindTarget(input.value, caret, find.char, kind, true)
         if (target === null) return false
+        if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
         input.setSelectionRange(target, target)
         return true
     })

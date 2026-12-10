@@ -30,3 +30,12 @@ test("every command with metadata exists in the Vim surface", () => {
         expect(typeof (vimCommands as Record<string, unknown>)[command])
             .toBe("function")
 })
+
+test("W and B are big-word motions in every mode", () => {
+    expect(normalMaps.W).toBe("vim.motion big_word")
+    expect(normalMaps.B).toBe("vim.motion backward_big_word")
+    expect(editorVisualMaps.W).toBe("vim.visual_motion big_word")
+    expect(editorVisualMaps.B).toBe("vim.visual_motion backward_big_word")
+    expect(editorOperatorMaps.W).toBe("vim.operator_apply big_word")
+    expect(editorOperatorMaps.B).toBe("vim.operator_apply backward_big_word")
+})

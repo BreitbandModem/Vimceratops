@@ -124,6 +124,15 @@ window.placeAt = (needle, offset = 0) => {
         const pos = view.posAtDOM(node, index + offset)
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)))
         view.focus()
+        // Publish the new selection to the DOM immediately. ProseMirror
+        // normally does this on its next frame; the block model reads the
+        // DOM selection, so a motion sent straight after this would otherwise
+        // act on the previous caret.
+        const selection = view.state.selection
+        const start = view.domAtPos(selection.from)
+        const end = view.domAtPos(selection.to)
+        window.getSelection().setBaseAndExtent(
+            start.node, start.offset, end.node, end.offset)
         return true
     }
     return false
@@ -136,6 +145,19 @@ window.docJSON = () => JSON.stringify(view.state.doc.toJSON())
 window.docText = () =>
     view.state.doc.textBetween(0, view.state.doc.content.size, "\n", "\n")
 window.selectionJSON = () => JSON.stringify(view.state.selection.toJSON())
+const textOffset = pos =>
+    view.state.doc.textBetween(0, pos, "\n", "\n").length
+window.caret = () => textOffset(view.state.selection.head)
+window.range = () => {
+    const selection = view.state.selection
+    const from = Math.min(selection.from, selection.to)
+    const to = Math.max(selection.from, selection.to)
+    return {
+        anchor: textOffset(selection.anchor),
+        focus: textOffset(selection.head),
+        text: view.state.doc.textBetween(from, to, "\n", "\n"),
+    }
+}
 window.kind = "rich"
 window.reset = (text = null) => {
     view.updateState(stateFor(text === null ? doc : docFromText(text)))

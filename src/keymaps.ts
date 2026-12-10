@@ -79,6 +79,8 @@ export const normalMaps: Record<string, string> = {
     l: "vim.forward_char",
     w: "vim.forward_word",
     b: "vim.backward_word",
+    W: "vim.motion big_word",
+    B: "vim.motion backward_big_word",
     e: "vim.motion word_end",
     E: "vim.motion big_word_end",
     ge: "vim.motion backward_word_end",

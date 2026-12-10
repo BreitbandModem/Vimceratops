@@ -221,13 +221,42 @@ Fixes driven by the rows:
   non-editable element, so the layer deactivated even though its textarea
   kept focus. A press that leaves the active editor focused is now treated as
   staying inside it, and the following mouseup can enter visual mode.
+- **Ace navigation**: setting the hidden textarea's selection did not move
+  Ace's real caret, so `h`/`j`/`k`/`l`/`w`/`b` appeared inert. Key-only
+  mirror textareas now move the page's caret with one arrow per character
+  while the target stays on the mirrored line; line moves use ArrowUp/Down,
+  and off-line targets fall back to the page's semantic key. Word-end motions
+  also got their own semantic key so `w` and `e` no longer share Ace's
+  insert-mode word command.
+- **Big words**: `W`/`B` and `E`/`gE` were missing from the normal, visual
+  and operator maps, and the text model had only big-word ends. Added
+  whitespace-delimited WORD motions, mapped `W`/`B` in all three modes, and
+  kept `w`/`e` on separate semantic keys so Ace's insert-mode word command
+  does not collapse them.
+- **Visual navigation**: key-only mirrors now extend their real selection
+  with Shift+Arrow (and Shift+ArrowUp/Down for line moves); Quill and Slate
+  report selection direction through the native DOM selection.
 - **Owned-selection mouse cases**: CM6 and Ace own their selection, so a
   synthetic DOM selection over rendered text does not reach their model. The
   optional `window.selectRange(needle)` contract helper models the drag, and
   the harness re-applies the range around the press/release pair.
 
-Remaining gaps are the deferred operator/repeat counts (`3x`, `2dd`) already
-tracked for the rich editors.
+### Navigation matrix
+
+The edit matrix only proves edit commands; every case starts with
+`placeAt`, so a broken `h`/`w`/`W` still left the row green. The suite now
+also prints a navigation matrix and asserts `window.caret()` / `window.range()`
+in `docText()` coordinates. Cases cover character/line/word/big-word motions,
+counts, line/document bounds, find, paragraphs, brackets, visual
+character/word/line motions, `o`, operator forms, and a contract self-check.
+
+Ace cannot express whole-document paragraph/visual-line/direction state
+through its one-line textarea mirror; those navigation rows are registered
+`xfail` for Ace rather than silently passing. `dgg`/`dG` now go through the
+visual-line machinery, so both include the caret's line as Vim does.
+
+Remaining gaps are the deferred operator/repeat counts (`3x`, `2dd`) and the
+Ace mirror limitations above.
 
 ## Step 3 — Tier 2 sandboxes
 

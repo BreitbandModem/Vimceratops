@@ -9,6 +9,7 @@ import {
     searchWrapIndex,
     textParagraphTarget,
     visibleLineEnd,
+    vimBigWordTarget,
     vimFindTarget,
     wordTextBounds,
 } from "../src/vim/text"
@@ -62,6 +63,26 @@ describe("wordTextBounds", () => {
 
     test("a caret at the line end stays on the last word", () => {
         expect(wordTextBounds("alpha", 5, false)).toEqual([0, 5])
+    })
+})
+
+describe("vimBigWordTarget", () => {
+    const text = "alpha beta.gamma delta"
+
+    test("W treats punctuation as part of the WORD", () => {
+        expect(vimBigWordTarget(text, 0, "forward")).toBe(6)
+        expect(vimBigWordTarget(text, 6, "forward")).toBe(17)
+    })
+
+    test("B walks to the start of the previous WORD", () => {
+        expect(vimBigWordTarget(text, 17, "backward")).toBe(6)
+        expect(vimBigWordTarget(text, 8, "backward")).toBe(6)
+    })
+
+    test("W from whitespace lands on the next WORD", () => {
+        expect(vimBigWordTarget(text, 5, "forward")).toBe(6)
+        expect(vimBigWordTarget(text, text.length, "forward"))
+            .toBe(text.length)
     })
 })
 

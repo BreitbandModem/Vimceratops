@@ -28,6 +28,8 @@ Every bundle implements the same page globals so one matrix can drive it:
 | `window.docJSON()` | model JSON for mark/block assertions |
 | `window.selectionJSON()` | caret/selection for structure assertions |
 | `window.placeAt(needle, offset)` | put the caret at a visible text position |
+| `window.caret()` | the model caret as an offset into `docText()` |
+| `window.range()` | `{ anchor, focus, text }` in the same coordinates, direction included |
 | `window.selectRange(needle)` | optional: select `needle` for the mouse case, for editors that own their selection (Ace's hidden textarea, CM6's virtualized view) |
 | `window.reset(text?)` | restore a known document (or the default) |
 | `window.kind` | `"rich"`, `"code"`, or `"block"` |
@@ -71,12 +73,24 @@ Optional fields:
 
 ## Matrix
 
-The generic suite runs the same cases against every sandbox: `x`, `3x`, `r`,
-`D`, `dd`, `2dd`, `diw`, `ciw` + text + Escape, `yiw`, `p`, `u` + redo,
-visual `d`, and a mouse selection + `d`. Each case asserts the editor's model
-text and the mode it returns to. A summary is printed after the suite:
+The generic suite has two matrices.
+
+The **edit matrix** runs `x`, `3x`, `r`, `D`, `dd`, `2dd`, `diw`, `ciw` +
+text + Escape, `yiw`, `p`, `u` + redo, visual `d`, and a mouse selection + `d`.
+Each case asserts the editor's model text and the mode it returns to.
+
+The **navigation matrix** asserts the model caret/selection, not only the
+text: `h`/`j`/`k`/`l`, counts, `w`/`b`/`e`/`ge`, `W`/`B`/`E`/`gE`, `0`/`^`/`$`,
+`gg`/`G`, `f`/`t`/`F`/`T`/`;`/`,`, `{`/`}`, `%`, visual character/word/line
+motions, `o`, and operator forms such as `dw`, `dW`, `d0`, `d$`, `dG`, `dgg`.
+It uses a punctuation-rich fixture so word (`w`) and WORD (`W`) boundaries
+differ. A correct command must move the caret; a no-op fails even if the
+document text is unchanged.
+
+Summary tables are printed after the suite:
 
 ```
+edit matrix
 editor        x  3x     r  D  dd 2dd    diw ciw yiw p   u  visual mouse
 prosemirror   ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 quill         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
@@ -85,10 +99,20 @@ lexical       ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 cm6           ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 ace           ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 datadog       ok xfail  ok ok ok ..     ok  ok  ok  ..  ok ok     ok
+
+navigation matrix (excerpt; the suite prints every case)
+editor        char word big-word line-bounds find visual-word visual-swap
+prosemirror   ok   ok   ok       ok          ok   ok          ok
+quill         ok   ok   ok       ok          ok   ok          ok
+slate         ok   ok   ok       ok          ok   ok          ok
+lexical       ok   ok   ok       ok          ok   ok          ok
+cm6           ok   ok   ok       ok          ok   ok          ok
+ace           ok   ok   ok       ok          ok   ok          xfail
+datadog       ok   ok   ok       ..          ok   ok          ok
 ```
 
 Cells are `ok`, `xfail` (a registered gap), `fail`, or `..` (not run). The
-table is the bug list. Editor-specific model assertions (for example the
+tables are the bug list. Editor-specific model assertions (for example the
 Jira code mark surviving `x`) stay as separate cases keyed by registry id.
 
 ## Editors
@@ -132,7 +156,14 @@ are out of scope; those need the manual live-site checklist.
 - ProseMirror's own history keys restore text and leave a collapsed caret.
 - Opening lines and linewise put in a Slack-like composer do not send.
 - Ace's windowed textarea uses the editor's own Ctrl+D remove-line command for
-  `dd`; its mouse case is modeled through `window.selectRange`.
+  `dd`; movements send arrows for the mirrored range and fall back to Ace's
+  own keys across lines; its mouse case is modeled through
+  `window.selectRange`.
+- Navigation is asserted through `window.caret()`/`window.range()`: character,
+  line, word and WORD motions (`w`/`b`/`e`/`ge`, `W`/`B`/`E`/`gE`), counts,
+  line/document bounds, find, paragraphs, brackets, visual motions, `o`, and
+  operator forms. A motion that leaves the caret unchanged fails even when
+  the text did not change.
 - The Datadog pill bar keeps a character edit inside a pill, `diw`/`ciw` edit
   only the word inside a pill, a whole-value motion such as `diW` removes the
   pill as typing would, `x` leaves the surrounding pills intact, `dd` clears

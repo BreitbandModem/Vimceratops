@@ -34,6 +34,15 @@ window.selectionJSON = () => {
     const { anchor, head } = view.state.selection.main
     return JSON.stringify({ anchor, head })
 }
+window.caret = () => view.state.selection.main.head
+window.range = () => {
+    const selection = view.state.selection.main
+    return {
+        anchor: selection.anchor,
+        focus: selection.head,
+        text: view.state.sliceDoc(selection.from, selection.to),
+    }
+}
 window.kind = "code"
 window.reset = (value = null) => {
     view.setState(stateFor(value === null ? initial : value))

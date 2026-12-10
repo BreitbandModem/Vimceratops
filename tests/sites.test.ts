@@ -116,6 +116,7 @@ describe("site policies", () => {
             editor.value = "beta\n\n"
         })
         expect(sitePolicy(editor)?.id).toBe("ace")
+        expect(siteKeyOnly(editor)).toBe(true)
         await expect(siteDeleteLine(editor)).resolves.toBe(true)
         expect(events).toHaveLength(1)
         const plain = document.createElement("textarea")

@@ -41,6 +41,8 @@ export type SemanticKey =
     | "previous_line"
     | "forward_word"
     | "backward_word"
+    | "forward_word_end"
+    | "backward_word_end"
     | "line_start"
     | "line_first_nonblank"
     | "line_end"
@@ -93,6 +95,8 @@ const genericKeys: Record<SemanticKey, SyntheticKey[]> = {
     previous_line: [{ key: "ArrowUp" }],
     forward_word: [{ key: "ArrowRight", ctrlKey: true }],
     backward_word: [{ key: "ArrowLeft", ctrlKey: true }],
+    forward_word_end: [{ key: "ArrowRight", ctrlKey: true }],
+    backward_word_end: [{ key: "ArrowLeft", ctrlKey: true }],
     line_start: [{ key: "Home" }],
     line_first_nonblank: [{ key: "Home" }],
     line_end: [{ key: "End" }],
@@ -313,6 +317,9 @@ function aceDeleteLine(e: HTMLElement): Promise<boolean> | null {
 
 const ace: SitePolicy = {
     id: "ace",
+    // Ace keeps its real caret in its own model; the hidden textarea only
+    // mirrors the visible lines. Motions must reach the editor's own keys.
+    keyOnly: true,
     match: isAceEditor,
     deleteLine: aceDeleteLine,
 }
@@ -476,10 +483,12 @@ export function semanticKeyForMotion(motion: string): SemanticKey | null {
         case "line_start": return "line_start"
         case "line_first_nonblank": return "line_first_nonblank"
         case "line_end": return "line_end"
+        case "big_word": return "forward_word"
+        case "backward_big_word": return "backward_word"
         case "word_end":
-        case "big_word_end": return "forward_word"
+        case "big_word_end": return "forward_word_end"
         case "backward_word_end":
-        case "backward_big_word_end": return "backward_word"
+        case "backward_big_word_end": return "backward_word_end"
         case "previous_paragraph": return "previous_paragraph"
         case "next_paragraph": return "next_paragraph"
         case "half_page_up": return "half_page_up"

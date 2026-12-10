@@ -74,6 +74,33 @@ test("dd stores the deleted line and p pastes it back", async () => {
     expect(editor.value).toBe("one\nthree\ntwo")
 })
 
+test("mirror textareas move their own caret with native keys", async () => {
+    document.body.innerHTML =
+        '<div class="ace_editor"><textarea id="ace"></textarea></div>'
+    const editor = document.getElementById("ace") as HTMLTextAreaElement
+    editor.value = "alpha beta"
+    editor.focus()
+    editor.setSelectionRange(0, 0)
+    state.editor = editor
+    const keys: string[] = []
+    editor.addEventListener("keydown", event => {
+        keys.push(event.key)
+        event.preventDefault()
+    })
+
+    // The mirrored value belongs to the page, not the textarea: the engine
+    // must send arrows for its own caret instead of setting a selection.
+    await runCommand("forward_char")
+    await runCommand("forward_word")
+    await runCommand("next_line")
+    expect(keys).toEqual([
+        "ArrowRight",
+        ...Array(6).fill("ArrowRight"),
+        "ArrowDown",
+    ])
+    expect(editor.selectionStart).toBe(0)
+})
+
 test("x stores one character without touching the clipboard", async () => {
     const editor = textarea("alpha", 0)
     state.editor = editor

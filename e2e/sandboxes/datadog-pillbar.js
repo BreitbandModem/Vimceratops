@@ -348,6 +348,20 @@ window.docText = () => visibleText()
 window.docJSON = () =>
     JSON.stringify(Array.from(root.querySelectorAll('[role="listitem"]'))
         .map(pill => textOf(pill)))
+window.caret = () => caretOffset()
+window.range = () => {
+    const selection = document.getSelection()
+    if (!selection?.anchorNode)
+        return { anchor: 0, focus: 0, text: "" }
+    const anchor = offsetOf(selection.anchorNode, selection.anchorOffset)
+    const focus = offsetOf(selection.focusNode, selection.focusOffset)
+    return {
+        anchor,
+        focus,
+        text: visibleText().slice(
+            Math.min(anchor, focus), Math.max(anchor, focus)),
+    }
+}
 window.selectionJSON = () => {
     const selection = document.getSelection()
     return JSON.stringify({

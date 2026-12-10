@@ -30,6 +30,19 @@ window.aceEditor = editor
 window.docJSON = () => JSON.stringify(text().split("\n"))
 window.docText = text
 window.selectionJSON = () => JSON.stringify(session.getSelection().toJSON())
+window.caret = () =>
+    session.getDocument().positionToIndex(session.getSelection().getCursor())
+window.range = () => {
+    const selection = session.getSelection()
+    const range = selection.getRange()
+    const doc = session.getDocument()
+    const backward = selection.isBackwards()
+    return {
+        anchor: doc.positionToIndex(backward ? range.end : range.start),
+        focus: doc.positionToIndex(backward ? range.start : range.end),
+        text: session.getTextRange(range),
+    }
+}
 window.kind = "code"
 window.reset = (value = null) => {
     const next = value === null ? initial : value

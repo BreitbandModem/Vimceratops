@@ -5,9 +5,12 @@ import {
     $createParagraphNode,
     $createRangeSelection,
     $createTextNode,
+    $getNodeByKey,
     $getRoot,
     $getSelection,
+    $isElementNode,
     $isRangeSelection,
+    $isTextNode,
     $setSelection,
     createEditor,
 } from "lexical"
@@ -78,9 +81,61 @@ function lexicalOffset(value, target) {
     return offset
 }
 
+/** Global offset of a Lexical point in the single-newline model. */
+function pointOffset(point) {
+    const node = $getNodeByKey(point.key)
+    if (!node) return 0
+    let top = node
+    while (top.getParent() && top.getParent() !== $getRoot())
+        top = top.getParent()
+    let total = 0
+    for (const child of $getRoot().getChildren()) {
+        if (child === top) break
+        total += child.getTextContent().length + 1
+    }
+    let within = 0
+    let current = node
+    while (current && current !== top) {
+        let sibling = current.getPreviousSibling()
+        while (sibling) {
+            within += sibling.getTextContent().length
+            sibling = sibling.getPreviousSibling()
+        }
+        current = current.getParent()
+    }
+    if (node === top || $isElementNode(node)) {
+        const children = node.getChildren()
+        for (let index = 0;
+            index < point.offset && index < children.length;
+            index++)
+            within += children[index].getTextContent().length
+    } else if ($isTextNode(node)) {
+        within += point.offset
+    }
+    return total + within
+}
+
 window.editor = editor
 window.docJSON = () => JSON.stringify(editor.getEditorState().toJSON())
 window.docText = text
+window.caret = () => editor.getEditorState().read(() => {
+    const selection = $getSelection()
+    return $isRangeSelection(selection) ? pointOffset(selection.focus) : 0
+})
+window.range = () => editor.getEditorState().read(() => {
+    const selection = $getSelection()
+    if (!$isRangeSelection(selection))
+        return { anchor: 0, focus: 0, text: "" }
+    const anchor = pointOffset(selection.anchor)
+    const focus = pointOffset(selection.focus)
+    const value = $getRoot().getChildren()
+        .map(node => node.getTextContent()).join("\n")
+    return {
+        anchor,
+        focus,
+        text: value.slice(Math.min(anchor, focus), Math.max(anchor, focus)),
+    }
+})
 window.selectionJSON = () => editor.getEditorState().read(() => {
     const selection = $getSelection()
     if (!$isRangeSelection(selection)) return JSON.stringify(null)
