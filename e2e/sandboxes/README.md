@@ -1,9 +1,84 @@
 # Editor sandboxes
 
 Model-faithful stand-ins for the editors behind the sites the Vim layer is
-tested against. They run the real open-source editor framework and a
-representative schema; the tests assert the editor's own model, not only the
-DOM.
+tested against. Each sandbox runs a real open-source editor framework and a
+representative schema. The e2e suite drives them through Tridactyl's key
+mappings and asserts the editor's own model, not only the DOM.
+
+## Install and build
+
+```sh
+npm run sandboxes:install   # npm ci in this directory, once
+npm run build:sandboxes     # writes e2e/sandboxes/dist/
+```
+
+The bundles are written to `e2e/sandboxes/dist/` and are gitignored.
+`npm run test:e2e` runs `build:sandboxes` for you; run the install once
+(first checkout or after a dependency change).
+
+## Sandbox contract
+
+Every bundle implements the same page globals so one matrix can drive it:
+
+| Global | Meaning |
+| --- | --- |
+| `window.ready` | `true` once the editor is mounted |
+| `window.docText()` | the editor's own text, not DOM text |
+| `window.docJSON()` | model JSON for mark/block assertions |
+| `window.selectionJSON()` | caret/selection for structure assertions |
+| `window.placeAt(needle, offset)` | put the caret at a visible text position |
+| `window.reset(text?)` | restore a known document (or the default) |
+| `window.kind` | `"rich"`, `"code"`, or `"block"` |
+
+The page is a shared minimal document: a `#editor` mount plus the bundle.
+`reset(text)` must turn the matrix fixture's newlines into the editor's own
+paragraphs/lines, so the generic suite can assert one expected string.
+Editors with skins or workers can declare an `assets` directory; it is served
+at `/assets/<id>/` for the bundle to load.
+
+## Registry
+
+`registry.ts` is the single list of sandboxes. `build.mjs` reads it, and
+`e2e/editor_sandboxes.local.test.ts` iterates it. Adding an editor is a
+source bundle plus a registry entry:
+
+```ts
+{
+    id: "lexical",
+    page: "/lexical",
+    bundle: "lexical-basic.js", // source here, bundled to dist/lexical-basic.js
+    kind: "rich",
+}
+```
+
+Optional fields:
+
+- `host` — serve the page from a real hostname so a site policy matches.
+- `heavy` — run only when `SANDBOX_HEAVY=1`, keeping the default fast path small.
+- `assets` — directory of extra assets served at `/assets/<id>/`.
+- `knownFailures` — matrix case ids this editor is known to fail. They run
+  as expected failures, so the suite stays green while the summary table shows
+  the gap. When one starts passing the test fails: remove the id from the list.
+
+## Matrix
+
+The generic suite runs the same cases against every sandbox: `x`, `3x`, `r`,
+`D`, `dd`, `2dd`, `diw`, `ciw` + text + Escape, `yiw`, `p`, `u` + redo,
+visual `d`, and a mouse selection + `d`. Each case asserts the editor's model
+text and the mode it returns to. A summary is printed after the suite:
+
+```
+editor        x  3x     r  D  dd 2dd    diw ciw    yiw p     u      visual mouse
+prosemirror   ok ok     ok ok ok xfail  ok  xfail  ok  ok    ok     ok     ok
+quill         ok xfail  ok ok ok xfail  ok  xfail  ok  ok    xfail  ok     ok
+slate         ok xfail  ok ok ok xfail  ok  ok     ok  xfail xfail  ok     ok
+```
+
+Cells are `ok`, `xfail` (a registered gap), `fail`, or `..` (not run). The
+table is the bug list. Editor-specific model assertions (for example the
+Jira code mark surviving `x`) stay as separate cases keyed by registry id.
+
+## Editors
 
 - `prosemirror-jira.js` — ProseMirror with an ADF-like inline code mark that
   renders as `<span class="code">`, plus Jira's backtick input rule.
@@ -12,33 +87,20 @@ DOM.
 - `slate-discord.jsx` — Slate, the framework Discord's composer uses, with a
   Discord-like paragraph/code schema.
 
-## Install and build
+These sandboxes are approximations, not clones of Jira, Slack or Discord.
+They model the editor framework, schema and input behavior. Site chrome,
+authentication, server state and proprietary plugins are out of scope; those
+need the manual live-site checklist.
 
-```sh
-cd e2e_tests/sandboxes
-npm ci
-cd ../..
-yarn build:sandboxes
-```
+## What the model-specific tests check
 
-The bundles are written to `e2e_tests/sandboxes/dist/` and are gitignored.
-`yarn test:e2e` runs `build:sandboxes` for you; run `npm ci` once in this
-directory first.
-
-## What the tests check
-
-`e2e_tests/editor_sandboxes.local.test.ts` drives the real bundle through
-Tridactyl's key mappings and reads `window.docJSON()` / `window.docText()`:
+`e2e/editor_sandboxes.local.test.ts` also pins:
 
 - ProseMirror keeps the `span.code` mark across `x`, and Jira's backtick
   input rule runs while typing through Tridactyl's insert mode.
 - Quill keeps its inline-code Delta across `x`.
 - Slate accepts page-first deletes (`dw` and `x`): Slate only follows native
-  `beforeinput`, so `deleteRichSelection` now dispatches a synthetic
-  `beforeinput` after the keydown is ignored by the page. The sandbox pins
-  that path.
-
-These sandboxes are approximations, not clones of Jira, Slack or Discord.
-They model the editor framework, schema, and input behavior. Site chrome,
-authentication, server state and proprietary plugins are out of scope; those
-need the manual live-site checklist.
+  `beforeinput`, so `deleteRichSelection` dispatches a synthetic
+  `beforeinput` after the keydown is ignored by the page.
+- ProseMirror's own history keys restore text and leave a collapsed caret.
+- Opening lines and linewise put in a Slack-like composer do not send.

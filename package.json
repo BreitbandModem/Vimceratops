@@ -19,7 +19,9 @@
     "e2e:tridactyl": "npm run package:release && node tests/smoke.cjs --tridactyl",
     "build:test": "VIM_EXTENSION_TEST=1 VIM_EXTENSION_OUTDIR=build-test node build.mjs",
     "zip:test": "web-ext build --source-dir build-test --artifacts-dir artifacts-test --overwrite-dest",
-    "test:e2e": "npm run build:test && npm run zip:test && jest --config jest.config.e2e.cjs --runInBand"
+    "sandboxes:install": "npm --prefix e2e/sandboxes ci",
+    "build:sandboxes": "npm --prefix e2e/sandboxes run build",
+    "test:e2e": "npm run build:sandboxes && npm run build:test && npm run zip:test && jest --config jest.config.e2e.cjs --runInBand"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",

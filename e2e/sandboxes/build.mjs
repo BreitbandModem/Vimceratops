@@ -1,13 +1,30 @@
 // Bundle the sandbox editors into self-contained IIFEs. The root esbuild is
 // used; the editor libraries live in this workspace's node_modules.
-import { build } from "esbuild"
-import { mkdir } from "fs/promises"
+// `registry.ts` is the single list of editors to build.
+import { build, transform } from "esbuild"
+import { mkdir, readFile } from "fs/promises"
 import { dirname, join } from "path"
 import { fileURLToPath } from "url"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const dist = join(here, "dist")
 await mkdir(dist, { recursive: true })
+
+/** Load the type-only registry without a TypeScript loader: esbuild strips
+ * the types, then Node imports the tiny ES module from a data URL. */
+async function loadRegistry() {
+    const source = await readFile(join(here, "registry.ts"), "utf8")
+    const { code } = await transform(source, {
+        loader: "ts",
+        format: "esm",
+        target: "node18",
+    })
+    return import(
+        `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`
+    )
+}
+
+const { SANDBOXES, bundleFile } = await loadRegistry()
 
 const common = {
     bundle: true,
@@ -18,21 +35,12 @@ const common = {
     logLevel: "info",
 }
 
-await Promise.all([
-    build({
-        ...common,
-        entryPoints: [join(here, "prosemirror-jira.js")],
-        outfile: join(dist, "prosemirror-jira.js"),
-    }),
-    build({
-        ...common,
-        entryPoints: [join(here, "slate-discord.jsx")],
-        outfile: join(dist, "slate-discord.js"),
-        loader: { ".jsx": "jsx" },
-    }),
-    build({
-        ...common,
-        entryPoints: [join(here, "quill-slack.js")],
-        outfile: join(dist, "quill-slack.js"),
-    }),
-])
+await Promise.all(
+    SANDBOXES.map(sandbox =>
+        build({
+            ...common,
+            entryPoints: [join(here, sandbox.bundle)],
+            outfile: join(dist, bundleFile(sandbox)),
+        }),
+    ),
+)

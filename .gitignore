@@ -5,5 +5,6 @@ artifacts/
 artifacts-test/
 web-ext-artifacts/
 e2e/sandboxes/node_modules/
+e2e/sandboxes/dist/
 *.zip
 .DS_Store

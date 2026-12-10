@@ -62,26 +62,33 @@ const doc = schema.node("doc", null, [
     ]),
 ])
 
-const view = new EditorView(document.getElementById("editor"), {
-    state: EditorState.create({
-        doc,
-        plugins: [
-            history(),
-            inputRules({
-                rules: [
-                    markInputRule(
-                        /(?:^|\s)((?:`)([^`]+)(?:`))$/,
-                        schema.marks.jiraCode,
-                    ),
-                    ...smartQuotes,
-                    ellipsis,
-                    emDash,
-                ],
-            }),
-            keymap({ "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo }),
-            keymap(baseKeymap),
+const plugins = [
+    history(),
+    inputRules({
+        rules: [
+            markInputRule(
+                /(?:^|\s)((?:`)([^`]+)(?:`))$/,
+                schema.marks.jiraCode,
+            ),
+            ...smartQuotes,
+            ellipsis,
+            emDash,
         ],
     }),
+    keymap({ "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo }),
+    keymap(baseKeymap),
+]
+
+const stateFor = document => EditorState.create({ doc: document, plugins })
+
+/** Turn the matrix's plain two-or-more-line fixture into paragraphs. */
+function docFromText(text) {
+    return schema.node("doc", null, text.split("\n").map(line =>
+        schema.node("paragraph", null, line ? schema.text(line) : [])))
+}
+
+const view = new EditorView(document.getElementById("editor"), {
+    state: stateFor(doc),
     attributes: { id: "pm-editor" },
 })
 
@@ -102,8 +109,16 @@ window.placeAt = (needle, offset = 0) => {
 
 window.view = view
 window.docJSON = () => JSON.stringify(view.state.doc.toJSON())
-window.docText = () => view.state.doc.textContent
+// Node.textContent has no block separator; the Vim line model wants newlines.
+window.docText = () =>
+    view.state.doc.textBetween(0, view.state.doc.content.size, "\n")
 window.selectionJSON = () => JSON.stringify(view.state.selection.toJSON())
+window.kind = "rich"
+window.reset = (text = null) => {
+    view.updateState(stateFor(text === null ? doc : docFromText(text)))
+    view.focus()
+    return true
+}
 window.undo = () => undo(view.state, view.dispatch)
 window.redo = () => redo(view.state, view.dispatch)
 window.ready = true

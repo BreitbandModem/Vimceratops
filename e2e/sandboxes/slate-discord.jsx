@@ -4,7 +4,6 @@ import React, { useEffect, useMemo } from "react"
 import { createRoot } from "react-dom/client"
 import {
     createEditor,
-    Editor,
     Element as SlateElement,
     Node,
     Transforms,
@@ -26,6 +25,10 @@ const initialValue = [
         children: [{ text: "second line" }],
     },
 ]
+
+const clone = value => JSON.parse(JSON.stringify(value))
+const valueFor = text =>
+    text.split("\n").map(line => ({ type: "paragraph", children: [{ text: line }] }))
 
 const withDiscord = editor => {
     const { isInline } = editor
@@ -72,8 +75,21 @@ function App() {
     useEffect(() => {
         window.editor = editor
         window.docJSON = () => JSON.stringify(editor.children)
-        window.docText = () => Editor.string(editor, [])
+        window.docText = () =>
+            editor.children.map(node => Node.string(node)).join("\n")
         window.selectionJSON = () => JSON.stringify(editor.selection)
+        window.kind = "rich"
+        window.reset = (text = null) => {
+            editor.children = text === null ? clone(initialValue) : valueFor(text)
+            const point = { path: [0, 0], offset: 0 }
+            editor.selection = { anchor: point, focus: point }
+            if (editor.history) {
+                editor.history.undos = []
+                editor.history.redos = []
+            }
+            editor.onChange?.()
+            return true
+        }
         window.placeAt = (needle, offset = 0) => {
             for (const [node, path] of Node.texts(editor)) {
                 const index = node.text.indexOf(needle)
