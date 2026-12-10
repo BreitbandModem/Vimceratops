@@ -1,0 +1,268 @@
+# Editor sandbox plan
+
+Snapshot: 2026-12-09. Status: proposed.
+
+This plan expands the editor sandbox suite and uses it to drive bug fixing.
+Step 0 is deliberately the harness itself: adding editors before the harness
+is table-driven would multiply hand-written test files and build wiring. The
+implementation order is: harness, the Datadog pill fixture, then editor
+coverage in tiers.
+
+It complements [NEXT_STEPS.md](NEXT_STEPS.md) (P5 feature growth),
+[CM5_ADAPTER.md](CM5_ADAPTER.md) (deferred hidden-textarea adapter), and
+[README.md](README.md) (current behaviour).
+
+## Current state
+
+Sandboxes live in `e2e/sandboxes/` and are exercised by
+`e2e/editor_sandboxes.local.test.ts`:
+
+| Editor | Sandbox | Framework |
+| --- | --- | --- |
+| Jira | `prosemirror-jira.js` | ProseMirror + ADF-like code mark |
+| Slack | `quill-slack.js` | Quill 2 |
+| Discord | `slate-discord.jsx` | Slate |
+
+Observed compatibility with the current build (manual reproduction against
+real libraries, not yet pinned in the suite):
+
+| Editor | Normal-mode edits | Notes |
+| --- | --- | --- |
+| ProseMirror / Slate / Quill | work | covered by sandboxes |
+| CodeMirror 6 | work | contenteditable; needs a regression sandbox |
+| Ace | partial | `x`, `D`, `r`, visual work; `dd`, `diw` fail |
+| Monaco | no | hidden textarea; model and selection not mirrored |
+| CodeMirror 5 | no | deferred; hidden textarea is empty |
+| Datadog query bar | no | custom contenteditable with pill atoms; see Step 1 |
+
+Known harness problems:
+
+- `e2e/sandboxes/README.md` refers to `e2e_tests/` and `yarn build:sandboxes`;
+  the real paths are `e2e/sandboxes/` and the script does not exist.
+- `test:e2e` does not build the sandboxes.
+- Built bundles are committed under `e2e/sandboxes/dist/` (the README claims
+  they are gitignored).
+- Every new editor needs edits to `build.mjs`, the test file, and the README.
+
+## Goals
+
+1. Make one generic command matrix run against every sandbox.
+2. Make adding an editor a registry entry plus a bundle, not a new test file.
+3. Cover the input-pipeline families, not just brands, in priority order.
+4. Use the matrix to triage and fix engine bugs with regression tests.
+5. Keep the suite fast and deterministic; isolate heavy editors.
+
+Non-goals: cloning proprietary sites, canvas editors (Figma/Miro), or
+supporting every wrapper library. Site chrome/authentication stays manual.
+
+## Step 0 — Harness
+
+### 0.1 Sandbox contract
+
+Every sandbox bundle must expose the same page globals:
+
+| Global | Meaning |
+| --- | --- |
+| `window.ready` | `true` once the editor is mounted |
+| `window.docText()` | the editor's own text, not DOM text |
+| `window.docJSON()` | optional model JSON for mark/block assertions |
+| `window.selectionJSON()` | optional caret/selection for structure tests |
+| `window.placeAt(needle, offset)` | put the caret at a visible text position |
+| `window.reset(text?)` | restore a known document (or re-navigate) |
+| `window.kind` | `"rich"`, `"code"`, or `"block"` for the matrix |
+
+The page template is shared: a minimal HTML document with `#editor`, the
+bundle injected, and no site chrome. Editors that need assets (TinyMCE
+skins, Monaco workers) declare an `assets` path in the registry.
+
+### 0.2 Registry and parameterized suite
+
+New `e2e/sandboxes/registry.ts`:
+
+```ts
+export interface Sandbox {
+    id: string
+    page: string
+    bundle: string
+    kind: "rich" | "code" | "block"
+    /** Extra host mapping, e.g. jira.atlassian.net. */
+    host?: string
+    /** Cases this editor is known to fail; migrate to the matrix as fixed. */
+    knownFailures?: string[]
+}
+```
+
+`e2e/editor_sandboxes.local.test.ts` iterates the registry and runs the
+shared matrix. Editor-specific model assertions stay as separate cases keyed
+by `id` (e.g. the Jira code-mark assertion), so the generic suite remains
+the majority.
+
+### 0.3 Matrix
+
+One shared command script per sandbox, driven by
+`EditorSession.press`/`waitForMode`:
+
+`x`, `3x`, `r`, `D`, `dd`, `2dd`, `diw`, `ciw` + text + Escape, `yiw`,
+`p`/`P`, `u` + redo, visual `d`, mouse selection + `d`.
+
+Each case asserts `window.docText()` (and `docJSON()` where it matters) and
+the mode transition. The suite prints a summary table:
+
+```
+editor        x  3x  r  D  dd  2dd diw ciw yiw p  u  visual mouse
+prosemirror   ok ok ok ok ok  ok  ok  ok  ok  ok ok ok     ok
+quill         ok ok ok ok ok  ok  ok  ok  ok  ok ok ok     ok
+slate         ok ok ok ok ok  ok  ok  ok  ok  ok ok ok     ok
+lexical       .. .. .. .. ..  ..  ..  ..  ..  .. .. ..     ..
+cm6           .. .. .. .. ..  ..  ..  ..  ..  .. .. ..     ..
+ace           .. .. .. .. ..  ..  ..  ..  ..  .. .. ..     ..
+```
+
+The table is the bug list. A case that is expected to fail is listed in
+`knownFailures` until it is fixed, so the suite stays green while the matrix
+shows the gap.
+
+### 0.4 Build and repo hygiene
+
+- Add `e2e/sandboxes/dist/` to `.gitignore`; `git rm --cached` the three
+  existing bundles.
+- Add root scripts:
+  - `"sandboxes:install": "npm --prefix e2e/sandboxes ci"`
+  - `"build:sandboxes": "npm --prefix e2e/sandboxes run build"`
+  - `"test:e2e": "npm run build:sandboxes && npm run build:test && npm run zip:test && jest --config jest.config.e2e.cjs --runInBand"`
+- Fix `e2e/sandboxes/README.md`: `e2e/sandboxes`, npm not yarn, `npm ci`
+  before the first build, bundles gitignored, one contract/registry section.
+- Pin every sandbox dependency exactly (the file already uses exact
+  versions). Bump deliberately.
+
+### 0.5 Heavy editors
+
+TinyMCE, CKEditor 5 and Monaco are large and have asset/worker needs. Put
+them in a separate `editor_sandboxes_heavy.local.test.ts` (or a
+`SANDBOX_HEAVY=1` gate) that self-hosts pinned assets and is not part of the
+default fast path. Keep one browser session; reload pages instead of
+starting new drivers.
+
+### 0.6 Acceptance
+
+- The three existing sandboxes run through the registry and matrix.
+- `npm run test:e2e` builds sandboxes from a clean checkout after
+  `npm run sandboxes:install`.
+- `dist/` is untracked; the README is accurate.
+- Adding a sandbox requires only: a bundle file, a registry entry, and (for
+  special assets) an assets entry.
+
+## Step 1 — Datadog pill fixture
+
+Add a rich-editor fixture built from the captured Datadog DOM: a
+single-line `contenteditable` root whose children are `role="listitem"` pills
+containing an editable value span, a word joiner, and a
+`contenteditable="false"` delete-button container.
+
+This fixture exists for two reasons:
+
+1. It pins the "non-editable chrome inside contenteditable" pattern that
+   breaks the block model (`editorBlocks` picks the delete-button divs, so
+   `blockCaret` is null and normal-mode edits no-op).
+2. It pins the pill semantics requested for the real site:
+   `x` deletes a character inside the pill; `diw` deletes the whole pill;
+   `dd` clears the whole line.
+
+Fix under test:
+
+- `editorBlocks`: skip candidates under `[contenteditable="false"]`; compute
+  leaves among the filtered candidates.
+- `buildBlockText` / `blockBoundary`: skip non-editable subtrees/text.
+- Whole-line paths (`delete_line`, `change_line`, visual-line) use editable
+  text boundaries or a site hook, not element-level ranges that include
+  chrome.
+- A site atom policy supplies `atoms`/`deleteAtom`/`deleteLine`; the fixture
+  implements `beforeinput`/remove-button behaviour so the policy can be
+  exercised end to end.
+
+Acceptance: the fixture's matrix row passes for `x`, `r`, `D`, `diw`,
+`ciw`, `yiw`, `dd`, `cc`, visual and mouse delete; registers contain the
+pill/line text. The detailed design lives with the Datadog work; this plan
+owns the fixture and its matrix row.
+
+## Step 2 — Tier 1 sandboxes
+
+| Editor | Package(s) | Why now | Expected issues |
+| --- | --- | --- | --- |
+| Lexical | `lexical`, `@lexical/rich-text`, `@lexical/plain-text`, `@lexical/list`, `@lexical/history` | Meta/Threads; distinct `beforeinput` and DOM reconciliation | selection sync, undo, decorator/pill-like nodes |
+| CodeMirror 6 | `codemirror` (+ `@codemirror/view`, `@codemirror/state`, `@codemirror/commands`) | modern code editor; verified compatible, pin it | multi-line `dd`, virtualized DOM, undo |
+| Ace | `ace-builds` | hidden textarea with document mirror; partial today | `dd`, `diw`, line/selection mapping |
+
+Each gets a registry entry, a bundle implementing the contract, and a matrix
+row. Keep the bundles small: Lexical plain/rich only, CM6 basic setup, Ace
+with `useWorker: false`.
+
+## Step 3 — Tier 2 sandboxes
+
+| Editor | Package | Why | Expected issues |
+| --- | --- | --- | --- |
+| CKEditor 5 | `ckeditor5` (classic build) | enterprise apps; custom model | ignores `execCommand`; needs native keys/beforeinput |
+| TinyMCE | `tinymce` | WordPress/enterprise; classic editor is **iframe-based** | iframe focus/selection, own undo |
+| Trix | `trix` | Basecamp/Rails; small | custom element, block boundaries |
+| Editor.js | `@editorjs/editorjs` | block editors (Notion-like) | block selection and `dd` semantics |
+
+Check licenses before vendoring: CKEditor 5 is GPL/commercial; TinyMCE's
+license depends on the version. Test-only use is usually fine, but record
+the decision in the sandbox README.
+
+## Step 4 — Tier 3 / on demand
+
+- **Monaco**: large, workers/assets, hidden textarea; not compatible today.
+  Add only when a real target appears; self-host `monaco-editor/min/vs` and
+  disable workers for basic editing.
+- **Draft.js**: legacy; only for a concrete site.
+- **Wrappers** (TipTap, Remirror, Milkdown, BlockNote, Novel, Plate): add
+  only when a site uses one; they inherit ProseMirror/Slate behaviour.
+- **CodeMirror 5**: deferred; see [CM5_ADAPTER.md](CM5_ADAPTER.md).
+
+## Bug triage workflow
+
+1. Run the matrix; read failures by row.
+2. Classify each failure:
+   - caret/block mapping (model reads),
+   - write channel ignored (`execCommand`/keys/beforeinput),
+   - linewise/range construction,
+   - history/undo,
+   - focus (iframe/shadow/custom element).
+3. Fix the generic layer first. Add a site policy only for a framework
+   quirk that cannot be generalized.
+4. Add the failing matrix case as the regression test; remove it from
+   `knownFailures`.
+5. Update the compatibility table in the README (or a
+   `SUPPORTED_EDITORS.md` if the README grows too long).
+
+Prefer fixes that make two editors pass over fixes that special-case one.
+
+## Risks
+
+- **Bundle/build weight**: TinyMCE, CKEditor and Monaco are large; the heavy
+  suite keeps the fast path reasonable.
+- **Fidelity**: sandboxes model the framework and input behaviour, not a
+  site's schema, chrome, or server state. Live-site checks remain necessary.
+- **Version drift**: pin versions; a sandbox update is its own change with a
+  matrix run.
+- **Flakiness**: editors update asynchronously; use `waitFor`, not sleeps.
+- **Licensing**: check CKEditor 5/TinyMCE before committing vendored assets.
+- **Suite runtime**: one browser session, page reloads, and a separate heavy
+  gate.
+
+## Rollout
+
+1. Harness (Step 0) — no behaviour change; existing suite green.
+2. Datadog pill fixture + fix (Step 1).
+3. Tier 1 bundles (Step 2), then triage/fix.
+4. Tier 2 (Step 3), heavy suite split first.
+5. Tier 3 only when a target appears.
+
+## Open questions
+
+- Should the compatibility matrix live in the README or a separate
+  `SUPPORTED_EDITORS.md`?
+- Is CKEditor 5/TinyMCE coverage wanted now, or only when an enterprise
+  target appears?
+- Do we want a CI job for the heavy suite, or keep it local/manual?

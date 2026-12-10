@@ -264,7 +264,10 @@ Pick by actual use, not completeness:
 - dot-repeat (`.`), macros (`q`/`@`), marks (`m`/`` ` ``), `gv`;
 - `:` ex command line and a guest command registry;
 - more `text.*`-style commands where they make sense in an editor;
-- per-site adapters for Gmail compose, Monaco/CodeMirror, etc.;
+- per-site adapters for Gmail compose, Monaco/CodeMirror, etc.
+  (CodeMirror 5 / hidden-textarea support is **deferred**: CM5 is archived,
+  and Datadog's query bar turned out to be a `contenteditable` pill bar, not
+  CM5. See [CM5_ADAPTER.md](CM5_ADAPTER.md) for the deferred design.);
 - selection/visual polish and count display in the badge.
 
 The engine is now free of Tridactyl's size constraints; add features behind
