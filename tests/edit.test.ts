@@ -131,6 +131,30 @@ describe("delete_line", () => {
         expect(delete_line(input)).toBe(false)
         expect(input.value).toBe("one")
     })
+
+    test("uses Ace's own line removal instead of the windowed textarea", async () => {
+        // Ace mirrors only the visible lines into its hidden textarea, so a
+        // textarea selection cannot reach the line boundary. The policy
+        // sends Ace's Ctrl+D remove-line command instead.
+        document.body.innerHTML =
+            '<div class="ace_editor"><textarea id="ace"></textarea></div>'
+        const editor = document.getElementById("ace") as HTMLTextAreaElement
+        editor.value = "alpha\n\n"
+        editor.focus()
+        editor.setSelectionRange(5, 5)
+        const events: KeyboardEvent[] = []
+        editor.addEventListener("keydown", event => {
+            if (event.key !== "d" || !event.ctrlKey) return
+            events.push(event as KeyboardEvent)
+            event.preventDefault()
+            editor.value = "beta\n\n"
+        })
+        await expect(delete_line(editor))
+            .resolves.toMatchObject({ text: "alpha\n", linewise: true })
+        expect(events).toHaveLength(1)
+        expect(editor.value).toBe("beta\n\n")
+        expect(execCommand).not.toHaveBeenCalled()
+    })
 })
 
 describe("change_line", () => {

@@ -296,6 +296,27 @@ const jira: SitePolicy = {
     history: jiraHistory,
 }
 
+/** Ace renders the document itself and mirrors only the visible lines into
+ * its hidden textarea. The textarea cannot select across the line boundary,
+ * so line deletion uses Ace's own remove-line command. */
+function isAceEditor(elem: HTMLElement): boolean {
+    return elem.nodeName === "TEXTAREA" && !!elem.closest(".ace_editor")
+}
+
+function aceDeleteLine(e: HTMLElement): Promise<boolean> | null {
+    const input = e as HTMLTextAreaElement
+    const before = input.value
+    // Ace binds remove-line to Ctrl+D by default.
+    const consumed = dispatchSyntheticKey(e, { key: "d", ctrlKey: true })
+    return Promise.resolve(consumed || input.value !== before)
+}
+
+const ace: SitePolicy = {
+    id: "ace",
+    match: isAceEditor,
+    deleteLine: aceDeleteLine,
+}
+
 const notion: SitePolicy = {
     id: "notion",
     // Notion keeps its own history; native execCommand never reaches it.
@@ -312,7 +333,7 @@ const notion: SitePolicy = {
     deleteLine: notionDeleteLine,
 }
 
-export const sitePolicies: SitePolicy[] = [jira, notion, docs]
+export const sitePolicies: SitePolicy[] = [jira, notion, docs, ace]
 
 /** The first policy matching the resolved target, or null. */
 export function sitePolicy(e: HTMLElement | null | undefined): SitePolicy | null {

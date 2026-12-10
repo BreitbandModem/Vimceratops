@@ -72,6 +72,39 @@ export const SANDBOXES: Sandbox[] = [
         knownFailures: ["3x", "2dd"],
     },
     {
+        // Lexical, Meta's rich-text framework: its own reconciler and
+        // beforeinput handling, plus a model-owned history stack.
+        id: "lexical",
+        page: "/lexical",
+        bundle: "lexical-basic.js",
+        kind: "rich",
+        editor: "lex-editor",
+        // Counts on repeat and linewise operators are deferred, as for the
+        // other rich editors.
+        knownFailures: ["3x", "2dd"],
+    },
+    {
+        // CodeMirror 6: document state plus a virtualized contenteditable.
+        id: "cm6",
+        page: "/codemirror",
+        bundle: "codemirror-basic.js",
+        kind: "code",
+        editor: "cm-content",
+        // Counts on repeat and linewise operators are deferred.
+        knownFailures: ["3x", "2dd"],
+    },
+    {
+        // Ace: rendered document behind a hidden textarea that mirrors only
+        // the visible lines, so the engine sees a window onto the document.
+        id: "ace",
+        page: "/ace",
+        bundle: "ace-code.js",
+        kind: "code",
+        editor: "ace-editor",
+        // The operator's count is still not carried into dd.
+        knownFailures: ["2dd"],
+    },
+    {
         // Datadog's Druids rich search bar: one line of inline pill atoms
         // with a non-editable remove control inside the editable root.
         id: "datadog",

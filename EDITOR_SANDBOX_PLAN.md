@@ -1,7 +1,8 @@
 # Editor sandbox plan
 
-Snapshot: 2026-12-09. Status: Step 0 (harness) and Step 1 (Datadog pill
-fixture and fixes) implemented; Datadog is fixed for now. Step 2 next.
+Snapshot: 2026-12-10. Status: Step 0 (harness), Step 1 (Datadog pill
+fixture and fixes) and Step 2 (Tier 1 sandboxes) implemented. Datadog is
+fixed for now. Step 3 next.
 
 This plan expands the editor sandbox suite and uses it to drive bug fixing.
 Step 0 is deliberately the harness itself: adding editors before the harness
@@ -23,28 +24,29 @@ Sandboxes live in `e2e/sandboxes/` and are exercised by
 | Jira | `prosemirror-jira.js` | ProseMirror + ADF-like code mark |
 | Slack | `quill-slack.js` | Quill 2 |
 | Discord | `slate-discord.jsx` | Slate |
+| Lexical | `lexical-basic.js` | Lexical rich text + history + lists |
+| CodeMirror 6 | `codemirror-basic.js` | CodeMirror 6 basic setup |
+| Ace | `ace-code.js` | Ace with a hidden textarea |
 | Datadog query bar | `datadog-pillbar.js` | plain contenteditable pill atoms |
 
-Observed compatibility with the current build (manual reproduction against
-real libraries, not yet pinned in the suite):
+Observed compatibility with the current build:
 
 | Editor | Normal-mode edits | Notes |
 | --- | --- | --- |
-| ProseMirror / Slate / Quill | work | covered by sandboxes |
-| CodeMirror 6 | work | contenteditable; needs a regression sandbox |
-| Ace | partial | `x`, `D`, `r`, visual work; `dd`, `diw` fail |
+| ProseMirror / Slate / Quill | work | covered by sandboxes; counts deferred |
+| Lexical | work | covered by a sandbox; counts deferred |
+| CodeMirror 6 | work | covered by a sandbox; counts deferred |
+| Ace | work | covered by a sandbox; `dd` uses Ace's Ctrl+D; `2dd` deferred |
 | Monaco | no | hidden textarea; model and selection not mirrored |
 | CodeMirror 5 | no | deferred; hidden textarea is empty |
 | Datadog query bar | work, fixed for now | custom contenteditable with pill atoms; covered by the Step 1 sandbox |
 
-Known harness problems:
+Harness problems fixed in Step 0:
 
-- `e2e/sandboxes/README.md` refers to `e2e_tests/` and `yarn build:sandboxes`;
-  the real paths are `e2e/sandboxes/` and the script does not exist.
-- `test:e2e` does not build the sandboxes.
-- Built bundles are committed under `e2e/sandboxes/dist/` (the README claims
-  they are gitignored).
-- Every new editor needs edits to `build.mjs`, the test file, and the README.
+- The README now uses the real `e2e/sandboxes/` paths and npm scripts.
+- `test:e2e` builds the sandboxes first.
+- `e2e/sandboxes/dist/` is gitignored; builds are not committed.
+- Adding an editor is a bundle and a registry entry, not test-file surgery.
 
 ## Goals
 
@@ -196,17 +198,36 @@ tests also cover quoted/multi-word pills and character movement across pill
 chrome. The detailed design lives with the Datadog work; this plan owns the
 fixture and its matrix row.
 
-## Step 2 — Tier 1 sandboxes
+## Step 2 — Tier 1 sandboxes (implemented)
 
-| Editor | Package(s) | Why now | Expected issues |
+| Editor | Package(s) | Why now | Result |
 | --- | --- | --- | --- |
-| Lexical | `lexical`, `@lexical/rich-text`, `@lexical/plain-text`, `@lexical/list`, `@lexical/history` | Meta/Threads; distinct `beforeinput` and DOM reconciliation | selection sync, undo, decorator/pill-like nodes |
-| CodeMirror 6 | `codemirror` (+ `@codemirror/view`, `@codemirror/state`, `@codemirror/commands`) | modern code editor; verified compatible, pin it | multi-line `dd`, virtualized DOM, undo |
-| Ace | `ace-builds` | hidden textarea with document mirror; partial today | `dd`, `diw`, line/selection mapping |
+| Lexical | `lexical`, `@lexical/rich-text`, `@lexical/list`, `@lexical/history` | Meta/Threads; distinct `beforeinput` and DOM reconciliation | matrix row, counts deferred (`3x`, `2dd`) |
+| CodeMirror 6 | `codemirror` (+ `@codemirror/view`, `@codemirror/state`, `@codemirror/commands`) | modern code editor; verified compatible, pin it | matrix row, counts deferred (`3x`, `2dd`) |
+| Ace | `ace-builds` | hidden textarea with document mirror; partial today | matrix row except `2dd`; `dd` fixed through Ace's own Ctrl+D |
 
-Each gets a registry entry, a bundle implementing the contract, and a matrix
-row. Keep the bundles small: Lexical plain/rich only, CM6 basic setup, Ace
+Each got a registry entry, a bundle implementing the contract, and a matrix
+row. The bundles stay small: Lexical rich text only, CM6 basic setup, Ace
 with `useWorker: false`.
+
+Fixes driven by the rows:
+
+- **Ace `dd`**: the hidden textarea contains only the visible lines, so its
+  windowed value cannot select a line boundary. `delete_line` now gives a
+  site policy the first chance in the textarea path; Ace's policy sends its
+  own Ctrl+D remove-line command. The yank text still comes from the mirrored
+  line.
+- **Ace click handling**: a press on Ace's rendered text layer targets a
+  non-editable element, so the layer deactivated even though its textarea
+  kept focus. A press that leaves the active editor focused is now treated as
+  staying inside it, and the following mouseup can enter visual mode.
+- **Owned-selection mouse cases**: CM6 and Ace own their selection, so a
+  synthetic DOM selection over rendered text does not reach their model. The
+  optional `window.selectRange(needle)` contract helper models the drag, and
+  the harness re-applies the range around the press/release pair.
+
+Remaining gaps are the deferred operator/repeat counts (`3x`, `2dd`) already
+tracked for the rich editors.
 
 ## Step 3 — Tier 2 sandboxes
 
@@ -264,9 +285,9 @@ Prefer fixes that make two editors pass over fixes that special-case one.
 
 ## Rollout
 
-1. Harness (Step 0) — no behaviour change; existing suite green.
-2. Datadog pill fixture + fix (Step 1).
-3. Tier 1 bundles (Step 2), then triage/fix.
+1. Harness (Step 0) — implemented.
+2. Datadog pill fixture + fix (Step 1) — implemented; fixed for now.
+3. Tier 1 bundles and triage/fix (Step 2) — implemented.
 4. Tier 2 (Step 3), heavy suite split first.
 5. Tier 3 only when a target appears.
 

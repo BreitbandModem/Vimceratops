@@ -531,10 +531,23 @@ document.addEventListener(
         const eventTarget = eventElement(event)
         if (isCommandlineElement(eventTarget)) return
         const target = editorTarget(eventTarget, { selection: false })
+        // A press on non-editable chrome inside the active editor still
+        // belongs to it: Ace's rendered text layer sits beside the hidden
+        // textarea, and a pill's remove control sits inside its bar. The
+        // real input keeps focus there, so no focusin reactivates the layer
+        // after this press. Treat it as starting in the editor instead.
+        const activeEditor = active && state.editor?.isConnected
+            ? state.editor
+            : null
+        const pressedInside = !target && !!activeEditor &&
+            deepActiveElement() === activeEditor
         // Only a primary-button press inside an editor can start a selection
         // this layer owns. The mouseup handler consumes this marker.
-        mouseDownEditor = event.button === 0 ? target : null
+        mouseDownEditor = event.button === 0
+            ? target ?? (pressedInside ? activeEditor : null)
+            : null
         if (target) activate(target)
+        else if (pressedInside) noteEditor(activeEditor)
         else if (active) deactivate()
     },
     true,

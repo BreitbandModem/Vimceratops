@@ -190,6 +190,11 @@ export function delete_line(e: HTMLElement): Register | false | Promise<Register
         const text = input.value.slice(
             lineStart, newline < 0 ? input.value.length : newline,
         ) + "\n"
+        // Mirror editors such as Ace own the whole document behind the
+        // textarea, so the windowed value cannot select a line boundary.
+        // Give the site its own line-delete key before the textarea edit.
+        const siteDeletion = siteDeleteLine(input)
+        if (siteDeletion !== null) return deletionOutcome(text, true, siteDeletion)
         input.setSelectionRange(start, end)
         const deleted = input.ownerDocument.execCommand("insertText", false, "")
         return deleted ? { text, linewise: true } : false

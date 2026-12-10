@@ -101,6 +101,29 @@ describe("site policies", () => {
         expect(redo?.keyCode).toBe(89)
     })
 
+    test("recognises Ace's hidden textarea and removes lines with Ctrl+D", async () => {
+        document.body.innerHTML =
+            '<div class="ace_editor"><textarea id="ace"></textarea></div>'
+        const editor = document.getElementById("ace") as HTMLTextAreaElement
+        editor.value = "alpha\n\n"
+        editor.focus()
+        editor.setSelectionRange(0, 0)
+        const events: KeyboardEvent[] = []
+        editor.addEventListener("keydown", event => {
+            if (event.key !== "d" || !event.ctrlKey) return
+            events.push(event as KeyboardEvent)
+            event.preventDefault()
+            editor.value = "beta\n\n"
+        })
+        expect(sitePolicy(editor)?.id).toBe("ace")
+        await expect(siteDeleteLine(editor)).resolves.toBe(true)
+        expect(events).toHaveLength(1)
+        const plain = document.createElement("textarea")
+        document.body.append(plain)
+        expect(sitePolicy(plain)).toBeNull()
+        expect(siteDeleteLine(plain)).toBeNull()
+    })
+
     test("leaves ordinary fields on the DOM path", () => {
         document.body.innerHTML = '<textarea id="plain"></textarea>'
         const plain = document.getElementById("plain")

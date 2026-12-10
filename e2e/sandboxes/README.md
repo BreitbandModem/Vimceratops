@@ -28,6 +28,7 @@ Every bundle implements the same page globals so one matrix can drive it:
 | `window.docJSON()` | model JSON for mark/block assertions |
 | `window.selectionJSON()` | caret/selection for structure assertions |
 | `window.placeAt(needle, offset)` | put the caret at a visible text position |
+| `window.selectRange(needle)` | optional: select `needle` for the mouse case, for editors that own their selection (Ace's hidden textarea, CM6's virtualized view) |
 | `window.reset(text?)` | restore a known document (or the default) |
 | `window.kind` | `"rich"`, `"code"`, or `"block"` |
 
@@ -80,6 +81,9 @@ editor        x  3x     r  D  dd 2dd    diw ciw yiw p   u  visual mouse
 prosemirror   ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 quill         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 slate         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
+lexical       ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
+cm6           ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
+ace           ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 datadog       ok xfail  ok ok ok ..     ok  ok  ok  ..  ok ok     ok
 ```
 
@@ -95,6 +99,14 @@ Jira code mark surviving `x`) stay as separate cases keyed by registry id.
   its composer, with inline code.
 - `slate-discord.jsx` — Slate, the framework Discord's composer uses, with a
   Discord-like paragraph/code schema.
+- `lexical-basic.js` — Lexical with rich text, history and lists. It keeps
+  its own selection and reconciles the DOM after each update, with Lexical's
+  double line break between block children.
+- `codemirror-basic.js` — CodeMirror 6 with the standard basic setup. Its
+  document lives in state and only the visible lines are rendered into a
+  contenteditable.
+- `ace-code.js` — Ace with `useWorker: false`. The document is rendered by
+  Ace and mirrored into a hidden textarea that holds only the visible lines.
 - `datadog-pillbar.js` — a Datadog-like Druids rich search bar: one
   `contenteditable` line of inline pill atoms, each with an editable value,
   a word joiner and a non-editable remove control (hover chrome). It is plain
@@ -119,6 +131,8 @@ are out of scope; those need the manual live-site checklist.
   `beforeinput` after the keydown is ignored by the page.
 - ProseMirror's own history keys restore text and leave a collapsed caret.
 - Opening lines and linewise put in a Slack-like composer do not send.
+- Ace's windowed textarea uses the editor's own Ctrl+D remove-line command for
+  `dd`; its mouse case is modeled through `window.selectRange`.
 - The Datadog pill bar keeps a character edit inside a pill, `diw`/`ciw` edit
   only the word inside a pill, a whole-value motion such as `diW` removes the
   pill as typing would, `x` leaves the surrounding pills intact, `dd` clears

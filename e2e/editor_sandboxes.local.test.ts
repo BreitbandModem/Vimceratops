@@ -185,6 +185,32 @@ async function mouseSelect(needle: string, id: string): Promise<void> {
     const selected = await session.execute<boolean>(`
         return (() => {
             const editor = document.getElementById(${JSON.stringify(id)})
+            const send = target => {
+                target.dispatchEvent(new MouseEvent("mousedown", {
+                    bubbles: true, button: 0,
+                }))
+                target.dispatchEvent(new MouseEvent("mouseup", {
+                    bubbles: true, button: 0,
+                }))
+            }
+            // Hidden-textarea editors such as Ace and virtualized editors
+            // such as CM6 own their selection: the page models the drag,
+            // and the events still go to the real input surface so the
+            // engine's mouse path runs. The press and release may move the
+            // page's caret, so restore the range on both sides of them.
+            if (typeof window.selectRange === "function") {
+                const active = document.activeElement || editor
+                const select = () => window.selectRange(${JSON.stringify(needle)})
+                if (!select()) return false
+                active.dispatchEvent(new MouseEvent("mousedown", {
+                    bubbles: true, button: 0,
+                }))
+                if (!select()) return false
+                active.dispatchEvent(new MouseEvent("mouseup", {
+                    bubbles: true, button: 0,
+                }))
+                return select()
+            }
             const target = editor.isContentEditable
                 ? editor
                 : editor.querySelector('[contenteditable="true"]') || editor
@@ -195,12 +221,7 @@ async function mouseSelect(needle: string, id: string): Promise<void> {
                 if (index < 0) continue
                 document.getSelection().setBaseAndExtent(
                     node, index, node, index + ${needle.length})
-                target.dispatchEvent(new MouseEvent("mousedown", {
-                    bubbles: true, button: 0,
-                }))
-                target.dispatchEvent(new MouseEvent("mouseup", {
-                    bubbles: true, button: 0,
-                }))
+                send(target)
                 return true
             }
             return false
