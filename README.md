@@ -195,13 +195,14 @@ open tabs without a reload.
   The insert escape key is a single key; remapping it lets Escape reach the
   page while editing. The open-line newline defaults to a soft line break
   (Shift+Enter), which never sends a chat message; *New paragraph* sends
-  Enter for editors that split blocks with it.
+  Enter for editors that split blocks with it. In soft mode, an empty soft
+  line is provisional: pressing Enter turns it into a real paragraph or
+  list-item boundary, so `o` followed by Enter adds the next item without a
+  stray blank line.
 - **Sites** — ordered rules; the first match wins. Use `example.com` for one
   host, `*.example.com` for a domain and its subdomains, or `/regex/` for a
   regular expression. A rule with *Disabled* excludes a site while the
-  default stays on. Each rule can also override the open-line newline; Jira
-  keeps a paragraph split by default because its editor splits blocks with
-  Enter.
+  default stays on. Each rule can also override the open-line newline.
 - **Appearance** — show/hide the badge, corner, pending-key suffix, per-mode
   colours and the built-in mode-coloured ring on the focused field. These are
   the no-code defaults.

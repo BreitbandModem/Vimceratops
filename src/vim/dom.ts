@@ -216,6 +216,33 @@ export function editorLineAtCaret(e: HTMLElement): EditorLineCaret | null {
     return index < 0 ? null : { lines: fallbackLines, index }
 }
 
+/** The caret's logical line and its text offset. The normal path uses the
+ * caret's leaf block; the fallback treats the editable leaf itself as the
+ * block when direct text sits outside a leaf-block descendant (Notion). */
+export function lineCaretAt(e: HTMLElement): {
+    lines: EditorLine[]
+    index: number
+    offset: number
+} | null {
+    const model = blockCaret(e)
+    if (model) {
+        const lines = blockLines(model.block)
+        const index = lineIndexAt(lines, model.block, model.textOffset)
+        if (index >= 0) return { lines, index, offset: model.textOffset }
+    }
+    const editor = caretEditor(e)
+    const selection = e.ownerDocument.getSelection()
+    const focusNode = selection?.focusNode
+    const node = focusNode || selection?.anchorNode
+    if (!node || !editor.contains(node)) return null
+    const offset = focusNode ? selection.focusOffset : selection.anchorOffset
+    const fallback = buildBlockText(editor, { node, offset })
+    if (fallback.caretTextOffset < 0) return null
+    const lines = blockLines(editor)
+    const index = lineIndexAt(lines, editor, fallback.caretTextOffset)
+    return index < 0 ? null : { lines, index, offset: fallback.caretTextOffset }
+}
+
 /** The DOM point immediately after the hard break at `offset` in a block's
  * raw text. blockPointToDom maps a break offset to the point before it;
  * line starts and the end of a linewise span need the point after it. */
@@ -247,6 +274,26 @@ export function lineContentEnd(line: EditorLine): [Node, number] {
     return line.start === line.end
         ? lineContentStart(line)
         : blockPointToDom(line.block, line.end)
+}
+
+/** The DOM bounds of the hard break that separates a line from the line
+ * before or after it. The break is located by its text segment, so a leading
+ * or trailing break is found even where blockPointToDom skips it. Returns
+ * null when the line has no neighbouring break on that side. */
+export function lineBreakBounds(
+    line: EditorLine,
+    side: "before" | "after",
+): [[Node, number], [Node, number]] | null {
+    const offset = side === "before" ? line.start - 1 : line.end
+    if (offset < 0) return null
+    const { segments } = buildBlockText(line.block)
+    const segment = segments.find(candidate =>
+        candidate.isBr && candidate.start === offset)
+    const parent = segment?.node.parentNode
+    if (!segment || !parent) return null
+    const index = Array.prototype.indexOf.call(parent.childNodes, segment.node)
+    if (index < 0) return null
+    return [[parent, index], [parent, index + 1]]
 }
 
 /** A text-level DOM point at a line's visible content start. Key-only
@@ -577,7 +624,9 @@ export function blockPointToDom(block: HTMLElement, offset: number): [Node, numb
     const { text, segments } = buildBlockText(block)
     if (offset <= 0) {
         const first = segments[0]
-        return first && !first.isBr ? [first.node, 0] : blockBoundary(block, false)
+        // A leading break starts the block's blank first line; the point at
+        // offset zero is before it, not at the first text node after it.
+        return !first || first.isBr ? [block, 0] : [first.node, 0]
     }
     if (offset >= text.length) {
         const last = segments[segments.length - 1]

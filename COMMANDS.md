@@ -72,6 +72,10 @@ without touching the system clipboard; `p`/`P` paste it like a yank.
 | `vim.undo` | Undo (`u`). |
 | `vim.redo` | Redo (`<C-r>`). |
 
+With the default soft open-line newline, an empty line opened by `o`/`O`
+becomes a real paragraph or list-item boundary when you press Enter in insert
+mode, instead of being left behind as a blank line.
+
 ## Search
 
 | Command | Description |

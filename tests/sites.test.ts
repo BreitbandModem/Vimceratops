@@ -71,6 +71,9 @@ describe("site policies", () => {
             },
         } as unknown as HTMLElement
         expect(jira?.match(editor)).toBe(true)
+        // Jira follows the global open-line newline; the editor splits blocks
+        // with Enter, but soft o/O is the safer default everywhere.
+        expect(jira?.openLineNewline).toBeUndefined()
         editor.ownerDocument.defaultView.location.hostname = "example.com"
         expect(jira?.match(editor)).toBe(false)
     })

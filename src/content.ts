@@ -36,6 +36,7 @@ import {
 import { runHostAction } from "./host_action"
 import { isTextInput } from "./editor_utils"
 import { isEditorBlockableKey } from "./vim/modes"
+import { canPromoteSoftLine, promoteSoftLine } from "./vim/soft_line"
 import {
     applyStored,
     isEnabledFor,
@@ -442,6 +443,18 @@ function onKeyDown(event: KeyboardEvent): void {
         if (insertMatch.command) {
             swallow(event)
             void dispatchExstr(insertMatch.command)
+            return
+        }
+        // An empty soft line (Shift+Enter) is provisional: Enter turns it
+        // into a block boundary instead of leaving a blank line behind.
+        if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.ctrlKey &&
+            canPromoteSoftLine(target)
+        ) {
+            swallow(event)
+            void promoteSoftLine(target)
         }
         return
     }

@@ -287,8 +287,8 @@ const docs: SitePolicy = {
 
 const jira: SitePolicy = {
     id: "jira",
-    // Jira's editor splits blocks with Enter; Shift+Enter is a soft break.
-    openLineNewline: "paragraph",
+    // Jira splits blocks with Enter, but soft `o`/`O` works: Enter on the
+    // empty soft line promotes it to the split (see promoteSoftLine).
     keys: {
         redo: [{ key: "y", ctrlKey: true }],
     },

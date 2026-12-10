@@ -560,6 +560,80 @@ sandboxTest("Jira's own history keys restore text and collapse the caret", async
         })
 })
 
+/** The Jira fixture's bullet list: one text block per item, plus whether any
+ * hard break survived inside the list. */
+function jiraList(json: string): { items: string[]; hardBreak: boolean } {
+    const list = JSON.parse(json).content
+        .find((node: any) => node.type === "bullet_list")
+    const items = (list?.content ?? []).map((item: any) =>
+        (item.content ?? []).map((block: any) =>
+            (block.content ?? [])
+                .map((child: any) => child.text ?? "")
+                .join(""),
+        ).join("\n"))
+    return { items, hardBreak: JSON.stringify(list).includes("hard_break") }
+}
+
+/** The inline nodes of a Jira list item's first block. */
+function jiraItemNodes(json: string, index: number): any[] {
+    const list = JSON.parse(json).content
+        .find((node: any) => node.type === "bullet_list")
+    return list?.content?.[index]?.content?.[0]?.content ?? []
+}
+
+sandboxTest("O lands the caret on the blank Jira line above", async () => {
+    await openSandbox(sandbox("prosemirror"))
+    await place("first item", 0)
+    await session.press("O")
+    await session.waitForMode("insert")
+    await session.press("NEW")
+    await session.waitFor("NEW above the pushed-down text", async () =>
+        JSON.stringify(jiraItemNodes(await docJSON(), 0)) ===
+            JSON.stringify([
+                { type: "text", text: "NEW" },
+                { type: "hard_break" },
+                { type: "text", text: "first item" },
+            ]))
+})
+
+sandboxTest("o then Enter creates the next Jira list item without an empty line", async () => {
+    await openSandbox(sandbox("prosemirror"))
+    await place("first item", "first item".length)
+    await session.press("o")
+    await session.waitForMode("insert")
+    await session.press(Key.ENTER)
+    await session.waitFor("the empty Jira list item to open", async () => {
+        const list = jiraList(await docJSON())
+        return JSON.stringify(list.items) ===
+            JSON.stringify(["first item", "", "second item"]) &&
+            !list.hardBreak
+    })
+    await session.press("NEW")
+    await session.waitFor("the new list item text", async () =>
+        JSON.stringify(jiraList(await docJSON()).items) ===
+            JSON.stringify(["first item", "NEW", "second item"]))
+    expect(jiraList(await docJSON()).hardBreak).toBe(false)
+})
+
+sandboxTest("O then Enter creates an empty Jira list item above, without a blank line", async () => {
+    await openSandbox(sandbox("prosemirror"))
+    await place("first item", 0)
+    await session.press("O")
+    await session.waitForMode("insert")
+    await session.press(Key.ENTER)
+    await session.waitFor("the empty Jira list item above to open", async () => {
+        const list = jiraList(await docJSON())
+        return JSON.stringify(list.items) ===
+            JSON.stringify(["", "first item", "second item"]) &&
+            !list.hardBreak
+    })
+    await session.press("NEW")
+    await session.waitFor("the new list item above", async () =>
+        JSON.stringify(jiraList(await docJSON()).items) ===
+            JSON.stringify(["NEW", "first item", "second item"]))
+    expect(jiraList(await docJSON()).hardBreak).toBe(false)
+})
+
 sandboxTest("o opens a line in a Slack composer without sending", async () => {
     await openSandbox(sandbox("quill"))
     await slackSendsOnEnter()

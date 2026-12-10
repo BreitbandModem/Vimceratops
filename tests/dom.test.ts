@@ -13,6 +13,9 @@ import {
     editorParagraphs,
     editorText,
     globalOffset,
+    lineBreakBounds,
+    lineCaretAt,
+    lineContentStart,
     lineIndexAt,
     lineUnitFor,
 } from "../src/vim/dom"
@@ -370,6 +373,72 @@ describe("logical lines and paragraphs", () => {
             .toEqual({ block: first, offset: 0 })
         expect(blockParagraphTarget(e, model, "forward"))
             .toEqual({ block: second, offset: 0 })
+    })
+})
+
+describe("line break bounds", () => {
+    test("finds the break between two lines from either side", () => {
+        const e = editor("<p>ab<br>cd</p>")
+        const [first, second] = editorLines(e)
+        const paragraph = e.querySelector("p")
+        const expected = [[paragraph, 1], [paragraph, 2]]
+        expect(lineBreakBounds(first, "after")).toEqual(expected)
+        expect(lineBreakBounds(second, "before")).toEqual(expected)
+    })
+
+    test("finds a leading break that lineContentStart skips", () => {
+        const e = editor("<p><br>cd</p>")
+        const [blank, text] = editorLines(e)
+        const paragraph = e.querySelector("p")
+        const expected = [[paragraph, 0], [paragraph, 1]]
+        expect(lineBreakBounds(blank, "after")).toEqual(expected)
+        expect(lineBreakBounds(text, "before")).toEqual(expected)
+    })
+
+    test("finds the visible break before a trailing blank line", () => {
+        const e = editor("<p>ab<br><br></p>")
+        const [, blank] = editorLines(e)
+        const paragraph = e.querySelector("p")
+        expect(lineBreakBounds(blank, "before"))
+            .toEqual([[paragraph, 1], [paragraph, 2]])
+    })
+
+    test("declines when the line has no neighbouring break", () => {
+        const e = editor("<p>ab</p>")
+        const [line] = editorLines(e)
+        expect(lineBreakBounds(line, "before")).toBeNull()
+        expect(lineBreakBounds(line, "after")).toBeNull()
+    })
+})
+
+describe("lineCaretAt", () => {
+    test("reads the caret's line and offset in a multi-line block", () => {
+        const e = editor("<p>ab<br><br></p>")
+        caretAt(e.querySelector("p"), 2)
+        const at = lineCaretAt(e)
+        expect(at?.lines.map(line => line.text)).toEqual(["ab", ""])
+        expect(at?.index).toBe(1)
+        expect(at?.offset).toBe(3)
+    })
+
+    test("falls back to the editable leaf's direct text", () => {
+        // A Notion-like leaf with an inner block descendant: blockCaret
+        // rejects a caret in the leaf's direct text, so the leaf itself is
+        // the fallback block.
+        document.body.innerHTML =
+            '<div contenteditable="true" id="leaf"><div>inner</div>one<br><br></div>'
+        const leaf = document.getElementById("leaf")
+        caretAt(leaf, 3)
+        const at = lineCaretAt(leaf)
+        expect(at?.lines.map(line => line.text)).toEqual(["innerone", ""])
+        expect(at?.index).toBe(1)
+        expect(at?.offset).toBe(9)
+    })
+
+    test("places a leading blank line's content before its break", () => {
+        const e = editor("<p><br>one</p>")
+        const [blank] = editorLines(e)
+        expect(lineContentStart(blank)).toEqual([e.querySelector("p"), 0])
     })
 })
 

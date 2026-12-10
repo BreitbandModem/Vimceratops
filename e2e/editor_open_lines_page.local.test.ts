@@ -322,8 +322,48 @@ test("O keeps the current block and lands on the soft line above", async () => {
     await driver.actions().sendKeys("NEW").perform()
     expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
     expect(await driver.executeScript<number>('return window.enterCount')).toBe(0)
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)'))
-        .toEqual(["one", "NEWtwo"])
+    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.innerHTML)'))
+        .toEqual(["one", "NEW<br>two"])
+})
+
+test("Enter on o's empty soft line splits the block without a blank line", async () => {
+    const driver = await getDriver()
+    await openEditor(driver, "soft")
+    await driver.executeScript(`
+        const text = document.querySelector("#rich strong").firstChild
+        document.getSelection().setBaseAndExtent(text, 2, text, 2)
+    `)
+    await driver.actions().sendKeys("o").perform()
+    await driver.actions().sendKeys(Key.ENTER).perform()
+    await driver.wait(async () =>
+        await driver.executeScript<number>('return window.enterCount') === 1,
+        5000,
+    )
+    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich > p")].map(p => p.textContent)'))
+        .toEqual(["alpha", ""])
+    expect(await driver.executeScript<number>('return document.querySelectorAll("#rich > p br").length'))
+        .toBe(0)
+    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
+})
+
+test("Enter on O's leading soft line opens an empty block above", async () => {
+    const driver = await getDriver()
+    await openEditor(driver, "soft")
+    await driver.findElement(By.id("plainRich")).click()
+    await driver.actions().sendKeys(Key.F8).perform()
+    await driver.executeScript(`
+        const text = document.querySelectorAll("#plainRich p")[1].firstChild
+        document.getSelection().setBaseAndExtent(text, 0, text, 0)
+    `)
+    await driver.actions().sendKeys("O").perform()
+    await driver.actions().sendKeys(Key.ENTER).perform()
+    await driver.wait(async () =>
+        await driver.executeScript<number>('return window.enterCount') === 1,
+        5000,
+    )
+    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.innerHTML)'))
+        .toEqual(["one", "", "two"])
+    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
 })
 
 test("a site rule overrides the global open-line newline", async () => {

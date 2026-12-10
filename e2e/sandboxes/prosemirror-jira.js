@@ -6,7 +6,7 @@ import { EditorState, TextSelection } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
 import { history, undo, redo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
-import { baseKeymap } from "prosemirror-commands"
+import { baseKeymap, chainCommands, createParagraphNear, liftEmptyBlock, newlineInCode, splitBlock } from "prosemirror-commands"
 import {
     ellipsis,
     emDash,
@@ -15,7 +15,7 @@ import {
     smartQuotes,
 } from "prosemirror-inputrules"
 import { schema as basicSchema } from "prosemirror-schema-basic"
-import { addListNodes } from "prosemirror-schema-list"
+import { addListNodes, splitListItem } from "prosemirror-schema-list"
 
 /** Jira's backtick input rule: typing `text` removes both backticks and
  * marks the content, leaving the caret after it. */
@@ -44,6 +44,27 @@ const marks = basicSchema.spec.marks.addToEnd("jiraCode", {
     },
 })
 const schema = new Schema({ nodes, marks })
+
+/** Jira's Shift+Enter inserts a soft break, and Enter at the end of a list
+ * item starts the next item rather than a second paragraph inside it. */
+function hardBreak(state, dispatch) {
+    if (dispatch) {
+        const tr = state.tr.replaceSelectionWith(schema.nodes.hard_break.create())
+        dispatch(tr.scrollIntoView())
+    }
+    return true
+}
+
+const editorKeymap = keymap({
+    "Shift-Enter": hardBreak,
+    Enter: chainCommands(
+        newlineInCode,
+        createParagraphNear,
+        liftEmptyBlock,
+        splitListItem(schema.nodes.list_item),
+        splitBlock,
+    ),
+})
 
 const doc = schema.node("doc", null, [
     schema.node("heading", { level: 2 }, schema.text("Release notes")),
@@ -76,6 +97,7 @@ const plugins = [
         ],
     }),
     keymap({ "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo }),
+    editorKeymap,
     keymap(baseKeymap),
 ]
 
@@ -110,8 +132,9 @@ window.placeAt = (needle, offset = 0) => {
 window.view = view
 window.docJSON = () => JSON.stringify(view.state.doc.toJSON())
 // Node.textContent has no block separator; the Vim line model wants newlines.
+// Hard breaks are leaves, so they need the leaf-text separator too.
 window.docText = () =>
-    view.state.doc.textBetween(0, view.state.doc.content.size, "\n")
+    view.state.doc.textBetween(0, view.state.doc.content.size, "\n", "\n")
 window.selectionJSON = () => JSON.stringify(view.state.selection.toJSON())
 window.kind = "rich"
 window.reset = (text = null) => {

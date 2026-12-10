@@ -214,6 +214,72 @@ const pages = new EditorPages({
         <script>window.ready = true</script>
         </body>`,
     "/blocks": blocksPage,
+    "/notion-soft": `<!doctype html><body>
+        <div id="blocks">
+        <div data-block-id="a" class="notion-selectable">
+            <div contenteditable="true" data-content-editable-leaf="true" id="leaf">one</div>
+        </div>
+        </div>
+        <script>
+        (() => {
+            const leaf = document.getElementById("leaf")
+            const leafOf = block => block.querySelector('[data-content-editable-leaf="true"]')
+            const blocks = () => [...document.querySelectorAll("[data-block-id]")]
+            const setCaret = (node, offset) => {
+                const range = document.createRange()
+                range.setStart(node, offset)
+                range.collapse(true)
+                const selection = getSelection()
+                selection.removeAllRanges()
+                selection.addRange(range)
+            }
+            window.blockTexts = () => blocks().map(block => leafOf(block).textContent)
+            window.caretBlockId = () => {
+                const selection = getSelection()
+                const element = selection.focusNode?.nodeType === 3
+                    ? selection.focusNode.parentElement
+                    : selection.focusNode
+                return element?.closest?.("[data-block-id]")?.dataset.blockId ?? null
+            }
+            document.addEventListener("keydown", event => {
+                if (event.key === "Backspace") {
+                    event.preventDefault()
+                    getSelection().deleteFromDocument()
+                    return
+                }
+                if (event.key !== "Enter") return
+                event.preventDefault()
+                if (event.shiftKey) {
+                    // Model Notion re-rendering a line wrapper around the text
+                    // and a soft break; the caret ends in the leaf's direct text.
+                    const text = leaf.textContent
+                    leaf.textContent = ""
+                    const line = document.createElement("div")
+                    line.className = "notion-line"
+                    line.textContent = text
+                    leaf.append(line, document.createElement("br"), document.createElement("br"))
+                    setCaret(leaf, 2)
+                    window.shiftCount = (window.shiftCount || 0) + 1
+                    return
+                }
+                // Enter creates the next paragraph block below.
+                const block = leaf.closest("[data-block-id]")
+                const next = document.createElement("div")
+                next.dataset.blockId = "b"
+                next.className = "notion-selectable"
+                const nextLeaf = document.createElement("div")
+                nextLeaf.contentEditable = "true"
+                nextLeaf.dataset.contentEditableLeaf = "true"
+                next.append(nextLeaf)
+                block.after(next)
+                nextLeaf.focus()
+                setCaret(nextLeaf, 0)
+                window.enterCount = (window.enterCount || 0) + 1
+            })
+            window.ready = true
+        })()
+        </script>
+        </body>`,
     "/async-history": `<!doctype html><body>
         <div data-block-id="a" class="notion-selectable">
             <div contenteditable="true" data-content-editable-leaf="true"
@@ -514,6 +580,34 @@ test("Notion-like V extends linewise selection across rendered blocks", async ()
     await session.press("j")
     expect(await session.execute<string>("return document.getSelection().toString()"))
         .toContain("three")
+})
+
+test("Notion-like soft o promotes the empty line to the next paragraph", async () => {
+    await session.config({ o: "vim.open_below" })
+    await session.driver.get(pages.url("/notion-soft"))
+    await session.waitFor("the Notion soft page", async () =>
+        session.execute<boolean>("return Boolean(window.ready)"))
+    await session.execute(`
+        const leaf = document.getElementById("leaf")
+        leaf.focus()
+        const text = leaf.firstChild
+        getSelection().setBaseAndExtent(text, text.length, text, text.length)
+        return true
+    `)
+    await session.press(Key.F8)
+    await session.waitForMode("input")
+    await session.press("o")
+    await session.waitForMode("insert")
+    await session.press(Key.ENTER)
+    await session.waitFor("the next paragraph block", async () =>
+        (await session.execute<number>("return window.enterCount || 0")) === 1)
+    await session.press("NEW")
+    await session.waitFor("the new paragraph text", async () =>
+        JSON.stringify(await session.execute<string[]>("return window.blockTexts()"))
+            === JSON.stringify(["one", "NEW"]))
+    expect(await session.execute<string | null>("return window.caretBlockId()"))
+        .toBe("b")
+    expect(await session.execute<number>("return window.shiftCount || 0")).toBe(1)
 })
 
 test("Notion-like wrapped lines move inside the block before crossing", async () => {
