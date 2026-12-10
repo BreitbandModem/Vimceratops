@@ -41,8 +41,8 @@ export const SANDBOXES: Sandbox[] = [
         kind: "rich",
         editor: "pm-editor",
         host: "jira.atlassian.net",
-        // 2dd ignores the count; ciw drops the space after the word.
-        knownFailures: ["2dd", "ciw"],
+        // 2dd ignores the count.
+        knownFailures: ["2dd"],
     },
     {
         id: "quill",
@@ -50,9 +50,8 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "quill-slack.js",
         kind: "rich",
         editor: "editor",
-        // 3x shifts the caret after the first delete; 2dd ignores the count;
-        // ciw drops the space after the word; redo does not reapply.
-        knownFailures: ["3x", "2dd", "ciw", "u"],
+        // 3x shifts the caret after the first delete; 2dd ignores the count.
+        knownFailures: ["3x", "2dd"],
     },
     {
         id: "slate",
@@ -60,8 +59,7 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "slate-discord.jsx",
         kind: "rich",
         editor: "slate-editor",
-        // 3x and 2dd ignore the count; linewise p inserts a blank line;
-        // redo does not reapply.
-        knownFailures: ["3x", "2dd", "p", "u"],
+        // 3x and 2dd ignore the count.
+        knownFailures: ["3x", "2dd"],
     },
 ]

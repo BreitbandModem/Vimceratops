@@ -72,6 +72,20 @@ function App() {
         [],
     )
 
+    // Slate ships history but no key bindings; a real app adds them. This is
+    // the same chord the Vim layer sends for u/R.
+    const onKeyDown = event => {
+        if (!(event.ctrlKey || event.metaKey)) return
+        const key = event.key.toLowerCase()
+        if (key === "z" && !event.shiftKey) {
+            event.preventDefault()
+            editor.undo()
+        } else if ((key === "z" && event.shiftKey) || key === "y") {
+            event.preventDefault()
+            editor.redo()
+        }
+    }
+
     useEffect(() => {
         window.editor = editor
         window.docJSON = () => JSON.stringify(editor.children)
@@ -111,6 +125,7 @@ function App() {
                 className="slate-editor"
                 renderElement={renderElement}
                 renderLeaf={renderLeaf}
+                onKeyDown={onKeyDown}
                 spellCheck={false}
             />
         </Slate>

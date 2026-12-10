@@ -10,6 +10,7 @@ import {
     blockBoundary,
     caretBlock,
     deleteRichSelection,
+    dispatchSyntheticInsert,
     dispatchSyntheticKey,
     editorLineAtCaret,
     editorLines,
@@ -23,10 +24,14 @@ import {
 import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteOpenLine } from "./sites"
 
 /** Insert through the site's write channel when it has one, otherwise the
- * browser's native editing command. */
+ * browser's native editing command. A Level 2 editor that refuses the
+ * native command gets the accessibility insert path instead. */
 function insertText(e: HTMLElement, text: string): boolean | Promise<boolean> {
     const site = siteInsertText(e, text)
-    return site !== null ? site : e.ownerDocument.execCommand("insertText", false, text)
+    if (site !== null) return site
+    if (e.ownerDocument.execCommand("insertText", false, text)) return true
+    if (e.isContentEditable && text) return dispatchSyntheticInsert(e, text)
+    return false
 }
 
 /** Replace whole line units with linewise register text: delete the
@@ -250,7 +255,14 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
             const blockCount = e.children.length
             const offset = before ? 0 : block.childNodes.length
             selection.setBaseAndExtent(block, offset, block, offset)
-            if (!e.ownerDocument.execCommand("insertParagraph")) {
+            const beforeInsert = e.innerHTML
+            const commanded = e.ownerDocument.execCommand("insertParagraph")
+            // A framework such as Slate applies the paragraph through its own
+            // model, often reports false, and renders it on a later task:
+            // wait a few page turns for the split to appear before deciding.
+            for (let attempt = 0; attempt < 10 && e.innerHTML === beforeInsert; attempt++)
+                await pageTurn()
+            if (!commanded && e.innerHTML === beforeInsert) {
                 restore()
                 return false
             }

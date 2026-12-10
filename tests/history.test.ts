@@ -73,6 +73,56 @@ test("a textarea redo collapses the restored range too", () => {
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([6, 6])
 })
 
+test("a model-owned contenteditable gets undo before execCommand", () => {
+    const editor = editable("hello world")
+    editor.addEventListener("keydown", event => {
+        if (event.ctrlKey && !event.shiftKey && event.key === "z") {
+            event.preventDefault()
+            editor.textContent = "hello"
+        }
+    })
+    const execCommand = jest.fn(() => true)
+    Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        writable: true,
+        value: execCommand,
+    })
+
+    expect(undo(editor)).toBe(true)
+    expect(editor.textContent).toBe("hello")
+    expect(execCommand).not.toHaveBeenCalled()
+})
+
+test("redo offers the model-owned editor its shift chord", () => {
+    const editor = editable("hello")
+    editor.addEventListener("keydown", event => {
+        if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "z") {
+            event.preventDefault()
+            editor.textContent = "hello world"
+        }
+    })
+    const execCommand = jest.fn(() => true)
+    Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        writable: true,
+        value: execCommand,
+    })
+
+    expect(redo(editor)).toBe(true)
+    expect(editor.textContent).toBe("hello world")
+    expect(execCommand).not.toHaveBeenCalled()
+})
+
+test("a plain contenteditable still falls back to the native command", () => {
+    const editor = editable("hello")
+    installHistory("undo", () => {
+        editor.textContent = "world"
+    })
+
+    expect(undo(editor)).toBe(true)
+    expect(editor.textContent).toBe("world")
+})
+
 test("an async native undo that reports false still collapses", () => {
     const editor = editable("hello world")
     const text = editor.firstChild as Text

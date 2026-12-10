@@ -3,6 +3,7 @@
 
 import { isTextInput } from "../editor_utils"
 import { state } from "../state"
+import { dispatchSyntheticKey, SyntheticKey } from "./dom"
 import { siteHistory } from "./sites"
 
 /** How long an undo/redo may take to publish its restored selection on a
@@ -89,6 +90,39 @@ function guardRestoredSelection(e: HTMLElement): void {
         stopRestoredSelectionGuard, RESTORED_SELECTION_WINDOW_MS)
 }
 
+/** The browser's own history chords. Pages with a model history (Quill,
+ * Slate, ProseMirror) bind these keys; a plain contenteditable has no
+ * handler, so the caller falls back to the native editing command. */
+function historyChords(
+    operation: "undo" | "redo",
+): SyntheticKey[] {
+    const mac = /Mac|iPhone|iPad|iPod/.test(
+        typeof navigator === "undefined" ? "" : navigator.platform,
+    )
+    const mod = mac ? { metaKey: true } : { ctrlKey: true }
+    if (operation === "undo") return [{ key: "z", ...mod }]
+    // Ctrl+Shift+Z is the common web redo; Ctrl+Y is the Windows/Jira one.
+    return [
+        { key: "z", shiftKey: true, ...mod },
+        { key: "y", ...mod },
+    ]
+}
+
+/** Give a model-owned history the chord it already handles. Returns whether
+ * the page took the key: a framework that owns history cancels it, while a
+ * plain contenteditable leaves both the event and its DOM alone. */
+function dispatchHistoryKey(
+    e: HTMLElement,
+    operation: "undo" | "redo",
+): boolean {
+    const html = e.innerHTML
+    for (const chord of historyChords(operation)) {
+        if (dispatchSyntheticKey(e, chord)) return true
+        if (e.innerHTML !== html) return true
+    }
+    return false
+}
+
 function historyCommand(
     e: HTMLElement,
     operation: "undo" | "redo",
@@ -105,6 +139,13 @@ function historyCommand(
     if (e !== e.ownerDocument.activeElement &&
         !e.contains(e.ownerDocument.activeElement))
         return false
+    // A rich editor that owns its model history often rejects the native
+    // command, especially redo after its own undo. Offer the key first;
+    // only a page that does not handle it reaches execCommand.
+    if (e.isContentEditable && dispatchHistoryKey(e, operation)) {
+        guardRestoredSelection(e)
+        return true
+    }
     const changed = e.ownerDocument.execCommand(operation)
     guardRestoredSelection(e)
     return changed

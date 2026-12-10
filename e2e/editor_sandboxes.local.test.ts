@@ -35,7 +35,10 @@ const bundle = (sandbox: Sandbox): string => {
 const sandboxPages = ready
     ? Object.fromEntries(active.map(sandbox => [
           sandbox.page,
-          `<!doctype html><div id="editor"></div><script>${bundle(sandbox)}</script>`,
+          // The frameworks rely on pre-wrap to keep adjacent spaces when
+          // typing into a change, as their bundled skins do.
+          `<!doctype html><style>[contenteditable]{white-space:pre-wrap}</style>` +
+              `<div id="editor"></div><script>${bundle(sandbox)}</script>`,
       ]))
     : {}
 /** Editors with skins or workers get their directory at /assets/<id>/. */

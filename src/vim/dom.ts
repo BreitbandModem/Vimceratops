@@ -1103,7 +1103,7 @@ export function dispatchSyntheticBeforeInput(
 }
 
 /** Insert text through the accessibility input path used by editors such
- * as Google Docs: a real DataTransfer on an `insertReplacementText`
+ * as Google Docs and Slate: a real DataTransfer on an `insertReplacementText`
  * beforeinput, after focusing the mirror and letting it settle. Adapted
  * from Vim-For-Docs (Apache-2.0). Returns whether the page took the edit
  * or changed the editor DOM. */

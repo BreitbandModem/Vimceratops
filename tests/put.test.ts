@@ -132,6 +132,41 @@ describe("open lines", () => {
         expect(open_below(input)).toBe(false)
         expect(input.value).toBe("one")
     })
+
+    test("opens a rich line a framework renders on a later task", async () => {
+        // Slate-style: the native paragraph command reports false and the
+        // framework renders the new block after the current task.
+        const editor = rich("<p>one</p>")
+        editor.focus()
+        const text = editor.querySelector("p")!.firstChild as Text
+        caretAt(text, 1)
+        let opened: HTMLElement | null = null
+        const execCommand = jest.fn(
+            (command: string, _showUI?: boolean, value = "") => {
+                if (command === "insertParagraph") {
+                    setTimeout(() => {
+                        opened = document.createElement("p")
+                        editor.querySelector("p")!.after(opened)
+                        caretAt(opened, 0)
+                    }, 0)
+                    return false
+                }
+                if (command === "insertText" && opened) {
+                    opened.textContent = value
+                    return true
+                }
+                return false
+            },
+        )
+        Object.defineProperty(document, "execCommand", {
+            configurable: true,
+            writable: true,
+            value: execCommand,
+        })
+
+        expect(await put_after(editor, "two\n", true)).toBe(true)
+        expect(editor.textContent).toBe("onetwo")
+    })
 })
 
 describe("selectUnitContent", () => {

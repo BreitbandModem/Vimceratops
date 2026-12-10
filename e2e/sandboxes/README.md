@@ -68,10 +68,10 @@ visual `d`, and a mouse selection + `d`. Each case asserts the editor's model
 text and the mode it returns to. A summary is printed after the suite:
 
 ```
-editor        x  3x     r  D  dd 2dd    diw ciw    yiw p     u      visual mouse
-prosemirror   ok ok     ok ok ok xfail  ok  xfail  ok  ok    ok     ok     ok
-quill         ok xfail  ok ok ok xfail  ok  xfail  ok  ok    xfail  ok     ok
-slate         ok xfail  ok ok ok xfail  ok  ok     ok  xfail xfail  ok     ok
+editor        x  3x     r  D  dd 2dd    diw ciw yiw p   u  visual mouse
+prosemirror   ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
+quill         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
+slate         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
 ```
 
 Cells are `ok`, `xfail` (a registered gap), `fail`, or `..` (not run). The
