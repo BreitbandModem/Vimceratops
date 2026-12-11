@@ -238,6 +238,9 @@ let actionElement: HTMLSpanElement | null = null
 let keys: string[] = []
 let action = ""
 let actionAt = 0
+/** The mode in which the current sequence started. An action that finishes by
+ * entering insert (C, o, ciw, …) keeps the HUD colour of that starting mode. */
+let sequenceMode: Mode = "normal"
 let localActive = false
 let focused = true
 let external: KeycastState | null = null
@@ -274,6 +277,7 @@ export function record(token: string): void {
     // typed immediately, so fast macros such as ddp stay together.
     if (action && Date.now() - actionAt > ACTION_GRACE_MS) keys = []
     action = ""
+    if (!keys.length) sequenceMode = state.mode
     keys.push(token)
     if (keys.length > MAX_KEYS) keys = keys.slice(keys.length - MAX_KEYS)
     scheduleFade()
@@ -288,6 +292,7 @@ export function setAction(command: string): void {
         render()
         return
     }
+    if (!keys.length) sequenceMode = state.mode
     action = label
     actionAt = Date.now()
     scheduleFade()
@@ -296,6 +301,16 @@ export function setAction(command: string): void {
 
 function isMode(value: unknown): value is Mode {
     return typeof value === "string" && value in BADGE_LABELS
+}
+
+/** An action that finished by entering insert (C, o, ciw, …) keeps its HUD
+ * visible for the normal decay time instead of vanishing with insert mode. */
+function lingering(): boolean {
+    return state.mode === "insert" && !!action && Date.now() - actionAt < FADE_MS
+}
+
+function displayMode(): Mode {
+    return state.mode === "insert" ? sequenceMode : state.mode
 }
 
 function sanitizeKeys(value: unknown): string[] {
@@ -572,15 +587,15 @@ function publish(): void {
         settings.keycastEnabled &&
         localActive &&
         focused &&
-        state.mode !== "insert" &&
-        keys.length > 0
+        keys.length > 0 &&
+        (state.mode !== "insert" || lingering())
     const rect = visible ? editorRect() : null
     try {
         window.top?.postMessage(
             {
                 __vimceratops: "keycast",
                 active: visible,
-                mode: state.mode,
+                mode: visible ? displayMode() : state.mode,
                 keys: visible ? keys.slice() : [],
                 action: visible ? action : "",
                 rect: rect
@@ -610,8 +625,9 @@ export function render(): void {
         return
     }
 
-    // Returning to insert mode ends the sequence; the HUD is invisible there.
-    if (state.mode === "insert" && localActive) {
+    // Returning to insert mode ends the sequence, except for the final action
+    // that entered insert; that one decays normally.
+    if (state.mode === "insert" && localActive && !lingering()) {
         keys = []
         action = ""
     }
@@ -623,11 +639,11 @@ export function render(): void {
     const fresh = !!external && Date.now() - external.at < EXTERNAL_TTL
     let source: KeycastState | null = null
     if (localActive && focused) {
-        if (state.mode !== "insert" && keys.length)
+        if ((state.mode !== "insert" || lingering()) && keys.length)
             source = {
                 keys,
                 action,
-                mode: state.mode,
+                mode: displayMode(),
                 at: Date.now(),
                 rect: editorRect(),
                 frame: null,

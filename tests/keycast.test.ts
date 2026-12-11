@@ -103,4 +103,20 @@ describe("overlay", () => {
         render()
         expect(overlay()?.style.display).toBe("none")
     })
+
+    test("lingers when a command finishes by entering insert", () => {
+        settings.keycastEnabled = true
+        state.mode = "normal"
+        setActive(true)
+        record("C")
+        setAction("composite vim.delete_to_line_end ; mode insert")
+
+        state.mode = "insert"
+        render()
+        const element = overlay()
+        expect(element?.style.display).toBe("flex")
+        expect(element?.textContent).toContain("delete to line end")
+        // The accent stays on the mode the sequence started in.
+        expect(element?.dataset.mode).toBe("normal")
+    })
 })

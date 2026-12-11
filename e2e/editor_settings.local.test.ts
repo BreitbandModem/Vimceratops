@@ -368,6 +368,28 @@ test("the keycast shows keys and actions outside insert mode", async () => {
     )
 })
 
+test("the keycast lingers for actions that enter insert mode", async () => {
+    await session.config()
+    await session.settings({ keycastEnabled: true })
+    await session.open(pages.url("/keycast"), "editor")
+
+    await session.press("C")
+    await session.waitForMode("insert")
+    await session.waitFor(
+        "the keycast to stay visible after entering insert",
+        async () => (await keycast())?.display === "flex",
+    )
+    const shown = await keycast()
+    expect(shown?.keys.join("")).toBe("C")
+    expect(shown?.action).toBe("delete to line end")
+
+    await session.waitFor(
+        "the keycast to decay normally",
+        async () => (await keycast())?.display === "none",
+        4000,
+    )
+})
+
 test("the keycast follows an editor inside a frame", async () => {
     await session.config({ x: "vim.delete_under_caret" })
     await session.settings({ keycastEnabled: true })
