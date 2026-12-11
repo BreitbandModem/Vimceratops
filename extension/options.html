@@ -187,11 +187,45 @@
         }
         details.help code { white-space: pre; }
 
-        #badge-colours { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px; margin-top: 14px; }
-        .colour-row { display: flex; align-items: center; gap: 10px; }
-        .colour-row label { flex: 1; }
-        .colour-row input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
-        .colour-row code { color: var(--muted); font-size: 12px; }
+        #badge-colours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .colour-heading { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; }
+        .colour-hint { margin: 3px 0 10px; color: var(--muted); font-size: 13px; }
+        .colour-row { position: relative; display: inline-flex; }
+        .colour-input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            border: 0;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .colour-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 7px;
+            border: 0;
+            border-radius: 4px;
+            font: 600 11px/1.5 ui-monospace, monospace;
+            letter-spacing: .03em;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+            cursor: pointer;
+            transition: filter .12s ease, transform .12s ease;
+        }
+        .colour-chip:hover { filter: brightness(1.08); }
+        .colour-chip:active { transform: translateY(1px); }
+        .colour-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .colour-edit {
+            width: 10px;
+            height: 10px;
+            flex: 0 0 auto;
+            fill: currentColor;
+            opacity: .65;
+            transition: opacity .12s ease;
+        }
+        .colour-chip:hover .colour-edit,
+        .colour-chip:focus-visible .colour-edit { opacity: 1; }
         #playground {
             display: block;
             width: 100%;
@@ -383,6 +417,8 @@
                 <label class="row"><span>Show a mode-coloured ring on the focused field</span>
                     <span class="switch"><input type="checkbox" role="switch" id="ringEnabled"><span class="track"><span class="thumb"></span></span></span>
                 </label>
+                <h3 class="colour-heading">Mode colours</h3>
+                <p class="colour-hint">The mode badge and focus ring use these colours. Click a badge to change it.</p>
                 <div id="badge-colours"></div>
             </section>
 

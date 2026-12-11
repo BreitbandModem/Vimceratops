@@ -13,6 +13,17 @@ export const BADGE_COLOURS: Record<Mode, string> = {
     char: "#df8e1d",
 }
 
+/** Text drawn in the badge for each mode. Shared with the options page, which
+ * previews the badge beside each colour picker. */
+export const BADGE_LABELS: Record<Mode, string> = {
+    insert: "INSERT",
+    normal: "NORMAL",
+    visual: "VISUAL",
+    visualline: "VISUAL LINE",
+    operator: "OPERATOR",
+    char: "CHAR",
+}
+
 /** Black or white text for a badge background, so a custom colour stays
  * readable. Accepts #rgb, #rrggbb and #rrggbbaa. */
 export function textColourFor(background: string): string {

@@ -5,7 +5,7 @@
  */
 
 import { Mode } from "./state"
-import { BADGE_COLOURS } from "./theme"
+import { BADGE_COLOURS, BADGE_LABELS, textColourFor } from "./theme"
 import {
     DEFAULT_SETTINGS,
     KEYMAP_MODES,
@@ -263,6 +263,20 @@ function renderSites(): void {
     }
 }
 
+function editIcon(): SVGSVGElement {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    svg.setAttribute("viewBox", "0 0 16 16")
+    svg.setAttribute("class", "colour-edit")
+    svg.setAttribute("aria-hidden", "true")
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path")
+    path.setAttribute(
+        "d",
+        "M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z",
+    )
+    svg.append(path)
+    return svg
+}
+
 function renderColours(): void {
     const container = byId<HTMLDivElement>("badge-colours")
     container.replaceChildren()
@@ -271,23 +285,41 @@ function renderColours(): void {
         const row = document.createElement("div")
         row.className = "colour-row"
 
-        const label = document.createElement("label")
-        label.htmlFor = `colour-${mode}`
-        label.textContent = MODE_LABELS[mode]
-
+        // The native picker stays in the DOM (and keeps its id for tests and
+        // for programmatic updates) but is invisible; the badge chip is the
+        // visible control.
         const input = document.createElement("input")
         input.type = "color"
         input.id = `colour-${mode}`
+        input.className = "colour-input"
         input.value = settings.badgeColours[mode] ?? BADGE_COLOURS[mode]
+        // The chip is the keyboard/AT control; the native picker only needs
+        // to exist so `.click()` can open it and input events can update it.
+        input.tabIndex = -1
+        input.setAttribute(
+            "aria-label",
+            `${MODE_LABELS[mode]} badge colour`,
+        )
 
-        const code = document.createElement("code")
-        code.textContent = input.value
-        input.addEventListener("input", () => {
-            code.textContent = input.value
-        })
+        const chip = document.createElement("button")
+        chip.type = "button"
+        chip.className = "colour-chip"
+        chip.title = `Change the ${MODE_LABELS[mode].toLowerCase()} badge colour`
+        chip.textContent = `VIM ${BADGE_LABELS[mode]}`
+        chip.append(editIcon())
+        chip.addEventListener("click", () => input.click())
+
+        // Same contrast rule as the real badge, so the chip previews the
+        // result while the picker is open.
+        const paint = (): void => {
+            chip.style.background = input.value
+            chip.style.color = textColourFor(input.value)
+        }
+        paint()
+        input.addEventListener("input", paint)
 
         colourInputs.set(mode, input)
-        row.append(label, input, code)
+        row.append(input, chip)
         container.append(row)
     }
 }

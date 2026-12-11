@@ -12,18 +12,9 @@
 
 import { Mode, state } from "./state"
 import { settings } from "./settings"
-import { BADGE_COLOURS, textColourFor } from "./theme"
+import { BADGE_COLOURS, BADGE_LABELS, textColourFor } from "./theme"
 import { IS_TOP } from "./frame"
 import { installHoverHide, refreshHover } from "./badge"
-
-const LABELS: Record<Mode, string> = {
-    insert: "INSERT",
-    normal: "NORMAL",
-    visual: "VISUAL",
-    visualline: "VISUAL LINE",
-    operator: "OPERATOR",
-    char: "CHAR",
-}
 
 const TOP = IS_TOP
 const EXTERNAL_TTL = 2500
@@ -42,7 +33,7 @@ let external: { mode: Mode; suffix: string; at: number } | null = null
 let heartbeat: ReturnType<typeof setInterval> | undefined
 
 function isMode(value: unknown): value is Mode {
-    return typeof value === "string" && value in LABELS
+    return typeof value === "string" && value in BADGE_LABELS
 }
 
 function ensureBadge(): HTMLDivElement | null {
@@ -156,7 +147,7 @@ function paint(mode: Mode, suffix: string): void {
     const element = ensureBadge()
     if (!element) return
     const detail = settings.badgeShowSuffix && suffix ? ` · ${suffix}` : ""
-    if (badgeLabel) badgeLabel.textContent = LABELS[mode]
+    if (badgeLabel) badgeLabel.textContent = BADGE_LABELS[mode]
     if (badgeSuffix) badgeSuffix.textContent = detail
     element.className = `vimceratops-badge vimceratops-mode-${mode}`
     element.dataset.mode = mode
