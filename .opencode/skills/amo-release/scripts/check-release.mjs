@@ -128,14 +128,60 @@ if (
     )
 }
 
+// Changelog ------------------------------------------------------------------
+const changelogPath = join(ROOT, "CHANGELOG.md")
+if (!existsSync(changelogPath)) {
+    fail("CHANGELOG.md is missing")
+} else if (version) {
+    const changelog = readFileSync(changelogPath, "utf8")
+    const sections = changelog.split(/^##\s+/m).slice(1)
+    const section = sections.find(entry => {
+        const title = entry.split("\n", 1)[0].trim()
+        return [version, `v${version}`, `[${version}]`].includes(title)
+    })
+    if (!section) {
+        fail(`CHANGELOG.md has no "## ${version}" section`)
+    } else {
+        const bullets = section
+            .split("\n")
+            .slice(1)
+            .filter(line => /^- \S/.test(line.trim()))
+        if (bullets.length) {
+            pass(`CHANGELOG.md has a ${version} section with ${bullets.length} change(s)`)
+        } else {
+            fail(`CHANGELOG.md section ${version} has no bullet points`)
+        }
+    }
+}
+
 // AMO listing metadata -------------------------------------------------------
 const metadata = readJson(join(ROOT, "amo/metadata.json"), "amo/metadata.json")
 if (metadata) {
     const releaseNotes = metadata.version?.release_notes?.["en-US"]
-    if (nonEmptyString(releaseNotes)) {
-        pass("amo/metadata.json has release notes for this version")
-    } else {
+    if (!nonEmptyString(releaseNotes)) {
         fail("amo/metadata.json version.release_notes.en-US is empty")
+    } else {
+        const lines = releaseNotes
+            .split("\n")
+            .map(line => line.trim())
+            .filter(Boolean)
+        const notBullets = lines.filter(line => !/^- \S/.test(line))
+        const tooLong = lines.filter(line => line.length >= 100)
+        if (notBullets.length) {
+            fail(
+                "release notes must be one `- item` bullet per line; " +
+                    "see CHANGELOG.md for the full list",
+            )
+        } else if (tooLong.length) {
+            fail(
+                `release note line is ${tooLong[0].length} characters; ` +
+                    "keep every line under 100",
+            )
+        } else {
+            pass(
+                `release notes are ${lines.length} bullet(s), each under 100 characters`,
+            )
+        }
     }
     if (nonEmptyString(metadata.version?.license)) {
         pass(`AMO version license ${metadata.version.license}`)

@@ -23,8 +23,9 @@ upload anything unless the user explicitly asks in this session.
 - Keep `data_collection_permissions.required: ["none"]` unless the extension
   genuinely starts collecting or transmitting data. If that changes, update
   `amo/metadata.json`, `amo/REVIEW_NOTES.md` and the privacy statements too.
-- Do not invent release notes. Derive them from the commits since the last
-  release and keep them in user-facing language.
+- Do not invent changes. `CHANGELOG.md` records every change in a release;
+  the AMO release notes are only the subset the user selects from it. Never
+  paste the whole changelog into the notes or omit a change from the changelog.
 - `build/`, `artifacts/` and `web-ext-artifacts/` are gitignored. Never add
   them to a commit.
 
@@ -41,43 +42,90 @@ node .opencode/skills/amo-release/scripts/check-release.mjs
 
 - Start from a clean tree. If there are unrelated changes, stop and ask the
   user to commit or stash them.
-- The manifest version is the current release. The repo has no release tags;
-  the last `chore: prepare <version> release` commit marks the previous
-  release.
+- Find the previous release baseline: the newest `## <version>` heading in
+  `CHANGELOG.md`, or the last `chore: prepare <version> release` commit if the
+  changelog has no section yet.
+- The manifest version is the current release, not the new one.
 - Run the check script early; warnings about missing `build/` or artifacts are
   expected at this stage, version mismatches are not.
 
-### 2. Propose the version and release notes
+### 2. Choose the version
 
+- **Always ask the user for the version.** Never infer it silently from the
+  commit list.
 - Version rules: patch for fixes only, minor for new user-visible features,
   major for breaking changes or a deliberate milestone.
-- Read the commits since the previous release commit (`fix:`, `feat:`,
-  `docs:`, `test:`, `chore:`) and draft one paragraph of user-facing release
-  notes. Mention what changed for users, not internal refactors.
-- Ask the user to confirm the version and the release-notes paragraph before
-  editing files.
+- If the user changes their mind later, rerun the bump script with the new
+  version; it refuses downgrades and duplicates.
 
-### 3. Bump the version
+### 3. Build the changelog
 
-```sh
-node .opencode/skills/amo-release/scripts/bump-version.mjs <version>
-```
+`CHANGELOG.md` is the complete record of every release. The AMO release notes
+are selected from it in the next step.
 
-The script updates `extension/manifest.json`, `package.json` and both root
-version fields in `package-lock.json`. Use `--dry-run` to preview. Then inspect
-the diff:
+- Find the previous release: the most recent `## <version>` heading in
+  `CHANGELOG.md`. If the file has no heading yet, use the newest
+  `chore: prepare <version> release` commit as the baseline.
+- List every commit since that release, oldest first:
 
-```sh
-git diff -- extension/manifest.json package.json package-lock.json
-```
+  ```sh
+  git log --reverse --no-merges --oneline <baseline>..HEAD
+  ```
 
-Do not use `npm version`: it would also create a commit/tag and does not touch
-the extension manifest.
+  Also read the commit bodies when a subject is too terse to describe.
+- Add a new section at the top of `CHANGELOG.md`, after the intro:
 
-### 4. Update the AMO listing
+  ```markdown
+  ## <version>
 
-- `amo/metadata.json` — replace `version.release_notes.en-US` with this
-  release's paragraph.
+  - One bullet per change since the previous release
+  - Keep every change, including docs, tests and internal fixes
+  ```
+
+- Rewrite commit subjects into short, readable change lines, but do not drop
+  one. Do not edit earlier sections.
+- Show the new section to the user. The selection prompt in the next step is
+  the confirmation.
+- Bump the version only after the section exists:
+
+  ```sh
+  node .opencode/skills/amo-release/scripts/bump-version.mjs <version>
+  ```
+
+  The script updates `extension/manifest.json`, `package.json` and both root
+  version fields in `package-lock.json`. Use `--dry-run` to preview, then
+  inspect the diff:
+
+  ```sh
+  git diff -- extension/manifest.json package.json package-lock.json
+  ```
+
+  Do not use `npm version`: it would also create a commit/tag and does not
+  touch the extension manifest.
+
+### 4. Select the AMO release notes
+
+- Present the new changelog bullets as a numbered multi-select question and ask
+  which changes are relevant for the AMO release notes.
+- **Only the changes the user selects go into the notes.** Never include the
+  rest of the changelog.
+- Format the notes as Markdown bullets, one line per selected change:
+
+  ```markdown
+  - Added an optional keycast overlay outside insert mode
+  - Kept prompt search matches in view in rich editors
+  ```
+
+- Keep the changelog order. Each full line must be **under 100 characters**,
+  including the `- ` prefix. Shorten wording rather than wrapping.
+- Do not use commit hashes, commit types or internal file names.
+- Join the lines with `\n` and set them as `version.release_notes.en-US` in
+  `amo/metadata.json`.
+
+### 5. Update the AMO listing
+
+- `amo/metadata.json` — set `version.release_notes.en-US` to the selected
+  bullet list from step 4.
 - `amo/metadata.json` `version.approval_notes` and `amo/REVIEW_NOTES.md` — only
   when permissions, host access, data handling, activation rules or packaging
   changed. Keep both texts in sync.
@@ -93,7 +141,7 @@ the extension manifest.
 
   Review `amo/SCREENSHOTS.md` and commit the changed PNGs.
 
-### 5. Run the release gates
+### 6. Run the release gates
 
 ```sh
 npm run typecheck
@@ -108,12 +156,12 @@ npm run lint
 - Do not continue while a gate fails. Fix it first; never package a failing
   tree.
 
-### 6. Commit, then build the source archive
+### 7. Commit, then build the source archive
 
 `package:source` refuses a dirty tree, so commit the release first:
 
 ```sh
-git add extension/manifest.json package.json package-lock.json amo/metadata.json
+git add CHANGELOG.md extension/manifest.json package.json package-lock.json amo/metadata.json
 # also add amo/REVIEW_NOTES.md and amo/*.png when they changed
 git commit -m "chore: prepare <version> release"
 npm run package:source
@@ -127,7 +175,7 @@ node .opencode/skills/amo-release/scripts/check-release.mjs --expect-artifacts
   `artifacts/vimceratops-<version>.zip` and
   `artifacts/vimceratops-<version>-source.zip`.
 
-### 7. Hand off signing / submission
+### 8. Hand off signing / submission
 
 Check credentials without revealing them:
 
@@ -173,11 +221,12 @@ npx web-ext sign \
 `--approval-timeout=0` stops waiting for human review; the version is still
 submitted. `web-ext` 8+ creates the listing when it does not exist yet.
 
-### 8. Report
+### 9. Report
 
 Summarize:
 
 - old → new version and the release commit hash;
+- the changelog bullets added and which ones the user selected for the notes;
 - which gates ran and passed;
 - artifact paths and sizes;
 - whether `amo/metadata.json` release notes and reviewer notes changed;
@@ -189,6 +238,9 @@ Summarize:
 | Symptom | Fix |
 | --- | --- |
 | `package:source` says the working tree is dirty | Commit every release file first; inspect `git status --porcelain`. |
+| `CHANGELOG.md` has no section for the version | Add `## <version>` with one bullet per commit since the previous section. |
+| A release-note line is 100 characters or longer | Shorten the selected bullet; do not wrap it onto a second line. |
+| The notes contain unselected changes | Rebuild the notes from the user's selection only. |
 | Versions disagree | Rerun `bump-version.mjs <version>`; it normalizes all three files. |
 | `web-ext lint` fails on `strict_min_version` | Read the warning; `publish.md` explains why it is `142.0`. |
 | AMO rejects a duplicate version | AMO never accepts the same version twice; bump before every signed build. |
