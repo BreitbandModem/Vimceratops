@@ -1,4 +1,4 @@
-import { By, Key } from "selenium-webdriver"
+import { Key } from "selenium-webdriver"
 import { EditorSession } from "./editor_session"
 import { EditorPages } from "./editor_fixture"
 
@@ -10,9 +10,16 @@ jest.setTimeout(35000)
 // tests bind the search commands directly with fixed queries; the last
 // test drives the real / prompt through the command line.
 
+const tall = Array.from({ length: 400 }, (_, i) =>
+    `<p>${i === 10 || i === 300 ? "needle" : "row" + i} filler text for row ${i}</p>`,
+).join("")
+
 const pages = new EditorPages({
-    "/": '<!doctype html><div contenteditable="true" id="rich"><p>alpha beta gamma</p><p>delta beta epsilon</p><p>zeta beta eta</p></div><textarea id="plain"></textarea>',
+    "/": '<!doctype html><div contenteditable="true" id="rich"><p>alpha beta gamma</p><p>delta beta epsilon</p><p>zeta beta eta</p><p>omega delta theta</p></div><textarea id="plain"></textarea>',
     "/start": '<!doctype html><div contenteditable="true" id="rich"><p>beta gamma</p><p>delta beta epsilon</p></div><textarea id="plain"></textarea>',
+    "/tall": `<!doctype html><div contenteditable="true" id="rich">${tall}</div>`,
+    "/modal": '<!doctype html><div id="modal" style="height:220px;overflow-y:auto;border:1px solid #ccc">' +
+        `<div contenteditable="true" id="rich">${tall}</div></div>`,
 })
 
 let session: EditorSession
@@ -68,6 +75,34 @@ const waitForPlainSelection = async (expected: [number, number]) => {
         JSON.stringify(await plainSelection()) === JSON.stringify(expected))
     expect(await plainSelection()).toEqual(expected)
 }
+
+const promptDisplay = () =>
+    session.execute<string>(
+        'return document.getElementById("vimceratops-commandline")?.style.display ?? "missing"',
+    )
+
+/** Drive the real / prompt: type through the document, not input.sendKeys,
+ * so a page stealing focus from the prompt cannot pass unnoticed. */
+async function promptSearch(query: string): Promise<void> {
+    await session.press("/")
+    await session.waitFor("the commandline to own focus", async () =>
+        await session.execute<boolean>(
+            'return document.activeElement === document.querySelector("#vimceratops-commandline input")',
+        ))
+    await session.press(query)
+    await session.press(Key.ENTER)
+    await session.waitFor("the commandline to close", async () =>
+        (await promptDisplay()) === "none")
+}
+
+/** Whether the browser's current selection sits inside the viewport. */
+const matchInViewport = () =>
+    session.execute<boolean>(`
+        const selection = document.getSelection()
+        if (!selection || !selection.rangeCount) return false
+        const rect = selection.getRangeAt(0).getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= window.innerHeight
+    `)
 
 test("forward search selects the next match, n walks and wraps, N returns", async () => {
     await openEditor("rich")
@@ -148,16 +183,79 @@ test("the / prompt searches through the guest command line", async () => {
     await session.open(pages.url("/"), "rich")
     await place(0, 0)
     await session.press("/")
-    const input = await session.driver.findElement(
-        By.css("#vimceratops-commandline input"),
+    // Type through the document, not input.sendKeys: the latter focuses the
+    // input for us and would hide a page stealing focus from the prompt.
+    await session.waitFor(
+        "the commandline to own focus",
+        async () =>
+            await session.execute<boolean>(
+                'return document.activeElement === document.querySelector("#vimceratops-commandline input")',
+            ),
     )
-    await input.sendKeys("beta")
+    await session.press("beta")
     const value = await session.execute<string>(
         'return document.querySelector("#vimceratops-commandline input").value',
     )
     expect(value).toBe("beta")
-    await input.sendKeys(Key.ENTER)
+    await session.press(Key.ENTER)
     await waitForSelection(["beta", "alpha beta gamma", 10])
+})
+
+test("a second / prompt searches for the new query, and n continues from it", async () => {
+    await session.config({ "/": "prompt_search forward", n: "vim.search_next" })
+    await session.open(pages.url("/"), "rich")
+    await place(0, 0)
+    await promptSearch("beta")
+    await waitForSelection(["beta", "alpha beta gamma", 10])
+    // The previous match is restored while the second prompt is open, but the
+    // search must start from it and land on the new query.
+    await promptSearch("delta")
+    await waitForSelection(["delta", "delta beta epsilon", 5])
+    await session.press("n")
+    await waitForSelection(["delta", "omega delta theta", 11])
+})
+
+test("a search far down the document scrolls the match into view", async () => {
+    await session.config({ "/": "prompt_search forward", n: "vim.search_next" })
+    await session.open(pages.url("/tall"), "rich")
+    await place(0, 0)
+    await promptSearch("needle")
+    await waitForSelection(["needle", "needle filler text for row 10", 6])
+    expect(await matchInViewport()).toBe(true)
+    const firstScroll = await session.execute<number>("return window.scrollY")
+
+    await session.press("n")
+    await waitForSelection(["needle", "needle filler text for row 300", 6])
+    expect(await matchInViewport()).toBe(true)
+    const secondScroll = await session.execute<number>("return window.scrollY")
+    expect(secondScroll).toBeGreaterThan(firstScroll)
+})
+
+test("a search inside a modal scrolls its own container", async () => {
+    await session.config({ "/": "prompt_search forward" })
+    await session.open(pages.url("/modal"), "rich")
+    await place(0, 0)
+    await promptSearch("needle")
+    await waitForSelection(["needle", "needle filler text for row 10", 6])
+    const before = await session.execute<number>(
+        'return document.getElementById("modal").scrollTop',
+    )
+
+    // The page itself does not scroll; the modal's scroll area does, and the
+    // match lands inside the part of it that is visible.
+    await session.press("n")
+    await waitForSelection(["needle", "needle filler text for row 300", 6])
+    expect(await session.execute<number>(
+        'return document.getElementById("modal").scrollTop',
+    )).toBeGreaterThan(before)
+    expect(await session.execute<number>("return window.scrollY")).toBe(0)
+    expect(await session.execute<boolean>(`
+        const modal = document.getElementById("modal").getBoundingClientRect()
+        const match = document.getSelection().getRangeAt(0).getBoundingClientRect()
+        const top = Math.max(modal.top, 0)
+        const bottom = Math.min(modal.bottom, window.innerHeight)
+        return match.top >= top && match.bottom <= bottom
+    `)).toBe(true)
 })
 
 test("n repeats the prompted direction after N went the other way", async () => {

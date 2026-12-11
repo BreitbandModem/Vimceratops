@@ -63,6 +63,7 @@ import {
     selectUnitContent,
 } from "./put"
 import { siteKeyOnly, siteLineBlocks } from "./sites"
+import { revealCaret } from "./reveal"
 
 /** Extend a key-only mirror input's selection by one arrow per character.
  * Ace owns the real selection behind its textarea; Shift+Arrow moves it,
@@ -101,6 +102,7 @@ export function visual_motion(e: HTMLElement, motion?: string): boolean {
         if (!focusNode || !e.contains(focusNode)) return false
         // The anchor endpoint stays where it is; only the focus moves.
         selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+        revealCaret(e)
         return true
     }
     return applyToElem(e, input => {
@@ -147,6 +149,7 @@ function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "ch
                 selection.setBaseAndExtent(anchorNode, anchorOffset, node, offset)
             }
         }
+        revealCaret(e)
         return true
     }
     return applyToElem(e, input => {
@@ -864,6 +867,7 @@ export function visualWord(
         if (!focusNode || !e.contains(focusNode)) return false
         // The anchor endpoint stays where it is; only the focus moves.
         selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+        revealCaret(e)
         return true
     }
     return applyToElem(e, input => {

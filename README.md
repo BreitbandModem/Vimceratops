@@ -29,7 +29,8 @@ Working:
   of the restored range, with no leftover selection.
 - The extracted block model: logical lines, `j`/`k`, `0`/`^`/`$`, `w`/`b`,
   `gg`/`G`, `D`, `x`, `dd`, `o`/`O`, visual/visual-line modes, operators and
-  text objects.
+  text objects. Motions keep the caret ten lines inside the viewport,
+  including when the editor scrolls inside a modal.
 - Deletes and changes fill the unnamed register like Vim, so `p`/`P` paste
   the removed text. A charwise register inserts at the caret with either key;
   a linewise register goes below with `p` and above with `P`. Explicit yanks
@@ -43,7 +44,12 @@ Working:
   unsupported, as in the POC.
 - `/` and `?` open a commandline prompt in the top frame, even when the
   editor is in a hidden or cross-origin iframe; `n`/`N`/`*`/`#` repeat the
-  search in the editor's frame.
+  search in the editor's frame. A match that is off-screen is scrolled into
+  view. While the prompt is open, page-initiated `element.focus()` calls are
+  ignored, so rich editors that re-focus themselves (Jira's ProseMirror, for
+  example) cannot steal the keyboard; clicking or tabbing away cancels the
+  prompt. A search that such an editor undoes by re-applying its own
+  selection is re-asserted for a moment.
 - Escape in insert enters normal; a second Escape blurs the editor, so the
   next key is the host/page normal key. This is the coexistence handshake
   with Tridactyl.

@@ -6,9 +6,12 @@ import { getDriver, quitDrivers } from "./utils"
 
 jest.setTimeout(35000)
 
+const tallRows = Array.from({ length: 400 }, (_, i) =>
+    `<div style="height:80px">row ${i} text</div>`).join("")
+
 const server = createServer((_request, response) => {
     response.setHeader("Content-Type", "text/html")
-    response.end('<!doctype html><div contenteditable="true" id="rich"><div><strong>abc</strong></div><div><em>def</em></div></div><textarea id="plain"></textarea>')
+    response.end(`<!doctype html><div contenteditable="true" id="rich"><div><strong>abc</strong></div><div><em>def</em></div></div><textarea id="plain"></textarea><div contenteditable="true" id="tall">${tallRows}</div>`)
 })
 
 beforeAll(async () => {
@@ -27,6 +30,9 @@ async function openInput(driver: Driver) {
                 h: "vim.backward_char", j: "vim.next_line",
                 k: "vim.previous_line", l: "vim.forward_char",
                 w: "vim.forward_word", b: "vim.backward_word",
+                gg: "vim.motion document_start", G: "vim.motion document_end",
+                "<C-d>": "vim.motion half_page_down",
+                "<C-u>": "vim.motion half_page_up",
             })) await tri.config.set("inputmaps", key, command)
         })()
     `)
@@ -136,4 +142,39 @@ test("w and b recover from a caret a re-render re-anchored on the host", async (
     await driver.actions().sendKeys("b").perform()
     expect(await pos()).toBe(4)
     expect(await driver.executeScript<string>('return document.getElementById("rich").innerHTML')).toBe(html)
+})
+
+test("G, gg and half-page motions keep the caret in view", async () => {
+    const driver = await getDriver()
+    await openInput(driver)
+    await driver.findElement(By.id("tall")).click()
+    await driver.actions().sendKeys(Key.F8).perform()
+    await driver.executeScript(`
+        const first = document.getElementById("tall").firstChild.firstChild
+        document.getSelection().setBaseAndExtent(first, 0, first, 0)
+        return true
+    `)
+    const caretInView = () => driver.executeScript<boolean>(`
+        const rect = document.getSelection().getRangeAt(0).getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= window.innerHeight
+    `)
+    const scrollY = () => driver.executeScript<number>("return window.scrollY")
+
+    // The end of the document is far below the fold.
+    await driver.actions().sendKeys("G").perform()
+    expect(await caretInView()).toBe(true)
+    expect(await scrollY()).toBeGreaterThan(0)
+
+    // gg returns to the first row.
+    await driver.actions().sendKeys("g").perform()
+    await driver.actions().sendKeys("g").perform()
+    expect(await caretInView()).toBe(true)
+    // Back near the top, with the ten-line context margin above the caret.
+    expect(await scrollY()).toBeLessThan(100)
+
+    // Half-page moves scroll instead of leaving the caret off-screen.
+    await driver.actions().keyDown(Key.CONTROL).sendKeys("d").keyUp(Key.CONTROL)
+        .perform()
+    expect(await caretInView()).toBe(true)
+    expect(await scrollY()).toBeGreaterThan(0)
 })

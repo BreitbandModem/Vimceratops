@@ -10,9 +10,124 @@ import {
     globalOffset,
     globalPointToDom,
 } from "./dom"
+import { revealSelection } from "./reveal"
 
 /** The last editor search per editor, for n and N. */
 const lastSearch = new WeakMap<HTMLElement, { query: string, backward: boolean }>()
+
+/** The DOM selection a search applied, and the one it replaced, so an editor
+ * that re-applies its own selection can be caught. */
+interface SelectionSnapshot {
+    anchorNode: Node
+    anchorOffset: number
+    focusNode: Node
+    focusOffset: number
+}
+
+/** How long a prompted match is re-asserted. ProseMirror re-applies its state
+ * selection from focus handlers on the next task or frame; this covers that
+ * without holding the selection long enough to fight the user. */
+const PIN_MS = 250
+
+/** The stop function of the prompt search currently guarding its match. */
+let cancelPin: (() => void) | null = null
+
+function selectionSnapshot(e: HTMLElement): SelectionSnapshot | null {
+    const selection = e.ownerDocument.getSelection()
+    if (!selection?.anchorNode || !selection.focusNode) return null
+    if (!e.contains(selection.anchorNode) || !e.contains(selection.focusNode))
+        return null
+    return {
+        anchorNode: selection.anchorNode,
+        anchorOffset: selection.anchorOffset,
+        focusNode: selection.focusNode,
+        focusOffset: selection.focusOffset,
+    }
+}
+
+function sameSelection(
+    selection: Selection,
+    snapshot: SelectionSnapshot,
+): boolean {
+    return selection.anchorNode === snapshot.anchorNode &&
+        selection.anchorOffset === snapshot.anchorOffset &&
+        selection.focusNode === snapshot.focusNode &&
+        selection.focusOffset === snapshot.focusOffset
+}
+
+/** Re-assert a prompted match after the editor's page has had a chance to
+ * restore its own selection.
+ *
+ * Jira's ProseMirror view retries focus() after the prompt steals focus. Its
+ * focus() also synchronises the view's state selection back to the DOM, which
+ * undoes the match a task after the search briefly showed it. Blocking focus()
+ * (the commandline guard) does not stop that DOM write. Re-apply the match
+ * while the page settles, but only when the selection is exactly the one the
+ * page put back: a real key or click stands, and any new search cancels the
+ * guard. */
+function pinPromptMatch(
+    e: HTMLElement,
+    applied: SelectionSnapshot | null,
+    previous: SelectionSnapshot | null,
+): void {
+    cancelPin?.()
+    if (!e.isContentEditable || !applied) return
+    const doc = e.ownerDocument
+    const win = doc.defaultView
+    if (!win) return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+        if (!alive) return
+        alive = false
+        doc.removeEventListener("selectionchange", check, true)
+        doc.removeEventListener("keydown", stop, true)
+        doc.removeEventListener("mousedown", stop, true)
+        if (timer !== undefined) win.clearTimeout(timer)
+        timer = undefined
+        if (cancelPin === stop) cancelPin = null
+    }
+    const reapply = (): boolean => {
+        if (!e.isConnected ||
+            !e.contains(applied.anchorNode) || !e.contains(applied.focusNode))
+            return false
+        const selection = doc.getSelection()
+        if (!selection) return false
+        selection.setBaseAndExtent(
+            applied.anchorNode,
+            applied.anchorOffset,
+            applied.focusNode,
+            applied.focusOffset,
+        )
+        revealSelection(e)
+        return true
+    }
+    const reverted = (selection: Selection): boolean =>
+        selection.isCollapsed ||
+        (previous !== null && sameSelection(selection, previous))
+    const check = () => {
+        if (!alive) return
+        if (!e.isConnected) return stop()
+        const selection = doc.getSelection()
+        if (!selection) return stop()
+        if (sameSelection(selection, applied)) return
+        if (!e.contains(selection.focusNode)) return stop()
+        // Only undo a move back to the pre-search selection or a bare caret.
+        // A deliberate move anywhere else stands.
+        if (!reverted(selection)) return stop()
+        if (!reapply()) stop()
+    }
+    doc.addEventListener("selectionchange", check, true)
+    // The Enter that submitted the prompt is still dispatching. Install the
+    // user-input cancels on the next task so it cannot cancel itself.
+    win.setTimeout(() => {
+        if (!alive) return
+        doc.addEventListener("keydown", stop, true)
+        doc.addEventListener("mousedown", stop, true)
+    }, 0)
+    timer = win.setTimeout(stop, PIN_MS)
+    cancelPin = stop
+}
 
 /** Select the next occurrence of a query, wrapping around like Vim's
  * wrapscan: forward from just past the caret, or backward from the
@@ -23,6 +138,7 @@ const lastSearch = new WeakMap<HTMLElement, { query: string, backward: boolean }
  * remember a new one, so n always repeats the original direction and N
  * always the opposite. */
 function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean {
+    cancelPin?.()
     if (!e || !query) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
@@ -46,6 +162,7 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
         if (!anchorNode || !focusNode || !e.contains(anchorNode) || !e.contains(focusNode))
             return false
         selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+        revealSelection(e)
         return true
     }
     return applyToElem(e, input => {
@@ -100,11 +217,16 @@ export function editor_search_backward(e: HTMLElement, ...query: string[]): bool
 
 function searchFromPrompt(e: HTMLElement, query: string, backward: boolean): boolean {
     if (!e) return false
+    const previous = selectionSnapshot(e)
     if (!query) {
         const last = lastSearch.get(e)
-        return last ? searchEditor(e, last.query, backward) : false
+        const found = last ? searchEditor(e, last.query, backward) : false
+        if (found) pinPromptMatch(e, selectionSnapshot(e), previous)
+        return found
     }
-    return searchAndRemember(e, query, backward)
+    const found = searchAndRemember(e, query, backward)
+    if (found) pinPromptMatch(e, selectionSnapshot(e), previous)
+    return found
 }
 
 /** n : repeat the last search in the direction it was prompted with.

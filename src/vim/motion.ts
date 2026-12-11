@@ -21,6 +21,7 @@ import {
     siteKeyOnly,
     siteMotionTarget,
 } from "./sites"
+import { revealCaret } from "./reveal"
 
 /** Move a mirror input's real caret to a text-model offset. Ace keeps its
  * own selection behind a textarea that only mirrors the visible line, so
@@ -55,12 +56,18 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
         // Multi-root editors get paragraph/document walks across their
         // editing units before the block-local model runs.
         const sitePoint = siteMotionTarget(e, model, motion)
-        if (sitePoint) return setSiteCaret(e, sitePoint)
+        if (sitePoint) {
+            if (!setSiteCaret(e, sitePoint)) return false
+            revealCaret(e)
+            return true
+        }
         const point = blockMotionTarget(e, model, motion)
         if (point === null ||
             (point.block === model.block && point.offset === model.textOffset))
             return false
-        return setBlockCaret(e, point)
+        if (!setBlockCaret(e, point)) return false
+        revealCaret(e)
+        return true
     }
     // Key-only targets (Ace's hidden textarea) cannot answer a motion by
     // moving their mirrored selection. Move their real caret by arrows
@@ -85,7 +92,9 @@ function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boole
         const model = blockCaret(e)
         if (!model) return false
         const point = blockWordStartTarget(e, model, direction)
-        return point ? setBlockCaret(e, point) : false
+        if (!point || !setBlockCaret(e, point)) return false
+        revealCaret(e)
+        return true
     }
     return applyToElem(e, input => {
         if (!isTextInput(input)) return false
@@ -138,6 +147,7 @@ function moveBlockChar(
     const [node, offset] = blockPointToDom(model.block, target)
     if (!node || !e.contains(node)) return false
     setBlockCaret(e, { block: model.block, offset: target })
+    revealCaret(e)
     return true
 }
 
@@ -289,22 +299,34 @@ const nextLine = (
 }
 
 /** Move one character to the right, as in Vim's `l`. */
-export const vim_forward_char = (e: HTMLElement) =>
-    moveCaret(e, "forward", "character", forwardChar)
+export const vim_forward_char = (e: HTMLElement) => {
+    const moved = moveCaret(e, "forward", "character", forwardChar)
+    if (moved) revealCaret(e)
+    return moved
+}
 
 /** Move one character to the left, as in Vim's `h`. */
-export const vim_backward_char = (e: HTMLElement) =>
-    moveCaret(e, "backward", "character", backwardChar)
+export const vim_backward_char = (e: HTMLElement) => {
+    const moved = moveCaret(e, "backward", "character", backwardChar)
+    if (moved) revealCaret(e)
+    return moved
+}
 
 /** Move to the next logical line at the same column, as in Vim's `j`.
  * Within a block the browser moves visual lines; at a block boundary the
  * page's own ArrowDown crosses blocks and preserves the column. */
-export const vim_next_line = (e: HTMLElement) =>
-    moveCaret(e, "forward", "line", nextLine) ||
-    dispatchSiteBoundaryKey(e, "forward")
+export const vim_next_line = (e: HTMLElement) => {
+    const moved = moveCaret(e, "forward", "line", nextLine) ||
+        dispatchSiteBoundaryKey(e, "forward")
+    if (moved) revealCaret(e)
+    return moved
+}
 
 /** Move to the previous logical line at the same column, as in Vim's `k`.
  * At a block boundary the page's own ArrowUp does the cross-block move. */
-export const vim_previous_line = (e: HTMLElement) =>
-    moveCaret(e, "backward", "line", previousLine) ||
-    dispatchSiteBoundaryKey(e, "backward")
+export const vim_previous_line = (e: HTMLElement) => {
+    const moved = moveCaret(e, "backward", "line", previousLine) ||
+        dispatchSiteBoundaryKey(e, "backward")
+    if (moved) revealCaret(e)
+    return moved
+}

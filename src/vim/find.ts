@@ -17,6 +17,7 @@ import {
     EditorOutcome,
     pendingOperator,
 } from "./operator"
+import { revealCaret } from "./reveal"
 
 /** The character command armed by f/t/F/T/r, completed by the
  * editorchar capture mode. */
@@ -100,7 +101,12 @@ export function vim_char_apply(
         if (!model) return abort()
         const target = move(model.text, model.textOffset, false)
         if (target === null) return abort()
-        if (!operator) return setBlockCaret(e, { block: model.block, offset: target })
+        if (!operator) {
+            if (!setBlockCaret(e, { block: model.block, offset: target }))
+                return abort()
+            revealCaret(e)
+            return true
+        }
         const range = findOperatorRange(model.textOffset, target, kind4)
         if (!range) return abort()
         const [startNode, startOffset] = blockPointToDom(model.block, range[0])
@@ -164,7 +170,9 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
         if (!model) return false
         const target = vimFindTarget(model.text, model.textOffset, find.char, kind, true)
         if (target === null) return false
-        return setBlockCaret(e, { block: model.block, offset: target })
+        if (!setBlockCaret(e, { block: model.block, offset: target })) return false
+        revealCaret(e)
+        return true
     }
     return applyToElem(e, input => {
         if (!isTextInput(input)) return false

@@ -21,6 +21,10 @@ const TOP = IS_TOP
 const ACK_TIMEOUT_MS = 500
 const ROOT_ID = "vimceratops-commandline"
 const PROMPT_ID = "vimceratops-commandline-prompt"
+/** Set on the frame's <html> while a prompt owns the keyboard. Both the top
+ * frame and a child that is waiting for the top-frame prompt carry it, because
+ * the page code that steals focus runs in the editor's frame. */
+const OPEN_ATTRIBUTE = "data-vimceratops-commandline-open"
 
 type Submit = (value: string) => void
 type Cancel = () => void
@@ -29,6 +33,58 @@ let root: HTMLDivElement | null = null
 let input: HTMLInputElement | null = null
 let submit: Submit | null = null
 let cancel: Cancel | null = null
+
+/** Refuse page-initiated focus changes while the prompt is open.
+ *
+ * This mirrors Tridactyl's commandline fix: rich editors such as Jira's
+ * ProseMirror call `editor.focus()` from their own transaction handlers, which
+ * would otherwise pull the caret out of an open prompt. The wrapper lives in
+ * the page realm so it sees the page's own calls; it is inert unless the open
+ * marker is set. */
+function ensureFocusGuard(): void {
+    const win = window as any
+    const scope = win.wrappedJSObject ?? win
+    if (typeof scope.eval !== "function") return
+    try {
+        scope.eval(`(() => {
+            const proto = HTMLElement.prototype
+            const original = proto.focus
+            if (!original || original.__vimceratopsFocusGuard) return
+            const guarded = function (...args) {
+                try {
+                    const doc = this && this.ownerDocument
+                        ? this.ownerDocument
+                        : document
+                    const open = !!doc.documentElement &&
+                        doc.documentElement.hasAttribute("${OPEN_ATTRIBUTE}")
+                    if (open) {
+                        const commandline = doc.getElementById("${ROOT_ID}")
+                        // In a child frame the prompt lives in the top
+                        // document, so every page focus call is refused while
+                        // this frame waits for the answer.
+                        if (!commandline || !commandline.contains(this)) return
+                    }
+                } catch (_) {
+                    // An exotic target (or a page that removed the marker)
+                    // falls through to the real focus call.
+                }
+                return original.apply(this, args)
+            }
+            guarded.__vimceratopsFocusGuard = true
+            proto.focus = guarded
+        })()`)
+    } catch (_) {
+        // Page-realm eval is unavailable (non-Firefox test DOM, CSP): the
+        // prompt itself and the blur fallback still work.
+    }
+}
+
+function setOpen(open: boolean): void {
+    const html = document.documentElement
+    if (!html) return
+    if (open) html.setAttribute(OPEN_ATTRIBUTE, "1")
+    else html.removeAttribute(OPEN_ATTRIBUTE)
+}
 
 function ensure(): void {
     if (root?.isConnected) return
@@ -85,11 +141,26 @@ function ensure(): void {
         }
     })
 
+    // A click or Tab outside the prompt is a deliberate focus move, not a
+    // page steal. The page-realm guard only blocks focus() calls, so cancel
+    // here instead of leaving a visible prompt that no longer receives keys.
+    input.addEventListener("focusout", () => {
+        setTimeout(() => {
+            if (!root || root.style.display !== "flex") return
+            if (root.contains(document.activeElement)) return
+            const dismissed = cancel
+            if (!dismissed) return
+            close()
+            dismissed()
+        }, 0)
+    })
+
     root.append(prompt, input)
     document.documentElement.appendChild(root)
 }
 
 function close(): void {
+    setOpen(false)
     if (root) root.style.display = "none"
     submit = null
     cancel = null
@@ -109,6 +180,10 @@ function openLocal(prompt: string, onSubmit: Submit, onCancel?: Cancel): void {
     cancelOpenPrompt()
     ensure()
     if (!root || !input) return
+    ensureFocusGuard()
+    // Mark the prompt open before focusing: the page's blur/focus handler can
+    // call editor.focus() on the same task.
+    setOpen(true)
     const promptElement = root.querySelector<HTMLElement>(`#${PROMPT_ID}`)
     if (promptElement) promptElement.textContent = prompt
     input.value = ""
@@ -140,6 +215,10 @@ function requestFromTop(
     const id = `${Date.now().toString(36)}-${++nextId}`
     const pending: RemotePrompt = { id, timer: undefined, onSubmit, onCancel }
     remote = pending
+    ensureFocusGuard()
+    // Set before postMessage: the editor blurs and the page may call
+    // editor.focus() during the top-frame round-trip.
+    setOpen(true)
     pending.timer = setTimeout(() => {
         if (remote !== pending) return
         remote = null
@@ -245,7 +324,14 @@ if (TOP) {
         if (data.kind !== "result") return
         clearTimeout(pending.timer)
         remote = null
+        // Clear before the callback restores the editor: that focus call must
+        // not be refused by the guard.
+        setOpen(false)
         if (typeof data.value === "string") pending.onSubmit(data.value)
         else pending.onCancel?.()
     })
 }
+
+// Install at content-script start, like Tridactyl: page scripts run later and
+// may capture the focus method, and the wrapper is inert until a prompt opens.
+ensureFocusGuard()
