@@ -202,6 +202,14 @@ describe("rich editors", () => {
         expect(editor.textContent).toBe("one")
     })
 
+    test("cc drops an emptied inline mark so the replacement is plain", () => {
+        const editor = rich("<p><strong>one</strong></p>")
+        caretAt(editor.querySelector("strong").firstChild, 1)
+        expect(change_line(editor))
+            .toMatchObject({ text: "one\n", linewise: true })
+        expect(editor.querySelector("p").innerHTML).toBe("")
+    })
+
     test("dd deletes one hard-break line, not its whole block", async () => {
         const editor = rich("<p>one<br>two<br>three</p><p>tail</p>")
         const p = editor.querySelector("p")

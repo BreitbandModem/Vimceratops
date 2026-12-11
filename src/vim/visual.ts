@@ -32,6 +32,7 @@ import {
     buildBlockText,
     caretBlock,
     caretEditor,
+    clearEmptyInlineMarks,
     deleteRichSelection,
     deletionOutcome,
     dispatchSyntheticKey,
@@ -1173,8 +1174,13 @@ export function visual_line_change(e: HTMLElement): Register | false | Promise<R
     }
     // Use the page-first delete channel so model-owned editors (Slate) take
     // the edit; a plain contenteditable falls through to the native command.
-    return deletionOutcome(text, true, deleteRichSelection(editor,
-        () => editor.ownerDocument.execCommand("insertText", false, "")))
+    const changed = deleteRichSelection(editor,
+        () => editor.ownerDocument.execCommand("insertText", false, ""))
+        .then(result => {
+            if (result) clearEmptyInlineMarks(line.block, selection)
+            return result
+        })
+    return deletionOutcome(text, true, changed)
 }
 
 /** Delete complete selected editor lines and report them as a linewise

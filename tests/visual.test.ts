@@ -621,6 +621,16 @@ describe("rich editors", () => {
         expect(editor.querySelector("p").innerHTML).toBe("one<br><br>three")
     })
 
+    test("line change drops an emptied inline mark so replacement is plain",
+        async () => {
+            const editor = paragraphEditor("<p><strong>alpha</strong></p>")
+            caretAt(editor.querySelector("strong").firstChild!, 2)
+            expect(visual_line_start(editor)).toBe(true)
+            await expect(visual_line_change(editor))
+                .resolves.toMatchObject({ text: "alpha\n", linewise: true })
+            expect(editor.querySelector("p").innerHTML).toBe("")
+        })
+
     test("line delete removes the selected block and reports it linewise", async () => {
         const editor = paragraphEditor("<p>one</p><p>two</p>")
         const second = editor.querySelectorAll("p")[1]

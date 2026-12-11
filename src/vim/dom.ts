@@ -427,6 +427,29 @@ export function blockBoundary(block: HTMLElement, after: boolean): [Node, number
     return first ? [first, 0] : [block, 0]
 }
 
+/** Drop inline marks emptied by a line change. Selecting only the line's
+ * text keeps model-owned editors from producing an extra empty block, but a
+ * plain contenteditable leaves an empty <strong>/<em> wrapper behind and the
+ * replacement inherits that mark. */
+export function clearEmptyInlineMarks(
+    block: HTMLElement,
+    selection: Selection | null | undefined,
+): void {
+    let removed = false
+    for (const mark of Array.from(block.querySelectorAll(
+        "strong, b, em, i, u, s, strike, del, code, span",
+    ))) {
+        if (mark.textContent?.length) continue
+        if (mark.getAttribute("contenteditable") === "false") continue
+        if (mark.querySelector('[contenteditable="false"]')) continue
+        mark.remove()
+        removed = true
+    }
+    if (!removed || block.textContent?.length) return
+    const [node, offset] = blockBoundary(block, false)
+    selection?.setBaseAndExtent(node, offset, node, offset)
+}
+
 /** Zero-width placeholder that rich editors insert and manage themselves,
  * e.g. ProseMirror's caret hack after a trailing hard break in Firefox.
  * Editing it desynchronizes the editor's DOM from its internal model. */

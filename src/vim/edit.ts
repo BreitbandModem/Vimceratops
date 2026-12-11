@@ -11,6 +11,7 @@ import {
     blockIsEmpty,
     blockPointToDom,
     caretLine,
+    clearEmptyInlineMarks,
     deleteRichSelection,
     deletionOutcome,
     editorBlocks,
@@ -265,5 +266,6 @@ export function change_line(e: HTMLElement): Register | false {
         selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     }
     const changed = e.ownerDocument.execCommand("insertText", false, "")
+    if (changed) clearEmptyInlineMarks(line.block, selection)
     return changed ? { text, linewise: true } : false
 }
