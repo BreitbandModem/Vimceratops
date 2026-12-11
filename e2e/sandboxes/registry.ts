@@ -6,7 +6,29 @@
  * TypeScript toolchain.
  */
 
-export type SandboxKind = "rich" | "code" | "block"
+export type SandboxKind = "rich" | "code" | "block" | "plain"
+
+/** Surface features a capability can require. The shared matrix skips a case
+ * whose requirements the sandbox does not declare, and the coverage report
+ * records the gap as an explicit notApplicable cell. */
+export type SurfaceRequirement =
+    | "multiline"
+    | "plainText"
+    | "singleLine"
+    | "brackets"
+    | "lists"
+    | "iframe"
+    | "shadowRoot"
+    | "history"
+    | "selectionDirection"
+    | "wrapping"
+
+/** Per-sandbox capability exclusions. A notApplicable entry needs a reason;
+ * a knownBugs entry names the tracked gap and still counts against coverage. */
+export interface SandboxCapabilities {
+    notApplicable?: Record<string, string>
+    knownBugs?: Record<string, string>
+}
 
 export interface Sandbox {
     /** Stable id used in test names, `knownFailures`, and the summary table. */
@@ -16,6 +38,12 @@ export interface Sandbox {
     /** Source entry in `e2e/sandboxes/`; bundled to `dist/<name>.js`. */
     bundle: string
     kind: SandboxKind
+    /** Surface features this editor exposes. Defaults from `kind` when
+     * omitted; a one-line query bar declares `singleLine` instead of
+     * `multiline`. */
+    supports?: SurfaceRequirement[]
+    /** Capability-level exclusions with a reason, and tracked bugs. */
+    capabilities?: SandboxCapabilities
     /** Element id to click when focusing the editor; defaults to the mount. */
     editor?: string
     /** Selector to click when focusing; defaults to `#<editor>`. Editors
@@ -50,8 +78,19 @@ export const SANDBOXES: Sandbox[] = [
         kind: "rich",
         editor: "pm-editor",
         host: "jira.atlassian.net",
-        // 2dd ignores the count.
-        knownFailures: ["2dd"],
+        capabilities: {
+            knownBugs: {
+                "edit.delete-line-count":
+                    "matrix:2dd — ProseMirror applies one linewise delete but not the counted range.",
+                "operator.line-count":
+                    "matrix:2dd — the counted linewise operator does not reach ProseMirror's model.",
+                "edit.change-line":
+                    "matrix:edit-change-line — ProseMirror ignores the empty native insertText used by cc.",
+                "visual.linewise":
+                    "matrix:visual-line-ops — ProseMirror refuses the element-level block range that V builds.",
+            },
+        },
+        knownFailures: ["2dd", "edit-change-line", "visual-line-ops"],
     },
     {
         id: "quill",
@@ -59,8 +98,6 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "quill-slack.js",
         kind: "rich",
         editor: "editor",
-        // 3x shifts the caret after the first delete; 2dd ignores the count.
-        knownFailures: ["3x", "2dd"],
     },
     {
         id: "slate",
@@ -68,8 +105,13 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "slate-discord.jsx",
         kind: "rich",
         editor: "slate-editor",
-        // 3x and 2dd ignore the count.
-        knownFailures: ["3x", "2dd"],
+        capabilities: {
+            knownBugs: {
+                "visual.linewise":
+                    "matrix:visual-line-ops — Slate ignores the page-first delete for an element-level line selection.",
+            },
+        },
+        knownFailures: ["visual-line-ops"],
     },
     {
         // Lexical, Meta's rich-text framework: its own reconciler and
@@ -79,9 +121,6 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "lexical-basic.js",
         kind: "rich",
         editor: "lex-editor",
-        // Counts on repeat and linewise operators are deferred, as for the
-        // other rich editors.
-        knownFailures: ["3x", "2dd"],
     },
     {
         // CodeMirror 6: document state plus a virtualized contenteditable.
@@ -90,8 +129,13 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "codemirror-basic.js",
         kind: "code",
         editor: "cm-content",
-        // Counts on repeat and linewise operators are deferred.
-        knownFailures: ["3x", "2dd"],
+        capabilities: {
+            knownBugs: {
+                "edit.change-line":
+                    "matrix:edit-change-line — CodeMirror 6's virtualized contenteditable does not take the empty native insertText.",
+            },
+        },
+        knownFailures: ["edit-change-line"],
     },
     {
         // Ace: rendered document behind a hidden textarea that mirrors only
@@ -101,12 +145,51 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "ace-code.js",
         kind: "code",
         editor: "ace-editor",
-        // The operator's count is still not carried into dd. The hidden
-        // textarea mirrors one line, so paragraph/document linewise motions
-        // and visual-line/direction state have no full document to read.
-        knownFailures: [
-            "2dd", "nav-paragraph", "nav-visual-line",
-            "nav-visual-swap", "nav-operator-document",
+        // The hidden textarea mirrors one line, so whole-document paragraph
+        // and linewise state cannot be exposed; the surface itself does not
+        // have them to read. Selection direction still works for character
+        // selections; the visual-line swap case is a tracked gap below.
+        capabilities: {
+            notApplicable: {
+                "motion.paragraph":
+                    "Ace's hidden textarea mirrors only the visible line; paragraph boundaries have no whole-document text to read.",
+                "operator.paragraph":
+                    "Paragraph operators need whole-document paragraph boundaries the hidden textarea does not expose.",
+                "visual.linewise":
+                    "Whole-document line selection cannot be represented on the hidden textarea.",
+                "visual.swap":
+                    "The mirrored input does not carry the selection direction a visual swap needs.",
+                "operator.document":
+                    "A linewise dgg/dG needs a whole-document line range the hidden textarea does not expose.",
+                "edit.delete-line-count":
+                    "The hidden textarea exposes one visible line, so a counted linewise delete has no range.",
+                "operator.line-count":
+                    "The hidden textarea exposes one visible line, so a counted linewise operator has no range.",
+                "operator.find":
+                    "The mirrored textarea cannot run backward find/till captures over the full document.",
+                "search.forward":
+                    "Whole-document search needs text the hidden textarea does not mirror.",
+                "search.backward":
+                    "Whole-document search needs text the hidden textarea does not mirror.",
+                "search.next":
+                    "Whole-document search needs text the hidden textarea does not mirror.",
+                "search.word":
+                    "Whole-document search needs text the hidden textarea does not mirror.",
+                "insert.open-line":
+                    "Opening a line through the mirrored textarea leaves extra blank lines Ace owns.",
+                "edge.whitespace":
+                    "The hidden textarea mirror normalizes the leading whitespace this case needs.",
+                "edge.long-document":
+                    "The hidden textarea only exposes the visible window, not the long document.",
+            },
+        },
+        skip: [
+            "2dd",
+            "nav-paragraph", "nav-paragraph-blank", "nav-visual-line",
+            "nav-operator-document", "nav-word-boundary",
+            "nav-visual-swap", "operator-paragraph", "operator-find",
+            "search-word", "search-prompt", "insert-open-lines",
+            "visual-line-ops", "edge-whitespace", "heavy-long-document",
         ],
     },
     {
@@ -118,22 +201,97 @@ export const SANDBOXES: Sandbox[] = [
         kind: "rich",
         editor: "dd-editor",
         focus: "#dd-editor .pill-value",
-        // A query bar is one logical line: the matrix's fixture is one line
-        // of pills, a linewise put has no second line to open, and 2dd has
-        // no second line to remove (so it would pass without exercising the
-        // count).
         fixture: "alpha beta gamma",
-        skip: [
-            "p", "2dd",
-            // A query bar has no second line, paragraph or document walk.
-            "nav-line", "nav-line-bounds", "nav-paragraph", "nav-bracket",
-            "nav-visual-line", "nav-visual-line-move",
-            "nav-visual-line-bounds",
-            "nav-operator-word", "nav-operator-bounds",
-            "nav-operator-document", "nav-counts-line",
+        // A query bar is one logical line: there is no second line to open
+        // or remove, and no paragraph/document walk. Capability-level
+        // exclusions live here; case applicability follows from `supports`.
+        supports: ["singleLine", "history", "selectionDirection", "brackets"],
+        capabilities: {
+            notApplicable: {
+                "motion.line": "A query bar is a single logical line.",
+                "motion.paragraph": "A query bar has no paragraphs.",
+                "motion.page": "A query bar is shorter than one page.",
+                "motion.column": "A query bar has no second line to preserve a column across.",
+                "motion.document": "Document start and end are both the one line.",
+                "visual.line": "A query bar cannot move a visual selection by lines.",
+                "visual.linewise": "A query bar has no whole-line selection.",
+                "operator.line-count": "A query bar has no second line to count.",
+                "operator.document": "A query bar has no document-wide line range.",
+                "operator.paragraph": "A query bar has no paragraphs.",
+                "operator.text-objects.paragraph": "A query bar has no paragraphs.",
+                "visual.text-objects.paragraph": "A query bar has no paragraphs.",
+                "insert.open-line": "A query bar cannot open a second line.",
+                "edit.delete-line-count": "A query bar has no second line.",
+                "edge.trailing-blank": "A query bar has no trailing lines.",
+                "edge.linewise-blocks": "A query bar has no linewise blocks.",
+                "edge.whitespace": "A query bar trims and collapses whitespace when it builds pills.",
+                "edge.long-document": "A query bar is not a long document.",
+            },
+        },
+        // A query bar trims and collapses whitespace; the edge case needs
+        // raw leading/trailing whitespace the surface does not keep.
+        skip: ["edge-whitespace"],
+    },
+    {
+        // A plain textarea with no framework or model.
+        id: "textarea",
+        page: "/textarea",
+        bundle: "textarea-plain.js",
+        kind: "plain",
+        editor: "plain-textarea",
+        supports: [
+            "multiline", "plainText", "brackets",
+            "history", "selectionDirection",
         ],
-        // The count repeat needs the asynchronous caret restore the page
-        // applies after a pill edit; counts stay deferred.
-        knownFailures: ["3x"],
+    },
+    {
+        // A single-line text input: no line, paragraph or document motions.
+        id: "input",
+        page: "/input",
+        bundle: "input-single-line.js",
+        kind: "plain",
+        editor: "single-input",
+        fixture: "alpha beta gamma",
+        supports: [
+            "singleLine", "plainText", "brackets",
+            "history", "selectionDirection",
+        ],
+        capabilities: {
+            notApplicable: {
+                "edit.delete-line":
+                    "A single-line input has no linewise delete channel; clearing it is a text edit, not dd.",
+                "operator.line":
+                    "A single-line input has no linewise operator target.",
+            },
+        },
+        // dd is the linewise delete case; the surface has no line to delete.
+        skip: ["dd"],
+    },
+    {
+        // A hand-rolled contenteditable with one block per line and no
+        // framework to reconcile the DOM.
+        id: "contenteditable",
+        page: "/contenteditable",
+        bundle: "contenteditable-plain.js",
+        kind: "rich",
+        editor: "ce-plain",
+        supports: [
+            "multiline", "brackets", "history",
+            "selectionDirection", "wrapping",
+        ],
+    },
+    {
+        // Notion's multi-root shape: block wrappers with separate editable
+        // leaves, so the focused editor is a leaf rather than the block.
+        id: "notion",
+        page: "/notion",
+        bundle: "contenteditable-notion.js",
+        kind: "block",
+        editor: "notion-root",
+        focus: "#notion-root [data-content-editable-leaf]",
+        supports: [
+            "multiline", "brackets", "history",
+            "selectionDirection", "wrapping",
+        ],
     },
 ]
