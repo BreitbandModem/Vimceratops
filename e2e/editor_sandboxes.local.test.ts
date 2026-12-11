@@ -365,9 +365,17 @@ async function operatorText(
     while (index < keys.length && /^[1-9][0-9]*$/.test(keys[index]))
         await session.press(keys[index++])
     await session.press(keys[index])
-    await session.waitForMode("editoroperator")
+    try {
+        await session.waitForMode("editoroperator")
+    } catch (error) {
+        throw new Error(`${label}: operator never armed (${(error as Error).message})`)
+    }
     await session.pressWithPause(keys.slice(index + 1))
-    await session.waitForMode("input")
+    try {
+        await session.waitForMode("input")
+    } catch (error) {
+        throw new Error(`${label}: operator never finished (${(error as Error).message})`)
+    }
     const actual = (await docText()).replace(/^\n+|\n+$/g, "")
     if (actual !== expected)
         throw new Error(
@@ -984,7 +992,7 @@ const MATRIX_RUNS: Array<Pick<MatrixCase, "id" | "run">> = [
     },
     {
         id: "operator-find",
-        run: async () => {
+        run: async editor => {
             const text = "alpha beta gamma"
             await operatorText("dfa", text, "alpha", ["d", "f", "a"],
                 " beta gamma")
@@ -1008,8 +1016,14 @@ const MATRIX_RUNS: Array<Pick<MatrixCase, "id" | "run">> = [
             await session.waitForMode("editorchar")
             await session.press("a")
             await session.waitForMode("insert")
-            await session.press("X")
-            await session.press(Key.ESCAPE)
+            // A query bar can move its key target after the change; send the
+            // replacement to the editor root there.
+            if (editor.id === "datadog") {
+                await typeIntoEditor(editor, "X")
+            } else {
+                await session.press("X")
+                await session.press(Key.ESCAPE)
+            }
             await session.waitForMode("input")
             await expectText("X beta gamma")
         },

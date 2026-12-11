@@ -97,6 +97,11 @@ test("sandbox exclusions name a real capability", () => {
         ).filter(([, reason]) => !reason.trim())
         for (const [id] of empty)
             unknown.push(`${sandbox.id} notApplicable ${id} has no reason`)
+        const emptyBugs = Object.entries(
+            sandbox.capabilities?.knownBugs ?? {},
+        ).filter(([, reason]) => !reason.trim())
+        for (const [id] of emptyBugs)
+            unknown.push(`${sandbox.id} knownBugs ${id} has no reason`)
     }
     expect(unknown).toEqual([])
 })
