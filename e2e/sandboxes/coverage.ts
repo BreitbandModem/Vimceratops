@@ -65,7 +65,7 @@ export function surfaceFeatures(sandbox: Sandbox): SurfaceRequirement[] {
         case "rich":
         case "block":
             return [
-                "multiline", "brackets", "lists", "history",
+                "multiline", "brackets", "history",
                 "selectionDirection", "wrapping",
             ]
     }
@@ -103,6 +103,11 @@ export function caseApplicability(
             applies: false,
             reason: `sandbox skips case ${testCase.id}`,
         }
+    if (sandbox.cases && !sandbox.cases.includes(testCase.id))
+        return {
+            applies: false,
+            reason: `outside this sandbox's focused matrix (${sandbox.cases.join(", ")})`,
+        }
     return { applies: true }
 }
 
@@ -137,6 +142,15 @@ export function coverageCell(
         return {
             status: "notApplicable",
             reason: `surface lacks ${missing}`,
+            cases: [],
+        }
+    if (sandbox.cases &&
+        !cases.some(testCase =>
+            testCase.covers.includes(capability.id) &&
+            sandbox.cases!.includes(testCase.id)))
+        return {
+            status: "notApplicable",
+            reason: `outside this sandbox's focused matrix (${sandbox.cases.join(", ")})`,
             cases: [],
         }
     const relevant = cases.filter(

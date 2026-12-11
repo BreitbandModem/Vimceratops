@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Docs mirror</title></head>
+<body style="margin:0">
+<div contenteditable="true" id="mirror" role="textbox"
+     style="width:460px;min-height:140px;padding:8px;font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap"></div>
+<script>
+(() => {
+    const mirror = document.getElementById("mirror")
+
+    // A real Docs mirror applies untrusted key and beforeinput commands
+    // itself; a plain contenteditable does not, so model that here.
+    mirror.addEventListener("keydown", event => {
+        if (event.key !== "Backspace" && event.key !== "Delete") return
+        const selection = document.getSelection()
+        if (!selection?.rangeCount) return
+        if (selection.isCollapsed) return
+        event.preventDefault()
+        selection.deleteFromDocument()
+    })
+    mirror.addEventListener("beforeinput", event => {
+        if (event.inputType !== "insertText" &&
+            event.inputType !== "insertReplacementText") return
+        event.preventDefault()
+        const text = event.data ?? ""
+        if (text) document.execCommand("insertText", false, text)
+        else document.execCommand("delete")
+    })
+
+    // The accessibility mirror is a frame. The matrix's mode indicator is
+    // read from the top document, so publish the frame's mode there.
+    const publish = () => {
+        try {
+            parent.document.documentElement.dataset.vimceratopsFieldMode =
+                document.documentElement.dataset.vimceratopsFieldMode || "normal"
+        } catch (_) {
+            // Detached while the page unloads.
+        }
+    }
+    new MutationObserver(publish).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-vimceratops-field-mode"],
+    })
+    setInterval(publish, 50)
+    publish()
+    window.ready = true
+})()
+</script>
+</body>
+</html>

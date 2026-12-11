@@ -161,6 +161,7 @@ const docText = async (): Promise<string> =>
     normalize(await session.execute<string>("return window.docText()"))
 const docJSON = (): Promise<string> =>
     session.execute<string>("return window.docJSON()")
+const docData = async (): Promise<any> => JSON.parse(await docJSON())
 const selectionJSON = (): Promise<string> =>
     session.execute<string>("return window.selectionJSON()")
 const caret = (): Promise<number> =>
@@ -1070,6 +1071,76 @@ const MATRIX_RUNS: Array<Pick<MatrixCase, "id" | "run">> = [
             await session.waitFor("backward ? to select the last beta", async () =>
                 (await range()).text === "beta")
             expect((await range()).anchor).toBe(text.lastIndexOf("beta"))
+        },
+    },
+    {
+        id: "edit-indent",
+        run: async () => {
+            const depths = async (): Promise<number[]> =>
+                (await docData()).map((block: any) => block.depth)
+            await resetDocument(canonical)
+            expect(await depths()).toEqual([0, 0, 0])
+            await place("second", 0)
+            await session.pressWithPause([">", ">"])
+            await session.waitForMode("input")
+            expect(await depths()).toEqual([0, 1, 0])
+            await session.pressWithPause(["<", "<"])
+            await session.waitForMode("input")
+            expect(await depths()).toEqual([0, 0, 0])
+        },
+    },
+    {
+        id: "visual-indent",
+        run: async () => {
+            const depths = async (): Promise<number[]> =>
+                (await docData()).map((block: any) => block.depth)
+            await resetDocument(canonical)
+            await place("second", 0)
+            await session.press("V")
+            await session.waitForMode("editorvisualline")
+            await session.press(">")
+            await session.waitForMode("input")
+            expect(await depths()).toEqual([0, 1, 0])
+            await place("second", 0)
+            await session.press("V")
+            await session.waitForMode("editorvisualline")
+            await session.press("<")
+            await session.waitForMode("input")
+            expect(await depths()).toEqual([0, 0, 0])
+        },
+    },
+    {
+        id: "site-keyonly",
+        run: async () => {
+            const lines = fixtureLines()
+            await resetDocument(canonical)
+            await place("beta", 0)
+            await session.press("x")
+            await session.waitForMode("input")
+            await expectText(editFirstLine(line => line.replace("beta", "eta")))
+
+            await resetDocument(canonical)
+            await place("beta", 0)
+            await session.press("D")
+            await session.waitForMode("input")
+            await expectText(editFirstLine(line =>
+                line.slice(0, line.indexOf("beta"))))
+
+            await resetDocument(canonical)
+            await place("beta", 0)
+            await session.press("r")
+            await session.waitForMode("editorchar")
+            await session.press("z")
+            await session.waitForMode("input")
+            await expectText(editFirstLine(line => line.replace("beta", "zeta")))
+
+            await resetDocument(canonical)
+            await place(lines[1], 0)
+            await session.press("V")
+            await session.waitForMode("editorvisualline")
+            await session.press("d")
+            await session.waitForMode("input")
+            await expectText([lines[0], ...lines.slice(2)].join("\n"))
         },
     },
     {

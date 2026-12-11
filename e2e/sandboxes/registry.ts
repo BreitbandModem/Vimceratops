@@ -22,6 +22,7 @@ export type SurfaceRequirement =
     | "history"
     | "selectionDirection"
     | "wrapping"
+    | "keyOnly"
 
 /** Per-sandbox capability exclusions. A notApplicable entry needs a reason;
  * a knownBugs entry names the tracked gap and still counts against coverage. */
@@ -44,6 +45,9 @@ export interface Sandbox {
     supports?: SurfaceRequirement[]
     /** Capability-level exclusions with a reason, and tracked bugs. */
     capabilities?: SandboxCapabilities
+    /** A focused site surface runs only these matrix case ids; all other
+     * capability cells are explicit notApplicable for this sandbox. */
+    cases?: string[]
     /** Element id to click when focusing the editor; defaults to the mount. */
     editor?: string
     /** Selector to click when focusing; defaults to `#<editor>`. Editors
@@ -78,19 +82,6 @@ export const SANDBOXES: Sandbox[] = [
         kind: "rich",
         editor: "pm-editor",
         host: "jira.atlassian.net",
-        capabilities: {
-            knownBugs: {
-                "edit.delete-line-count":
-                    "matrix:2dd — ProseMirror applies one linewise delete but not the counted range.",
-                "operator.line-count":
-                    "matrix:2dd — the counted linewise operator does not reach ProseMirror's model.",
-                "edit.change-line":
-                    "matrix:edit-change-line — ProseMirror ignores the empty native insertText used by cc.",
-                "visual.linewise":
-                    "matrix:visual-line-ops — ProseMirror refuses the element-level block range that V builds.",
-            },
-        },
-        knownFailures: ["2dd", "edit-change-line", "visual-line-ops"],
     },
     {
         id: "quill",
@@ -105,13 +96,6 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "slate-discord.jsx",
         kind: "rich",
         editor: "slate-editor",
-        capabilities: {
-            knownBugs: {
-                "visual.linewise":
-                    "matrix:visual-line-ops — Slate ignores the page-first delete for an element-level line selection.",
-            },
-        },
-        knownFailures: ["visual-line-ops"],
     },
     {
         // Lexical, Meta's rich-text framework: its own reconciler and
@@ -129,13 +113,6 @@ export const SANDBOXES: Sandbox[] = [
         bundle: "codemirror-basic.js",
         kind: "code",
         editor: "cm-content",
-        capabilities: {
-            knownBugs: {
-                "edit.change-line":
-                    "matrix:edit-change-line — CodeMirror 6's virtualized contenteditable does not take the empty native insertText.",
-            },
-        },
-        knownFailures: ["edit-change-line"],
     },
     {
         // Ace: rendered document behind a hidden textarea that mirrors only
@@ -293,5 +270,32 @@ export const SANDBOXES: Sandbox[] = [
             "multiline", "brackets", "history",
             "selectionDirection", "wrapping",
         ],
+    },
+    {
+        // A list-schema contenteditable: lines are <li> units and Tab /
+        // Shift+Tab nest them, which is what >>/<< drive.
+        id: "list",
+        page: "/list",
+        bundle: "list-contenteditable.js",
+        kind: "rich",
+        editor: "list-editor",
+        supports: [
+            "multiline", "brackets", "lists", "history",
+            "selectionDirection", "wrapping",
+        ],
+    },
+    {
+        // Google Docs' accessibility mirror: a hidden key-only iframe. Only
+        // the key-only matrix case applies; the real document DOM is not
+        // available to an extension.
+        id: "docs",
+        page: "/docs",
+        bundle: "docs-keyonly.js",
+        kind: "rich",
+        editor: "docs-frame",
+        focus: "#docs-frame",
+        assets: "docs-assets",
+        supports: ["keyOnly"],
+        cases: ["site-keyonly"],
     },
 ]

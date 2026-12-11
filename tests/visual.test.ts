@@ -611,13 +611,13 @@ describe("rich editors", () => {
         expect(around).not.toContain("three")
     })
 
-    test("line change empties one hard-break line and keeps its break", () => {
+    test("line change empties one hard-break line and keeps its break", async () => {
         const editor = paragraphEditor("<p>one<br>two<br>three</p>")
         const two = editor.querySelector("p").childNodes[2] as Text
         caretAt(two, 1)
         expect(visual_line_start(editor)).toBe(true)
-        expect(visual_line_change(editor))
-            .toMatchObject({ text: "two\n", linewise: true })
+        await expect(visual_line_change(editor))
+            .resolves.toMatchObject({ text: "two\n", linewise: true })
         expect(editor.querySelector("p").innerHTML).toBe("one<br><br>three")
     })
 

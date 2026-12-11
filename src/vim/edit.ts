@@ -241,10 +241,20 @@ export function change_line(e: HTMLElement): Register | false {
         selection.setBaseAndExtent(node, offset, node, offset)
         return { text, linewise: true }
     }
-    if (line.wholeBlock) {
-        // The edit visual line change makes: selecting the whole block and
-        // inserting nothing empties it through the page's own editor.
+    if (line.wholeBlock && line.block.querySelector('[contenteditable="false"]')) {
+        // Token editors (a pill bar) put non-editable chrome inside the one
+        // editable block; selecting the block's children is how their own
+        // delete channel removes a whole token.
         selection.selectAllChildren(line.block)
+    } else if (line.wholeBlock) {
+        // Select the block's text, not the block element: model-owned
+        // editors can turn an element-level selection into an extra empty
+        // paragraph, leaving two blank lines where cc should leave one.
+        const [startNode, startOffset] = lineContentStart(line)
+        const [endNode, endOffset] = lineContentEnd(line)
+        if (!startNode || !endNode ||
+            !e.contains(startNode) || !e.contains(endNode)) return false
+        selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     } else {
         // Keep the hard break that ends the line: cc leaves an empty line
         // for the replacement text, not a merged neighbour.

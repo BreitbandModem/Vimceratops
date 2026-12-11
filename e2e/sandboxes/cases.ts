@@ -18,6 +18,7 @@ export type MatrixGroup =
     | "search"
     | "history"
     | "register"
+    | "site"
     | "edge"
 
 export interface MatrixCaseSpec {
@@ -363,6 +364,28 @@ export const CASE_SPECS: MatrixCaseSpec[] = [
         covers: ["search.forward", "search.backward", "search.next"],
     },
 
+    // --- list indentation ------------------------------------------------
+    {
+        id: "edit-indent",
+        group: "edit",
+        covers: ["edit.indent", "edit.outdent"],
+        requires: ["lists"],
+    },
+    {
+        id: "visual-indent",
+        group: "visual",
+        covers: ["visual.indent"],
+        requires: ["lists"],
+    },
+
+    // --- site-only surfaces ----------------------------------------------
+    {
+        id: "site-keyonly",
+        group: "site",
+        covers: ["site.keyonly-docs"],
+        requires: ["keyOnly"],
+    },
+
     // --- edge cases ------------------------------------------------------
     {
         id: "edge-empty",
@@ -404,5 +427,5 @@ export const CASE_BY_ID = new Map(CASE_SPECS.map(spec => [spec.id, spec]))
 
 export const GROUP_ORDER: MatrixGroup[] = [
     "edit", "motion", "operator", "visual", "insert",
-    "search", "history", "register", "edge",
+    "search", "history", "register", "site", "edge",
 ]

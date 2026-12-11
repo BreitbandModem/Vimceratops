@@ -1154,27 +1154,25 @@ export function visual_line_change(e: HTMLElement): Register | false | Promise<R
     const selection = editor.ownerDocument.getSelection()
     if (!line || !selection?.anchorNode) return false
     // Key-only pages (Docs) read character offsets; selecting the element
-    // itself would make them jump and select the wrong characters.
+    // itself would make them jump and select the wrong characters. Rich
+    // editors select the line's text too: an element-level range is refused
+    // by ProseMirror/Slate and can become an extra empty paragraph.
     const keyOnly = siteKeyOnly(editor)
-    if (line.wholeBlock && !keyOnly) {
-        selection.selectAllChildren(line.block)
-    } else {
-        const [startNode, startOffset] = keyOnly
-            ? lineTextStart(line)
-            : lineContentStart(line)
-        const [endNode, endOffset] = keyOnly
-            ? lineTextEnd(line)
-            : lineContentEnd(line)
-        if (!startNode || !endNode ||
-            !startNode.isConnected || !endNode.isConnected) return false
-        selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
+    const [startNode, startOffset] = keyOnly
+        ? lineTextStart(line)
+        : lineContentStart(line)
+    const [endNode, endOffset] = keyOnly
+        ? lineTextEnd(line)
+        : lineContentEnd(line)
+    if (!startNode || !endNode ||
+        !startNode.isConnected || !endNode.isConnected) return false
+    selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
+    if (keyOnly) {
+        const changed = editor.ownerDocument.execCommand("insertText", false, "")
+        return changed ? { text, linewise: true } : false
     }
-    const html = editor.innerHTML
-    const changed = editor.ownerDocument.execCommand("insertText", false, "")
-    if (changed || editor.innerHTML !== html)
-        return { text, linewise: true }
-    // A model-owned editor (Slate) ignores the native editing command; give
-    // it the same page-first delete channel every other rich edit uses.
+    // Use the page-first delete channel so model-owned editors (Slate) take
+    // the edit; a plain contenteditable falls through to the native command.
     return deletionOutcome(text, true, deleteRichSelection(editor,
         () => editor.ownerDocument.execCommand("insertText", false, "")))
 }
@@ -1187,7 +1185,33 @@ export function visual_line_delete(e: HTMLElement): Register | false | Promise<R
     const editor = state.root || caretEditor(e)
     const text = selectedLineText(state, editor)
     if (text === null) return false
-    return deletionOutcome(text, true, visual_delete(editor))
+    const lines = state.lines || (editor.isContentEditable ? editorLines(editor) : [])
+    const bounds = lines.length
+        ? lineSelectionBounds(state, lines.length)
+        : null
+    const selectedBlocks = bounds
+        ? lines.slice(bounds.first, bounds.last + 1).map(line => line.block)
+        : []
+    const result = visual_delete(editor)
+    if (!editor.isContentEditable || !selectedBlocks.length)
+        return deletionOutcome(text, true, result)
+    return deletionOutcome(text, true, (async () => {
+        const settled = await result
+        // A model-owned editor can leave an emptied block behind after a
+        // linewise delete. Vim removes the line, not just its text; drop
+        // selected blocks that survived as empty and keep at least one.
+        if (selectedBlocks.length) {
+            const blocks = editorBlocks(editor)
+            for (const block of selectedBlocks) {
+                if (blocks.length <= 1) break
+                if (!block.isConnected || !blocks.includes(block)) continue
+                if (buildBlockText(block).text) continue
+                block.remove()
+                blocks.splice(blocks.indexOf(block), 1)
+            }
+        }
+        return settled
+    })())
 }
 
 /** Copy complete selected editor lines, with a trailing newline for

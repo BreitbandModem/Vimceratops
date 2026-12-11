@@ -124,6 +124,11 @@ test("supported capabilities are covered or explicitly excluded", () => {
     expect(report.gaps).toEqual([])
 })
 
+test("no tracked capability bugs remain", () => {
+    const report = buildCoverageReport(SANDBOXES, CASE_SPECS, CAPABILITIES)
+    expect(report.bugs).toEqual([])
+})
+
 test("registered known failures are tracked bugs, not coverage", () => {
     const report = buildCoverageReport(SANDBOXES, CASE_SPECS, CAPABILITIES)
     for (const bug of report.bugs)

@@ -145,16 +145,16 @@ export const CAPABILITIES: Capability[] = [
         kind: "edit",
         commands: ["indent"],
         keys: { normal: [">>"] },
-        status: "site-only",
-        note: ">> only nests a list item; list-schema editors are covered by editor_indent.local.test.ts.",
+        requires: ["lists"],
+        status: "supported",
     },
     {
         id: "edit.outdent",
         kind: "edit",
         commands: ["outdent"],
         keys: { normal: ["<<"] },
-        status: "site-only",
-        note: "<< only lifts a list item; list-schema editors are covered by editor_indent.local.test.ts.",
+        requires: ["lists"],
+        status: "supported",
     },
     {
         id: "count.repeat",
@@ -479,8 +479,8 @@ export const CAPABILITIES: Capability[] = [
             "visual_line_indent", "visual_line_outdent",
         ],
         keys: { visual: [">", "<"], visualline: [">", "<"] },
-        status: "site-only",
-        note: "Visual >/< only re-nest list items; covered by editor_indent.local.test.ts.",
+        requires: ["lists"],
+        status: "supported",
     },
     {
         id: "visual.text-objects.word",
@@ -622,8 +622,8 @@ export const CAPABILITIES: Capability[] = [
     {
         id: "site.keyonly-docs",
         kind: "site",
-        status: "site-only",
-        note: "Google Docs' accessibility mirror is a live-site surface covered by editor_sites.local.test.ts and the manual checklist.",
+        requires: ["keyOnly"],
+        status: "supported",
     },
 ]
 
