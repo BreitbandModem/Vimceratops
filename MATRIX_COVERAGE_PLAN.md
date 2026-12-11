@@ -1,8 +1,9 @@
 # Matrix coverage plan
 
-Snapshot: 2026-12-10. Status: draft. This plan grows the registry-driven
-sandbox matrix until it covers every capability the editor layer actually
-declares, across every applicable editing surface.
+Snapshot: 2026-12-10. Status: implemented through Phase 5; the coverage gate
+is live and the remaining gaps are tracked `knownBug` cells. This plan grows
+the registry-driven sandbox matrix until it covers every capability the editor
+layer actually declares, across every applicable editing surface.
 
 It complements [EDITOR_SANDBOX_PLAN.md](EDITOR_SANDBOX_PLAN.md) (sandbox
 harness and editor tiers) and
@@ -275,3 +276,31 @@ Phase 1:
   stay in a separate heavy suite?
 - Does “100%” include every site policy, or only the generic editor
   surfaces?
+
+## Decisions implemented
+
+Phase 0 decisions as implemented by the first coverage-gate iteration:
+
+1. **Operator counts are in scope.** `3x` is count-aware in the command, and
+   `2dd`, `d2w` and `2dw` carry a count through operator-pending mode. The
+   old count failures for the rich editors are gone. **Named registers remain
+   out of scope** and are `unsupported` in the manifest, not a permanent
+   xfail.
+2. **Plain `<textarea>` and `<input>` are first-class surfaces.**
+   `textarea-plain.js` and `input-single-line.js` run the generic matrix. A
+   single-line input declares `singleLine`, so line/paragraph/document cases
+   are `..` with a reason rather than silent no-ops. A plain contenteditable
+   and a Notion-like multi-root page joined them.
+3. **Ace's hidden-textarea limitations are `notApplicable` where the surface
+   has no whole-document state to read** (paragraphs, linewise/document
+   operators, whole-document search, open-line). Those cells carry the
+   reason in `registry.ts`; they are not hidden xfails.
+4. **The matrix remains Firefox-only.** The product targets Firefox; the
+   Chromium/WebKit question stays open until the extension ships there.
+5. **The heavy editors stay in a separate heavy suite.** The matrix has a
+   `SANDBOX_HEAVY=1` gate for long documents instead of adding TinyMCE or
+   CKEditor to the default run.
+6. **Tracked bugs remain visible.** Current `knownBug` cells are ProseMirror's
+   counted/linewise selection and `cc`, CodeMirror 6's `cc`, and Slate's
+   element-level line change. They print as `bug`, count in `Tracked gaps`,
+   and keep the gate honest while the fixes are investigated.

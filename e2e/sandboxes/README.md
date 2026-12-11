@@ -63,57 +63,89 @@ Optional fields:
   control).
 - `fixture` — text the shared matrix installs before each case; defaults to
   the multi-line canonical fixture. A single-line query bar sets its own.
-- `skip` — matrix case ids that do not apply to this editor (for example a
-  linewise put on a single-line bar). They print as `..` and do not run.
-- `heavy` — run only when `SANDBOX_HEAVY=1`, keeping the default fast path small.
-- `assets` — directory of extra assets served at `/assets/<id>/`.
+- `supports` — surface features the editor exposes: `multiline`,
+  `plainText`, `singleLine`, `brackets`, `lists`, `history`,
+  `selectionDirection`, `wrapping`, `iframe`, `shadowRoot`. A case whose
+  `requires` are not met prints `..` and the capability report says why.
+- `capabilities.notApplicable` — `{ capabilityId: reason }` for a capability
+  that cannot exist on this surface. The reason is required.
+- `capabilities.knownBugs` — `{ capabilityId: issue }` for a declared
+  capability this editor currently gets wrong. It prints as `bug` and counts
+  against coverage until it is fixed.
 - `knownFailures` — matrix case ids this editor is known to fail. They run
   as expected failures, so the suite stays green while the summary table shows
-  the gap. When one starts passing the test fails: remove the id from the list.
+  the gap. When one starts passing the test fails: remove the id from the
+  list and move the capability to `knownBugs` if it still has a gap.
+- `skip` — matrix case ids that do not apply to this editor for a reason the
+  capability report already records. Prefer `supports` and
+  `capabilities.notApplicable`; `skip` is the last resort.
+- `heavy` — run only when `SANDBOX_HEAVY=1`, keeping the default fast path small.
+- `assets` — directory of extra assets served at `/assets/<id>/`.
 
 ## Matrix
 
-The generic suite has two matrices.
+The generic suite has one matrix grouped by capability kind: edit, motion,
+operator, visual, insert, search, history, register and edge. Cases assert the
+editor's own model (text, caret, range or selection direction), never only the
+DOM.
 
-The **edit matrix** runs `x`, `3x`, `r`, `D`, `dd`, `2dd`, `diw`, `ciw` +
-text + Escape, `yiw`, `p`, `u` + redo, visual `d`, and a mouse selection + `d`.
-Each case asserts the editor's model text and the mode it returns to.
+The edit/operator groups cover `x`, `3x`, `r`, `D`, `dd`, `2dd`, `d2w`,
+`diw`, `ciw`, `yiw`, `p`, `cc`, `Y` + `P`, `u` + `<C-r>`, visual
+delete/change/yank/put, linewise visual operations, text objects, find
+operators and a mouse selection + `d`.
 
-The **navigation matrix** asserts the model caret/selection, not only the
-text: `h`/`j`/`k`/`l`, counts, `w`/`b`/`e`/`ge`, `W`/`B`/`E`/`gE`, `0`/`^`/`$`,
-`gg`/`G`, `f`/`t`/`F`/`T`/`;`/`,`, `{`/`}`, `%`, visual character/word/line
-motions, `o`, and operator forms such as `dw`, `dW`, `d0`, `d$`, `dG`, `dgg`.
-It uses a punctuation-rich fixture so word (`w`) and WORD (`W`) boundaries
-differ. A correct command must move the caret; a no-op fails even if the
-document text is unchanged.
+The motion groups cover character, line, word and WORD motions, counts,
+line/document bounds, find, paragraphs (including blank-line paragraphs),
+brackets (including nested pairs), page motions, single-line surfaces and
+column preservation across blocks.
 
-Summary tables are printed after the suite:
+The remaining groups exercise search (`/`, `?`, `n`, `N`, `*`, `#`), insert
+and open-line forms, the unnamed register, and edge cases: empty documents,
+trailing blank lines, whitespace, Unicode, linewise deletes that must not
+leave empty blocks, and a heavy long-document case.
+
+Summary tables are printed after the suite, followed by the capability table:
 
 ```
-edit matrix
-editor        x  3x     r  D  dd 2dd    diw ciw yiw p   u  visual mouse
-prosemirror   ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
-quill         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
-slate         ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
-lexical       ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
-cm6           ok xfail  ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
-ace           ok ok     ok ok ok xfail  ok  ok  ok  ok  ok ok     ok
-datadog       ok xfail  ok ok ok ..     ok  ok  ok  ..  ok ok     ok
+Sandbox matrix (ok / xfail / fail / .. not run):
+editor        x  3x  r  D  dd 2dd ...
+prosemirror   ok ok  ok ok ok  bug ...
+...
 
-navigation matrix (excerpt; the suite prints every case)
-editor        char word big-word line-bounds find visual-word visual-swap
-prosemirror   ok   ok   ok       ok          ok   ok          ok
-quill         ok   ok   ok       ok          ok   ok          ok
-slate         ok   ok   ok       ok          ok   ok          ok
-lexical       ok   ok   ok       ok          ok   ok          ok
-cm6           ok   ok   ok       ok          ok   ok          ok
-ace           ok   ok   ok       ok          ok   ok          xfail
-datadog       ok   ok   ok       ..          ok   ok          ok
+Capability coverage (ok / bug / .. n/a / site / unsup / GAP):
+capability                      prosemirror quill slate ... textarea input notion
+edit.delete-char                ok          ok    ok    ... ok       ok    ok
+operator.line-count             bug         ok    ok    ... ok       ..    ok
+register.named                  unsup       unsup unsup ... unsup    unsup unsup
 ```
 
-Cells are `ok`, `xfail` (a registered gap), `fail`, or `..` (not run). The
-tables are the bug list. Editor-specific model assertions (for example the
-Jira code mark surviving `x`) stay as separate cases keyed by registry id.
+Cells are `ok`, `xfail`/`bug` (a tracked gap), `fail`, `..` (not applicable),
+`site` (covered by a dedicated site suite) or `unsup`. An unexplained `GAP`
+fails `tests/matrix_coverage.test.ts`; a tracked bug prints in the report and
+in `Tracked gaps` until it is fixed. Editor-specific model assertions (for
+example the Jira code mark surviving `x`) stay as separate cases keyed by
+registry id.
+
+### Adding a capability
+
+1. Add the capability to `e2e/sandboxes/capabilities.ts` with its command(s),
+   mode keys and any surface requirements. Every command in
+   `src/vim/commands.ts` must be declared by a capability or as internal.
+2. Add a case metadata entry to `e2e/sandboxes/cases.ts` with the capability
+   id in `covers`. If the capability is genuinely unavailable on a surface,
+   add a reasoned `capabilities.notApplicable` entry to that sandbox instead;
+   if it is broken but declared, add `capabilities.knownBugs` with the issue.
+3. Add the `run` body in `e2e/editor_sandboxes.local.test.ts` under the same
+   case id. The suite refuses to load when a metadata entry has no run body.
+4. Run `npm test` (the browser-free coverage gate) and the sandbox suite:
+   `npm run test:e2e -- --testPathPattern editor_sandboxes`. Add
+   `SANDBOX_HEAVY=1` to include heavy cases.
+
+The production mode maps drive every case. Only the search prompt is replaced
+by fixed-query test bindings; `TEST_ONLY_BINDINGS` and
+`TEST_ONLY_BINDING_REASONS` in `capabilities.ts` make that explicit, and the
+fidelity test rejects an unexplained override. Redo is the real `<C-r>`
+chord, not a test-only `R` map.
 
 ## Editors
 
@@ -137,6 +169,15 @@ Jira code mark surviving `x`) stay as separate cases keyed by registry id.
   DOM, not a framework: the page owns its text through `beforeinput` and
   removes a pill when its whole value is deleted, just as it does after
   typing the last character away.
+- `textarea-plain.js` — an ordinary `<textarea>` with no framework.
+- `input-single-line.js` — a single-line `<input type="text">`; the registry
+  declares `singleLine`, so linewise and paragraph cases are `..` rather than
+  silent no-ops.
+- `contenteditable-plain.js` — a hand-rolled contenteditable, one block per
+  line, with no model to reconcile.
+- `contenteditable-notion.js` — a Notion-like multi-root document: units carry
+  `data-block-id` and `data-content-editable-leaf`, and the page owns its
+  undo/redo history like the real block editor.
 
 These sandboxes are approximations, not clones of the sites they model.
 They reproduce the editor framework, schema and input behavior, or a captured
