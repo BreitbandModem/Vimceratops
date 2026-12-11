@@ -204,9 +204,19 @@ the user's external maps, so normal-mode `f` remains find-char.
    focus/mouse events; it still `preventDefault`s editing keys without
    stopping propagation, so Tridactyl's window listener receives them.
 4. Call `runbinding <context> <key>` and await the response.
-5. In `finally`, restore focus, selection, visual-line state and mode, then
-   clear `hostOwnsKeyboard`. If the source editor was replaced, leave the stale
-   active state instead of restoring into it.
+5. In `finally`, clear `hostOwnsKeyboard` after deciding what owns the
+   keyboard:
+   - If the source editor was replaced, leave the stale active state instead
+     of restoring into it.
+   - If the action moved focus into a dialog (`[role="dialog"]`,
+     `[role="alertdialog"]`, `[aria-modal="true"]`, `dialog[open]`), into
+     another editable element, or opened a new visible dialog, stand down
+     instead of restoring. The page owns the keyboard; the guest reactivates
+     in insert mode when the editor is focused again. This is what keeps
+     Slack's hint-clicked "Add link" modal focused instead of stealing its
+     URL field back.
+   - Otherwise restore focus, selection, visual-line state and mode. Focus on
+     ordinary page chrome (a hinted link or toolbar button) is not a takeover.
 
 ### Release
 
@@ -229,6 +239,11 @@ the user's external maps, so normal-mode `f` remains find-char.
   use the guest's own hint implementation.
 - **No hint result.** The guest learns when the hint finishes, not which
   element was selected. The binding itself performs the action.
+- **Modal-opening hints.** After the binding resolves, the guest checks
+  whether the page moved focus into a dialog or another editable, or opened a
+  new visible dialog. If so it deactivates rather than restoring the source
+  editor, so the modal keeps the keyboard. Actions that only focus ordinary
+  page chrome still restore the editor and its selection.
 - **No dynamic hint arguments.** Per-site selectors live in Tridactyl's
   `bindurl` configuration, not in a Vimceratops setting.
 - **Refresh.** External keys are fetched on activation and window focus. A

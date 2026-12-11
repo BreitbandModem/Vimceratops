@@ -264,6 +264,7 @@ async function startHostBinding(context: string, key: string): Promise<void> {
             setSuspended: suspendForHost,
             setMode,
             onEditorLost: deactivate,
+            onPageTookOver: deactivate,
         })
     } catch (error) {
         hostOwnsKeyboard = false

@@ -108,6 +108,70 @@ export function editingHost(element: Element | null): HTMLElement | null {
     return null
 }
 
+/** Page-owned dialog roots. A host action that opens one of these owns the
+ * keyboard: Slack's "Add link" modal, for example, marks its content with
+ * role="dialog" but leaves aria-modal="false". */
+export const DIALOG_SELECTOR = [
+    "dialog[open]",
+    '[role="dialog"]',
+    '[role="alertdialog"]',
+    '[aria-modal="true"]',
+].join(",")
+
+/** Whether a dialog root is rendered. Real browsers answer through
+ * `checkVisibility`; the jsdom unit tests fall back to the element's own
+ * computed style and explicit hidden markers. */
+function isDialogVisible(element: Element): boolean {
+    if (!element.isConnected) return false
+    if (element.closest('[hidden], [aria-hidden="true"]')) return false
+    const check = (element as any).checkVisibility
+    if (typeof check === "function") {
+        try {
+            return check.call(element)
+        } catch (_) {
+            // Older engines reject the options object; fall through.
+        }
+    }
+    const style = element.ownerDocument.defaultView?.getComputedStyle(element)
+    return !style || (style.display !== "none" && style.visibility !== "hidden")
+}
+
+/** The dialog roots that are rendered right now. Snapshot this before a host
+ * action and pass it to `pageTookOver` to notice a modal that appeared even
+ * if it did not take focus. */
+export function visibleDialogs(
+    doc: Document = document,
+): Set<Element> {
+    const dialogs = new Set<Element>()
+    for (const element of Array.from(doc.querySelectorAll(DIALOG_SELECTOR)))
+        if (isDialogVisible(element)) dialogs.add(element)
+    return dialogs
+}
+
+function insideEditor(editor: HTMLElement, element: Element | null): boolean {
+    return !!element && (element === editor || editor.contains(element))
+}
+
+/** Whether the page deliberately took the caret away from the editor while a
+ * host action ran. Either focus landed in another editable (Slack focuses its
+ * URL input) or in / on a dialog, or the action opened a new visible dialog
+ * without focusing it. Focus on ordinary page chrome (a hinted link or
+ * toolbar button) is not a takeover: the guest restores its editor there. */
+export function pageTookOver(
+    editor: HTMLElement,
+    beforeDialogs: ReadonlySet<Element> = new Set(),
+): boolean {
+    const doc = editor.ownerDocument
+    const active = deepActiveElement(doc)
+    if (active && !insideEditor(editor, active)) {
+        if (active.closest(DIALOG_SELECTOR)) return true
+        if (isEditableElement(active)) return true
+    }
+    for (const dialog of visibleDialogs(doc))
+        if (!beforeDialogs.has(dialog)) return true
+    return false
+}
+
 function elementOf(target: EventTarget | null): Element | null {
     if (!target) return null
     if ((target as Node).nodeType === 1) return target as Element

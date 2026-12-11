@@ -100,6 +100,135 @@ test("does not restore into an editor that was replaced", async () => {
     expect(onEditorLost).toHaveBeenCalledTimes(1)
 })
 
+test("stands down when the action focuses another editable", async () => {
+    const editor = textarea("alpha beta", 2, 8)
+    document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div id="modal"><input id="url"></div>',
+    )
+    const input = document.getElementById("url") as HTMLInputElement
+    const setMode = jest.fn()
+    const onPageTookOver = jest.fn()
+
+    await runHostAction({
+        editor,
+        mode: "visual",
+        run: async () => {
+            input.focus()
+            // Prove the source selection is not restored: restore would set
+            // the saved range again.
+            editor.setSelectionRange(0, 0)
+        },
+        setSuspended: jest.fn(),
+        setMode,
+        onPageTookOver,
+        onEditorLost: jest.fn(),
+    })
+
+    expect(onPageTookOver).toHaveBeenCalledTimes(1)
+    expect(setMode).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(input)
+    expect(editor.selectionStart).toBe(0)
+})
+
+test("stands down when focus lands inside an existing dialog", async () => {
+    const editor = textarea("alpha beta", 2, 8)
+    document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div role="dialog" aria-modal="false"><button id="save">Save</button></div>',
+    )
+    const save = document.getElementById("save") as HTMLButtonElement
+    const onPageTookOver = jest.fn()
+
+    await runHostAction({
+        editor,
+        mode: "visual",
+        run: async () => save.focus(),
+        setSuspended: jest.fn(),
+        setMode: jest.fn(),
+        onPageTookOver,
+        onEditorLost: jest.fn(),
+    })
+
+    expect(onPageTookOver).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(save)
+})
+
+test("stands down when the action opens a dialog without taking focus", async () => {
+    const editor = textarea("alpha beta", 2, 8)
+    const onPageTookOver = jest.fn()
+
+    await runHostAction({
+        editor,
+        mode: "visual",
+        run: async () => {
+            const dialog = document.createElement("div")
+            dialog.setAttribute("role", "dialog")
+            dialog.textContent = "Add link"
+            document.body.appendChild(dialog)
+        },
+        setSuspended: jest.fn(),
+        setMode: jest.fn(),
+        onPageTookOver,
+        onEditorLost: jest.fn(),
+    })
+
+    expect(onPageTookOver).toHaveBeenCalledTimes(1)
+})
+
+test("stands down when a pre-rendered dialog becomes visible", async () => {
+    const editor = textarea("alpha beta", 2, 8)
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.hidden = true
+    document.body.appendChild(dialog)
+    const onPageTookOver = jest.fn()
+
+    await runHostAction({
+        editor,
+        mode: "visual",
+        run: async () => {
+            dialog.hidden = false
+        },
+        setSuspended: jest.fn(),
+        setMode: jest.fn(),
+        onPageTookOver,
+        onEditorLost: jest.fn(),
+    })
+
+    expect(onPageTookOver).toHaveBeenCalledTimes(1)
+})
+
+test("restores when focus moves to ordinary page chrome", async () => {
+    const editor = textarea("alpha beta", 2, 8)
+    document.body.insertAdjacentHTML(
+        "beforeend",
+        '<button id="bold">Bold</button>',
+    )
+    const bold = document.getElementById("bold") as HTMLButtonElement
+    const setMode = jest.fn()
+    const onPageTookOver = jest.fn()
+
+    await runHostAction({
+        editor,
+        mode: "visual",
+        run: async () => {
+            bold.focus()
+            editor.setSelectionRange(0, 0)
+        },
+        setSuspended: jest.fn(),
+        setMode,
+        onPageTookOver,
+        onEditorLost: jest.fn(),
+    })
+
+    expect(onPageTookOver).not.toHaveBeenCalled()
+    expect(setMode).toHaveBeenCalledWith("visual")
+    expect(document.activeElement).toBe(editor)
+    expect(editor.selectionStart).toBe(2)
+    expect(editor.selectionEnd).toBe(8)
+})
+
 test("snapshots and restores the internal visual-line state", () => {
     const editor = textarea("one\ntwo\nthree")
     const seeded: LineSelection = { anchor: 1, focus: 2 }
