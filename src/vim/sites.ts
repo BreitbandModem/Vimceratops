@@ -64,6 +64,9 @@ export interface SitePolicy {
     id: string
     /** The DOM model is unusable here; native keys are the only channel. */
     keyOnly?: boolean
+    /** How long the page may take to apply a synthetic edit, in ms. Notion
+     * commits its edits on a later task, so its key handlers need a wait. */
+    settleMs?: number
     /** The newline `o`/`O` should insert here. Absent means the global
      * setting; `paragraph` keeps a site's Enter-splits-a-block behaviour. */
     openLineNewline?: OpenLineNewline
@@ -326,6 +329,9 @@ const ace: SitePolicy = {
 
 const notion: SitePolicy = {
     id: "notion",
+    // Notion applies synthetic keydown edits after the event returns, so
+    // openLine, break promotion, and deletes must wait for the commit.
+    settleMs: 80,
     // Notion keeps its own history; native execCommand never reaches it.
     keys: {
         undo: [{ key: "z", ctrlKey: true }],
@@ -357,6 +363,12 @@ export function sitePolicy(e: HTMLElement | null | undefined): SitePolicy | null
 
 export function siteKeyOnly(e: HTMLElement | null | undefined): boolean {
     return !!sitePolicy(e)?.keyOnly
+}
+
+/** Extra time the page may take to apply a synthetic edit. Zero for pages
+ * that act inside the keydown; Notion returns first and commits later. */
+export function siteSettleMs(e: HTMLElement | null | undefined): number {
+    return sitePolicy(e)?.settleMs ?? 0
 }
 
 function documentHost(e: HTMLElement): string {

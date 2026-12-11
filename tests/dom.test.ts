@@ -409,6 +409,27 @@ describe("line break bounds", () => {
         expect(lineBreakBounds(line, "before")).toBeNull()
         expect(lineBreakBounds(line, "after")).toBeNull()
     })
+
+    test("finds a literal newline in a text node", () => {
+        const e = editor("<p>one\ntwo</p>")
+        const text = e.querySelector("p").firstChild
+        const [first, second] = editorLines(e)
+        expect(first.text).toBe("one")
+        expect(second.text).toBe("two")
+        expect(lineBreakBounds(first, "after")).toEqual([[text, 3], [text, 4]])
+        expect(lineBreakBounds(second, "before")).toEqual([[text, 3], [text, 4]])
+    })
+
+    test("treats Notion's sentinel as an invisible trailing line", () => {
+        const e = editor("<p>one\n\u200b</p>")
+        const text = e.querySelector("p").firstChild
+        const lines = editorLines(e)
+        expect(lines.map(line => [line.text, line.blank]))
+            .toEqual([["one", false], ["", true]])
+        expect(lineBreakBounds(lines[1], "before"))
+            .toEqual([[text, 3], [text, 4]])
+        expect(lineContentStart(lines[1])).toEqual([text, 4])
+    })
 })
 
 describe("lineCaretAt", () => {
@@ -419,6 +440,16 @@ describe("lineCaretAt", () => {
         expect(at?.lines.map(line => line.text)).toEqual(["ab", ""])
         expect(at?.index).toBe(1)
         expect(at?.offset).toBe(3)
+    })
+
+    test("skips Notion's zero-width sentinel in the text model", () => {
+        const e = editor("<p>one\n\u200b</p>")
+        const text = e.querySelector("p").firstChild
+        caretAt(text, 4)
+        const at = lineCaretAt(e)
+        expect(at?.lines.map(line => line.text)).toEqual(["one", ""])
+        expect(at?.index).toBe(1)
+        expect(at?.offset).toBe(4)
     })
 
     test("falls back to the editable leaf's direct text", () => {

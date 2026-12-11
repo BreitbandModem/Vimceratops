@@ -105,4 +105,36 @@ describe("promoting an empty soft line on Enter", () => {
             blockLines(child).map(line => line.text)))
             .toEqual([["one"], [""]])
     })
+
+    test("recognises Notion's literal newline and sentinel", () => {
+        const editor = rich("<p>one\n\u200b</p>")
+        caretAt(editor.querySelector("p").firstChild, 4)
+        expect(canPromoteSoftLine(editor)).toBe(true)
+        const leading = rich("<p>\n\u200bone</p>")
+        caretAt(leading.querySelector("p").firstChild, 1)
+        expect(canPromoteSoftLine(leading)).toBe(true)
+    })
+
+    test("Enter splits Notion's trailing soft line without a blank line", async () => {
+        const editor = rich("<p>one\n\u200b</p>")
+        caretAt(editor.querySelector("p").firstChild, 4)
+        handleKeys(editor)
+        await expect(promoteSoftLine(editor)).resolves.toBe(true)
+        expect([...editor.children].map(child =>
+            blockLines(child).map(line => line.text)))
+            .toEqual([["one"], [""]])
+    })
+
+    test("Enter splits Notion's leading soft line above", async () => {
+        const editor = rich("<p>\n\u200bone</p>")
+        caretAt(editor.querySelector("p").firstChild, 1)
+        handleKeys(editor)
+        await expect(promoteSoftLine(editor)).resolves.toBe(true)
+        expect([...editor.children].map(child =>
+            blockLines(child).map(line => line.text)))
+            .toEqual([[""], ["one"]])
+        // O's opened line is the empty block above the pushed-down text.
+        expect(editor.children[0].contains(document.getSelection().focusNode))
+            .toBe(true)
+    })
 })

@@ -339,7 +339,7 @@ function codeSpanAfterCaret(e: HTMLElement): HTMLElement | null {
     const segments = buildBlockText(model.block).segments
     for (const code of model.block.querySelectorAll("code, tt, span.code")) {
         if (!isCodeSpan(code) || !e.contains(code)) continue
-        const start = segments.find(segment => !segment.isBr && code.contains(segment.node))
+        const start = segments.find(segment => !segment.isBreak && code.contains(segment.node))
         if (!start) continue
         if (model.textOffset <= start.start && start.start < lineEnd) return code
     }
@@ -920,7 +920,7 @@ function selectedAtom(e: HTMLElement, range: Range): HTMLElement | null {
                 const value = buildBlockText(atom).text
                 if (/[\s"]/.test(value)) return atom
                 const segments = buildBlockText(atom).segments
-                    .filter(segment => !segment.isBr && segment.length > 0)
+                    .filter(segment => !segment.isBreak && segment.length > 0)
                 const first = segments[0]
                 const last = segments[segments.length - 1]
                 if (!first || !last) return null

@@ -19,7 +19,8 @@ import {
     lineContentStart,
     previousLineBlock,
 } from "./dom"
-import { openLineNewlineFor, siteKeyOnly } from "./sites"
+import { openLineNewlineFor, siteKeyOnly, siteLineBlocks, siteSettleMs } from "./sites"
+import { waitForEdit } from "./put"
 
 function pageTurn(): Promise<void> {
     return new Promise<void>(resolve => setTimeout(resolve, 0))
@@ -72,13 +73,10 @@ function blankBreakRange(range: Range): boolean {
 
 /** Split the block at the caret with the page's own Enter. Pages that ignore
  * synthetic keys get the browser's paragraph command, as openLine does. */
-async function splitBlockAtCaret(e: HTMLElement): Promise<boolean> {
+async function splitBlockAtCaret(e: HTMLElement, settleMs: number): Promise<boolean> {
     const html = e.innerHTML
     const cancelled = dispatchSyntheticKey(e, { key: "Enter" })
-    await pageTurn()
-    // A canceling handler may apply its edit on the next page turn.
-    if (cancelled && e.innerHTML === html) await pageTurn()
-    if (e.innerHTML !== html) return true
+    if (await waitForEdit(e, html, cancelled, settleMs)) return true
     // The page canceled the key: it owns the result even if it renders later.
     if (cancelled) return true
     // A framework such as Slate renders the split on a later task.
@@ -90,19 +88,31 @@ async function splitBlockAtCaret(e: HTMLElement): Promise<boolean> {
 
 /** After O's blank line becomes a block boundary, the page usually leaves
  * the caret on the pushed-down text. Move it into the empty block above,
- * where the opened line belongs. */
+ * where the opened line belongs. A multi-root page such as Notion puts the
+ * new block beside the old leaf, outside the target element, so use its
+ * whole line list when the policy has one. */
 function caretToBlockAbove(e: HTMLElement): boolean {
+    const selection = e.ownerDocument.getSelection()
+    const focus = selection?.focusNode
+    if (!selection || !focus) return false
+    const moved = (leaf: HTMLElement): boolean => {
+        if (!blockIsEmpty(leaf)) return false
+        const line = blockLines(leaf)[0]
+        if (!line) return false
+        const [node, offset] = lineContentStart(line)
+        selection.setBaseAndExtent(node, offset, node, offset)
+        return true
+    }
+    const leaves = siteLineBlocks(e)
+    if (leaves) {
+        const index = leaves.findIndex(leaf =>
+            leaf === focus || leaf.contains(focus))
+        return index > 0 ? moved(leaves[index - 1]) : false
+    }
     const block = caretBlock(e)
     if (!block) return false
     const previous = previousLineBlock(e, block)
-    if (!previous || !blockIsEmpty(previous)) return false
-    const line = blockLines(previous)[0]
-    if (!line) return false
-    const [node, offset] = lineContentStart(line)
-    const selection = e.ownerDocument.getSelection()
-    if (!selection) return false
-    selection.setBaseAndExtent(node, offset, node, offset)
-    return true
+    return previous ? moved(previous) : false
 }
 
 /** Turn the empty soft line at the caret into a block boundary: remove the
@@ -130,13 +140,29 @@ export async function promoteSoftLine(e: HTMLElement): Promise<boolean> {
     range.setEnd(bounds[1][0], bounds[1][1])
     // Never remove text: the promotion only owns a blank line's break.
     if (!blankBreakRange(range)) return false
+    const settleMs = siteSettleMs(e)
+    const html = e.innerHTML
     selection.removeAllRanges()
     selection.addRange(range)
-    const deleted = await deleteRichSelection(e,
-        () => e.ownerDocument.execCommand("delete"))
-    if (!deleted) return false
+    let deleted = await deleteRichSelection(e,
+        () => e.ownerDocument.execCommand("delete"), settleMs)
+    if (e.innerHTML === html) {
+        // The page ignored the selected range (Notion keeps its own model):
+        // a native Backspace at the line start joins the lines. A collapsed
+        // delete is the last channel that mutates the DOM directly.
+        const [node, offset] = bounds[1]
+        selection.setBaseAndExtent(node, offset, node, offset)
+        if (dispatchSyntheticKey(e, "Backspace"))
+            deleted = await waitForEdit(e, html, true, settleMs)
+        if (e.innerHTML === html) {
+            const before = e.innerHTML
+            e.ownerDocument.execCommand("delete")
+            deleted = deleted || e.innerHTML !== before
+        }
+        if (e.innerHTML === html) return false
+    }
     await pageTurn()
-    const split = await splitBlockAtCaret(e)
+    const split = await splitBlockAtCaret(e, settleMs)
     // The opened line is above the pushed-down text when O left the caret on
     // that text, or when the blank soft line is the block's leading line.
     const above = target.after || line.firstInBlock

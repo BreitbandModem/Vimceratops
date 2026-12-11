@@ -36,6 +36,7 @@ import {
 import { runHostAction } from "./host_action"
 import { isTextInput } from "./editor_utils"
 import { isEditorBlockableKey } from "./vim/modes"
+import { dispatchSyntheticKey } from "./vim/dom"
 import { canPromoteSoftLine, promoteSoftLine } from "./vim/soft_line"
 import {
     applyStored,
@@ -455,7 +456,12 @@ function onKeyDown(event: KeyboardEvent): void {
             canPromoteSoftLine(target)
         ) {
             swallow(event)
-            void promoteSoftLine(target)
+            void promoteSoftLine(target).then(promoted => {
+                // Never lose the key: if the promotion could not act, hand
+                // the page a plain Enter instead of swallowing it silently.
+                if (!promoted && target.isConnected)
+                    dispatchSyntheticKey(target, { key: "Enter" })
+            })
         }
         return
     }

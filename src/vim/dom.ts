@@ -42,6 +42,12 @@ export function isInvisibleText(node: Text): boolean {
     return /^[\u200b\u2060]+$/.test(node.textContent)
 }
 
+/** Zero-width sentinels that an editor manages inside a larger text node.
+ * Notion keeps one after a soft line break; ProseMirror uses a whole node. */
+function isInvisibleChar(char: string): boolean {
+    return char === "\u200b" || char === "\u2060"
+}
+
 /** The leaf blocks of an editor, ignoring non-editable chrome. A pill bar
  * can put `contenteditable="false"` containers inside the only block; those
  * must not become leaves, or the caret's real block disappears. Leaves are
@@ -268,13 +274,14 @@ function pointAfterBreak(block: HTMLElement, offset: number): [Node, number] {
     const segment = segments.find(s =>
         offset >= s.start && offset < s.start + s.length)
     if (!segment) return blockBoundary(block, true)
-    if (segment.isBr) {
+    if (segment.isBreak) {
+        if (!segment.isBr) return [segment.node, segment.offset + 1]
         const parent = segment.node.parentNode
         if (!parent) return blockBoundary(block, true)
         const index = Array.prototype.indexOf.call(parent.childNodes, segment.node)
         return index < 0 ? blockBoundary(block, true) : [parent, index + 1]
     }
-    return [segment.node, offset - segment.start + 1]
+    return [segment.node, segment.offset + offset - segment.start + 1]
 }
 
 /** The DOM point at the start of a line's visible content. A line that
@@ -305,9 +312,13 @@ export function lineBreakBounds(
     if (offset < 0) return null
     const { segments } = buildBlockText(line.block)
     const segment = segments.find(candidate =>
-        candidate.isBr && candidate.start === offset)
-    const parent = segment?.node.parentNode
-    if (!segment || !parent) return null
+        candidate.isBreak && candidate.start === offset)
+    if (!segment) return null
+    if (!segment.isBr)
+        return [[segment.node, segment.offset],
+            [segment.node, segment.offset + 1]]
+    const parent = segment.node.parentNode
+    if (!parent) return null
     const index = Array.prototype.indexOf.call(parent.childNodes, segment.node)
     if (index < 0) return null
     return [[parent, index], [parent, index + 1]]
@@ -321,10 +332,11 @@ export function lineTextStart(line: EditorLine): [Node, number] {
     if (line.start !== line.end) {
         const { segments } = buildBlockText(line.block)
         const segment = segments.find(candidate =>
-            !candidate.isBr &&
+            !candidate.isBreak &&
             candidate.start <= line.start &&
             line.start < candidate.start + candidate.length)
-        if (segment) return [segment.node, line.start - segment.start]
+        if (segment)
+            return [segment.node, segment.offset + line.start - segment.start]
     }
     return lineContentStart(line)
 }
@@ -337,8 +349,9 @@ export function lineTextEnd(line: EditorLine): [Node, number] {
         let end: [Node, number] | null = null
         for (const segment of segments) {
             if (segment.start >= line.end) break
-            if (segment.isBr) continue
-            end = [segment.node, Math.min(line.end - segment.start, segment.length)]
+            if (segment.isBreak) continue
+            end = [segment.node, segment.offset +
+                Math.min(line.end - segment.start, segment.length)]
             if (segment.start + segment.length >= line.end) break
         }
         if (end) return end
@@ -479,7 +492,12 @@ export interface BlockSegment {
     node: Node
     start: number
     length: number
+    /** A break: a `<br>` element or a literal `\n` in a text node. */
+    isBreak: boolean
+    /** The break is a `<br>` element rather than a newline character. */
     isBr: boolean
+    /** Node-local offset of the segment's first character (text nodes). */
+    offset: number
     /** Skipped non-editable or invisible content precedes this segment, so
      * a text offset on the boundary belongs to the preceding text node. */
     gapBefore?: boolean
@@ -506,6 +524,71 @@ export function buildBlockText(
     let caretTextOffset = -1
     let length = 0
     let gap = false
+    /** Walk a text node: literal newlines are hard breaks (Notion stores a
+     * soft line that way), and editor-managed zero-width sentinels are
+     * invisible. Both need their own mapping to DOM offsets. */
+    const walkText = (text: Text) => {
+        const data = text.textContent ?? ""
+        // An empty text node is not invisible content: it keeps a trailing
+        // <br> from being dropped, matching editors that leave one behind
+        // when they split a text node at a soft break.
+        if (!data.length) {
+            if (caret && caret.node === text) caretTextOffset = length
+            segments.push({
+                node: text, start: length, length: 0,
+                isBreak: false, isBr: false, offset: 0,
+                gapBefore: gap,
+            })
+            gap = false
+            return
+        }
+        const base = length
+        const caretOffset = caret && caret.node === text ? caret.offset : -1
+        let local = 0
+        let runStart = -1
+        let runLength = 0
+        let runTextStart = 0
+        const flush = () => {
+            if (runStart < 0) return
+            segments.push({
+                node: text, start: base + runTextStart, length: runLength,
+                isBreak: false, isBr: false, offset: runStart,
+                gapBefore: gap,
+            })
+            gap = false
+            runStart = -1
+            runLength = 0
+        }
+        for (let index = 0; index < data.length; index++) {
+            if (index === caretOffset) caretTextOffset = base + local
+            const char = data[index]
+            if (char === "\n") {
+                flush()
+                segments.push({
+                    node: text, start: base + local, length: 1,
+                    isBreak: true, isBr: false, offset: index,
+                    gapBefore: gap,
+                })
+                gap = false
+                local += 1
+                continue
+            }
+            if (isInvisibleChar(char)) {
+                flush()
+                continue
+            }
+            if (runStart < 0) {
+                runStart = index
+                runTextStart = local
+            }
+            runLength += 1
+            local += 1
+        }
+        if (caretOffset >= 0 && caretOffset >= data.length)
+            caretTextOffset = base + local
+        flush()
+        length = base + local
+    }
     const walk = (node: Node) => {
         if (node.nodeType === Node.TEXT_NODE) {
             const text = node as Text
@@ -514,14 +597,7 @@ export function buildBlockText(
                 gap = true
                 return
             }
-            if (caret && node === caret.node)
-                caretTextOffset = length + Math.min(caret.offset, text.length)
-            segments.push({
-                node, start: length, length: text.length, isBr: false,
-                gapBefore: gap,
-            })
-            gap = false
-            length += text.length
+            walkText(text)
             return
         }
         if (node.nodeType === Node.ELEMENT_NODE) {
@@ -534,7 +610,8 @@ export function buildBlockText(
             if (element.nodeName === "BR") {
                 if (caret && node === caret.node) caretTextOffset = length
                 segments.push({
-                    node, start: length, length: 1, isBr: true,
+                    node, start: length, length: 1,
+                    isBreak: true, isBr: true, offset: 0,
                     gapBefore: gap,
                 })
                 gap = false
@@ -552,7 +629,8 @@ export function buildBlockText(
         }
     }
     walk(block)
-    // A single trailing <br> renders no line of its own.
+    // A single trailing <br> renders no line of its own; a trailing newline
+    // character does (Notion keeps the caret on that blank line).
     if (segments.length && segments[segments.length - 1].isBr) {
         segments.pop()
         length -= 1
@@ -560,7 +638,10 @@ export function buildBlockText(
     if (caretTextOffset > length) caretTextOffset = length
     let text = ""
     for (const segment of segments)
-        text += segment.isBr ? "\n" : (segment.node as Text).textContent
+        text += segment.isBreak
+            ? "\n"
+            : (segment.node as Text).data.slice(
+                segment.offset, segment.offset + segment.length)
     return { text, segments, caretTextOffset }
 }
 
@@ -643,17 +724,20 @@ export function blockPointToDom(block: HTMLElement, offset: number): [Node, numb
         const first = segments[0]
         // A leading break starts the block's blank first line; the point at
         // offset zero is before it, not at the first text node after it.
-        return !first || first.isBr ? [block, 0] : [first.node, 0]
+        return !first || first.isBreak ? [block, 0] : [first.node, first.offset]
     }
     if (offset >= text.length) {
         const last = segments[segments.length - 1]
-        if (last && !last.isBr) return [last.node, last.length]
+        if (last && !last.isBreak)
+            return [last.node, last.offset + last.length]
         return blockBoundary(block, true)
     }
     for (let index = 0; index < segments.length; index++) {
         const segment = segments[index]
-        if (segment.isBr) {
+        if (segment.isBreak) {
             if (offset < segment.start + segment.length) {
+                if (!segment.isBr)
+                    return [segment.node, segment.offset]
                 const parent = segment.node.parentNode
                 return [parent, Array.prototype.indexOf.call(parent.childNodes, segment.node)]
             }
@@ -661,12 +745,12 @@ export function blockPointToDom(block: HTMLElement, offset: number): [Node, numb
         }
         const end = segment.start + segment.length
         if (offset < end)
-            return [segment.node, offset - segment.start]
+            return [segment.node, segment.offset + offset - segment.start]
         // A boundary followed by skipped chrome belongs to the preceding
         // text, so a selection ending on a pill's last character does not
         // swallow the pill's remove control.
         if (offset === end && segments[index + 1]?.gapBefore)
-            return [segment.node, segment.length]
+            return [segment.node, segment.offset + segment.length]
     }
     return blockBoundary(block, true)
 }
@@ -1294,6 +1378,7 @@ export async function dispatchSyntheticInsert(
 export function deleteRichSelection(
     e: HTMLElement,
     native: () => boolean,
+    settleMs = 0,
 ): Promise<boolean> {
     return (async () => {
         const selection = e.ownerDocument.getSelection()
@@ -1308,9 +1393,12 @@ export function deleteRichSelection(
         // that case (the page said it handled the key) wait for a change and
         // fall through to the next channel if none arrives. Unconsumed keys
         // keep the original one-turn path, where the native command works.
+        // A page with a settle window (Notion) commits on a later task, so
+        // keep waiting for it before trying the next channel.
         const waitForChange = async (): Promise<boolean> => {
             if (e.innerHTML !== html) return true
-            for (let attempt = 0; attempt < 5; attempt++) {
+            const deadline = Date.now() + settleMs
+            for (let attempt = 0; attempt < 5 || Date.now() < deadline; attempt++) {
                 await new Promise<void>(resolve => setTimeout(resolve, 2))
                 if (e.innerHTML !== html) return true
             }

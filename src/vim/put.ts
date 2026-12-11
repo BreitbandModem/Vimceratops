@@ -21,7 +21,7 @@ import {
     previousLineBlock,
     unitContentEnd,
 } from "./dom"
-import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteOpenLine } from "./sites"
+import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteOpenLine, siteSettleMs } from "./sites"
 
 /** Insert through the site's write channel when it has one, otherwise the
  * browser's native editing command. A Level 2 editor that refuses the
@@ -145,6 +145,28 @@ function openedLine(caret: EditorLineCaret, before: boolean): boolean {
     return before && caret.index > 0 && !!caret.lines[caret.index - 1]?.blank
 }
 
+/** Wait for the page to render the effect of a synthetic edit. A canceling
+ * handler may commit on a later task; a site with a settle window (Notion)
+ * gets that long to mutate the DOM. Other pages keep the original one- or
+ * two-page-turn check so plain contenteditables never wait. */
+export async function waitForEdit(
+    e: HTMLElement,
+    html: string,
+    cancelled: boolean,
+    settleMs: number,
+): Promise<boolean> {
+    const pageTurn = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+    if (cancelled && settleMs > 0) {
+        const deadline = Date.now() + settleMs
+        while (e.innerHTML === html && Date.now() < deadline)
+            await new Promise<void>(resolve => setTimeout(resolve, 4))
+        return e.innerHTML !== html
+    }
+    await pageTurn()
+    if (cancelled && e.innerHTML === html) await pageTurn()
+    return e.innerHTML !== html
+}
+
 function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
     if (!e) return false
     if (e.isContentEditable) {
@@ -201,11 +223,9 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
             const at = editorLineAtCaret(e)
             const beforeLines = at?.lines ?? null
             const html = e.innerHTML
+            const settleMs = siteSettleMs(e)
             const cancelled = dispatchSyntheticKey(e, openLineKeyFor(e))
-            await pageTurn()
-            // A canceling handler may apply its edit on the next page turn.
-            if (cancelled && e.innerHTML === html) await pageTurn()
-            const changed = e.innerHTML !== html
+            const changed = await waitForEdit(e, html, cancelled, settleMs)
             const afterLines = editorLines(e)
             // A send or a clear removes the editor's text; opening a line
             // only adds one. Never mistake a send for an opened line.
@@ -220,9 +240,11 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
             if ((cancelled || changed) && beforeLines && after &&
                 afterLines.length === beforeLines.length + 1 &&
                 openedLine(after, before)) {
-                if (before && !after.lines[after.index].blank) {
+                if (before && after.index > 0 && after.lines[after.index - 1].blank) {
                     // The page left the caret with the pushed-down text; the
-                    // opened line is immediately above it.
+                    // opened line is immediately above it. Both lines are
+                    // blank when the block itself was empty, so this also
+                    // moves O's caret off the line below.
                     const [node, offset] = lineContentStart(after.lines[after.index - 1])
                     selection.setBaseAndExtent(node, offset, node, offset)
                     await pageTurn()

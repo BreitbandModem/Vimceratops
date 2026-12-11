@@ -199,6 +199,119 @@ const blocksPage = `<!doctype html><body>
 </script>
 </body>`
 
+/** A Notion-shaped soft-break page. Real Notion stores a soft line break as
+ * a literal "\n" plus a zero-width sentinel in one text node (not a <br>),
+ * and commits synthetic keydown edits on a later task. Enter at the caret
+ * splits the block, above when the caret is at its visible start. */
+function notionSoftPage(leafContent: string): string {
+    return `<!doctype html><body>
+        <div id="blocks">
+        <div data-block-id="a" class="notion-selectable">
+            <div contenteditable="true" data-content-editable-leaf="true" id="leaf">${leafContent}</div>
+        </div>
+        </div>
+        <script>
+        (() => {
+            const leafOf = block => block.querySelector('[data-content-editable-leaf="true"]')
+            const blocks = () => [...document.querySelectorAll("[data-block-id]")]
+            const setCaret = (node, offset) => {
+                const range = document.createRange()
+                range.setStart(node, offset)
+                range.collapse(true)
+                const selection = getSelection()
+                selection.removeAllRanges()
+                selection.addRange(range)
+            }
+            const caretLeaf = () => {
+                const selection = getSelection()
+                const node = selection.focusNode
+                const element = node?.nodeType === 3 ? node.parentElement : node
+                return element?.closest?.('[data-content-editable-leaf="true"]')
+            }
+            const textNodeOf = leaf => {
+                const selection = getSelection()
+                const node = selection.focusNode
+                if (node?.nodeType === 3 && leaf.contains(node)) return node
+                const created = document.createTextNode("")
+                leaf.textContent = ""
+                leaf.append(created)
+                return created
+            }
+            let blockCount = 0
+            const createBlock = () => {
+                const block = document.createElement("div")
+                block.dataset.blockId = blockCount++ ? "b" + blockCount : "b"
+                block.className = "notion-selectable"
+                const leaf = document.createElement("div")
+                leaf.contentEditable = "true"
+                leaf.dataset.contentEditableLeaf = "true"
+                block.append(leaf)
+                return { block, leaf }
+            }
+            window.blockTexts = () => blocks().map(block =>
+                leafOf(block).textContent.replace(/[\\u200b\\u2060]/g, ""))
+            window.caretBlockId = () => {
+                const selection = getSelection()
+                const element = selection.focusNode?.nodeType === 3
+                    ? selection.focusNode.parentElement
+                    : selection.focusNode
+                return element?.closest?.("[data-block-id]")?.dataset.blockId ?? null
+            }
+            const insertSoftBreak = () => {
+                const selection = getSelection()
+                const leaf = caretLeaf()
+                if (!leaf) return
+                const node = textNodeOf(leaf)
+                const offset = selection.focusNode === node
+                    ? Math.min(selection.focusOffset, node.length)
+                    : node.length
+                node.insertData(offset, "\\n\\u200b")
+                setCaret(node, offset + 1)
+                window.shiftCount = (window.shiftCount || 0) + 1
+            }
+            const splitAtCaret = () => {
+                const selection = getSelection()
+                const leaf = caretLeaf()
+                if (!leaf) return
+                const node = selection.focusNode
+                const offset = selection.focusOffset
+                const block = leaf.closest("[data-block-id]")
+                const created = createBlock()
+                if (node?.nodeType === 3 && leaf.contains(node)) {
+                    const before = node.data.slice(0, offset)
+                    const after = node.data.slice(offset)
+                    const atStart = !before.replace(/[\\u200b\\u2060]/g, "")
+                    if (atStart) {
+                        block.before(created.block)
+                    } else {
+                        block.after(created.block)
+                        node.data = before
+                        created.leaf.textContent = after
+                    }
+                } else {
+                    // An element-level caret in an empty block opens above.
+                    block.before(created.block)
+                }
+                created.leaf.focus()
+                setCaret(created.leaf, 0)
+                window.enterCount = (window.enterCount || 0) + 1
+            }
+            document.addEventListener("keydown", event => {
+                if (event.key === "Backspace") {
+                    event.preventDefault()
+                    getSelection().deleteFromDocument()
+                    return
+                }
+                if (event.key !== "Enter") return
+                event.preventDefault()
+                setTimeout(event.shiftKey ? insertSoftBreak : splitAtCaret, 20)
+            })
+            window.ready = true
+        })()
+        </script>
+        </body>`
+}
+
 const pages = new EditorPages({
     "/docs": `<!doctype html><body>
         <iframe id="eventtarget" class="docs-texteventtarget-iframe"
@@ -214,72 +327,8 @@ const pages = new EditorPages({
         <script>window.ready = true</script>
         </body>`,
     "/blocks": blocksPage,
-    "/notion-soft": `<!doctype html><body>
-        <div id="blocks">
-        <div data-block-id="a" class="notion-selectable">
-            <div contenteditable="true" data-content-editable-leaf="true" id="leaf">one</div>
-        </div>
-        </div>
-        <script>
-        (() => {
-            const leaf = document.getElementById("leaf")
-            const leafOf = block => block.querySelector('[data-content-editable-leaf="true"]')
-            const blocks = () => [...document.querySelectorAll("[data-block-id]")]
-            const setCaret = (node, offset) => {
-                const range = document.createRange()
-                range.setStart(node, offset)
-                range.collapse(true)
-                const selection = getSelection()
-                selection.removeAllRanges()
-                selection.addRange(range)
-            }
-            window.blockTexts = () => blocks().map(block => leafOf(block).textContent)
-            window.caretBlockId = () => {
-                const selection = getSelection()
-                const element = selection.focusNode?.nodeType === 3
-                    ? selection.focusNode.parentElement
-                    : selection.focusNode
-                return element?.closest?.("[data-block-id]")?.dataset.blockId ?? null
-            }
-            document.addEventListener("keydown", event => {
-                if (event.key === "Backspace") {
-                    event.preventDefault()
-                    getSelection().deleteFromDocument()
-                    return
-                }
-                if (event.key !== "Enter") return
-                event.preventDefault()
-                if (event.shiftKey) {
-                    // Model Notion re-rendering a line wrapper around the text
-                    // and a soft break; the caret ends in the leaf's direct text.
-                    const text = leaf.textContent
-                    leaf.textContent = ""
-                    const line = document.createElement("div")
-                    line.className = "notion-line"
-                    line.textContent = text
-                    leaf.append(line, document.createElement("br"), document.createElement("br"))
-                    setCaret(leaf, 2)
-                    window.shiftCount = (window.shiftCount || 0) + 1
-                    return
-                }
-                // Enter creates the next paragraph block below.
-                const block = leaf.closest("[data-block-id]")
-                const next = document.createElement("div")
-                next.dataset.blockId = "b"
-                next.className = "notion-selectable"
-                const nextLeaf = document.createElement("div")
-                nextLeaf.contentEditable = "true"
-                nextLeaf.dataset.contentEditableLeaf = "true"
-                next.append(nextLeaf)
-                block.after(next)
-                nextLeaf.focus()
-                setCaret(nextLeaf, 0)
-                window.enterCount = (window.enterCount || 0) + 1
-            })
-            window.ready = true
-        })()
-        </script>
-        </body>`,
+    "/notion-soft": notionSoftPage("one"),
+    "/notion-soft-empty": notionSoftPage(""),
     "/async-history": `<!doctype html><body>
         <div data-block-id="a" class="notion-selectable">
             <div contenteditable="true" data-content-editable-leaf="true"
@@ -608,6 +657,59 @@ test("Notion-like soft o promotes the empty line to the next paragraph", async (
     expect(await session.execute<string | null>("return window.caretBlockId()"))
         .toBe("b")
     expect(await session.execute<number>("return window.shiftCount || 0")).toBe(1)
+})
+
+test("Notion-like soft O promotes the empty line above", async () => {
+    await session.config({ O: "vim.open_above" })
+    await session.driver.get(pages.url("/notion-soft"))
+    await session.waitFor("the Notion soft page", async () =>
+        session.execute<boolean>("return Boolean(window.ready)"))
+    await session.execute(`
+        const leaf = document.getElementById("leaf")
+        leaf.focus()
+        const text = leaf.firstChild
+        getSelection().setBaseAndExtent(text, 0, text, 0)
+        return true
+    `)
+    await session.press(Key.F8)
+    await session.waitForMode("input")
+    await session.press("O")
+    await session.waitForMode("insert")
+    await session.press(Key.ENTER)
+    await session.waitFor("the paragraph block above", async () =>
+        (await session.execute<number>("return window.enterCount || 0")) === 1)
+    await session.press("NEW")
+    await session.waitFor("the new paragraph above", async () =>
+        JSON.stringify(await session.execute<string[]>("return window.blockTexts()"))
+            === JSON.stringify(["NEW", "one"]))
+    expect(await session.execute<string | null>("return window.caretBlockId()"))
+        .toBe("b")
+})
+
+test("Notion-like O on an empty block enters insert and opens above", async () => {
+    await session.config({ O: "vim.open_above" })
+    await session.driver.get(pages.url("/notion-soft-empty"))
+    await session.waitFor("the Notion soft page", async () =>
+        session.execute<boolean>("return Boolean(window.ready)"))
+    await session.execute(`
+        const leaf = document.getElementById("leaf")
+        leaf.focus()
+        getSelection().setBaseAndExtent(leaf, 0, leaf, 0)
+        return true
+    `)
+    await session.press(Key.F8)
+    await session.waitForMode("input")
+    await session.press("O")
+    await session.waitForMode("insert")
+    await session.press(Key.ENTER)
+    await session.waitFor("the empty block above", async () =>
+        (await session.execute<number>("return window.enterCount || 0")) === 1)
+    await session.press("NEW")
+    await session.waitFor("the new paragraph above the empty one", async () =>
+        JSON.stringify(await session.execute<string[]>("return window.blockTexts()"))
+            === JSON.stringify(["NEW", ""]))
+    expect(await session.execute<string | null>("return window.caretBlockId()"))
+        .toBe("b")
 })
 
 test("Notion-like wrapped lines move inside the block before crossing", async () => {
