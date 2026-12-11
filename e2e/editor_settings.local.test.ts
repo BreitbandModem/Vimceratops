@@ -16,6 +16,18 @@ const pages = new EditorPages({
         <input id="card" name="cc-number" value="1234">
         <input id="pw" type="password" value="secret">
         </body>`,
+    "/keycast": `<!doctype html>
+        <body>
+        <textarea id="editor" rows="8" style="width: 420px">alpha beta</textarea>
+        </body>`,
+    "/frame": `<!doctype html>
+        <body>
+        <iframe id="frame" src="/inside" style="width: 520px; height: 240px; border: 1px solid #ccc"></iframe>
+        </body>`,
+    "/inside": `<!doctype html>
+        <body style="margin: 8px">
+        <textarea id="editor" rows="7" style="width: 420px">alpha beta</textarea>
+        </body>`,
 })
 
 let session: EditorSession
@@ -64,6 +76,28 @@ const badge = () =>
             computedTop: style.top,
             className: element.className,
             opacity: element.style.opacity,
+        }
+    `)
+
+const keycast = () =>
+    session.execute<{
+        display: string
+        keys: string[]
+        action: string
+        rect: { left: number; top: number; right: number; bottom: number }
+        editor: { left: number; top: number; right: number; bottom: number }
+    } | null>(`
+        const element = document.getElementById("vimceratops-keycast")
+        const editor = document.getElementById("editor")
+        if (!element) return null
+        const hover = element.getBoundingClientRect()
+        const field = editor ? editor.getBoundingClientRect() : null
+        return {
+            display: getComputedStyle(element).display,
+            keys: [...element.querySelectorAll(".vimceratops-keycast-key")].map(key => key.textContent),
+            action: element.querySelector(".vimceratops-keycast-action")?.textContent ?? "",
+            rect: { left: hover.left, top: hover.top, right: hover.right, bottom: hover.bottom },
+            editor: field && { left: field.left, top: field.top, right: field.right, bottom: field.bottom },
         }
     `)
 
@@ -295,6 +329,95 @@ test("the badge hides while hovered", async () => {
     await session.waitFor(
         "the badge to reappear after hover",
         async () => (await badge())?.opacity === "",
+    )
+})
+
+test("the keycast shows keys and actions outside insert mode", async () => {
+    await session.config({ x: "vim.delete_under_caret" })
+    await session.settings({ keycastEnabled: true })
+    await session.open(pages.url("/keycast"), "editor")
+
+    // The HUD is created lazily on the first non-insert key.
+    expect((await keycast())?.display ?? "none").toBe("none")
+    await session.press("x")
+    await session.waitFor("the keycast to show the key", async () => {
+        const state = await keycast()
+        return state?.display === "flex" && state.keys.join("") === "x"
+    })
+    const shown = await keycast()
+    expect(shown).not.toBeNull()
+    if (!shown) return
+    expect(shown.action).toBe("delete character")
+    // The field is tall enough for the HUD to sit inside its corner.
+    expect(shown.rect.left).toBeGreaterThanOrEqual(shown.editor.left - 1)
+    expect(shown.rect.top).toBeGreaterThanOrEqual(shown.editor.top - 1)
+    expect(shown.rect.right).toBeLessThanOrEqual(shown.editor.right + 1)
+    expect(shown.rect.bottom).toBeLessThanOrEqual(shown.editor.bottom + 1)
+
+    await session.pressWithPause(["d", "d"])
+    await session.waitFor(
+        "the keycast to label the operator",
+        async () => (await keycast())?.action === "delete line",
+    )
+
+    await session.press("i")
+    await session.waitForMode("insert")
+    await session.waitFor(
+        "the keycast to hide in insert mode",
+        async () => (await keycast())?.display === "none",
+    )
+})
+
+test("the keycast follows an editor inside a frame", async () => {
+    await session.config({ x: "vim.delete_under_caret" })
+    await session.settings({ keycastEnabled: true })
+    await session.driver.get(pages.url("/frame"))
+    await session.waitFor("the test config to apply", async () =>
+        session.execute<boolean>(
+            'return document.documentElement.dataset.vimceratopsTestReady === "1"',
+        ),
+    )
+
+    await session.driver.switchTo().frame(
+        await session.driver.findElement(By.id("frame")),
+    )
+    await session.driver.findElement(By.id("editor")).click()
+    await session.press(Key.F8)
+    await session.waitForMode("input")
+    await session.press("x")
+
+    await session.driver.switchTo().defaultContent()
+    await session.waitFor(
+        "the top frame to receive the keycast",
+        async () => (await keycast())?.display === "flex",
+    )
+    const shown = await keycast()
+    expect(shown?.keys.join("")).toBe("x")
+    expect(shown?.action).toBe("delete character")
+
+    const frame = await session.execute<{
+        left: number
+        top: number
+        right: number
+        bottom: number
+    }>(`
+        const rect = document.getElementById("frame").getBoundingClientRect()
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+    `)
+    expect(shown?.rect.left).toBeGreaterThanOrEqual(frame.left - 1)
+    expect(shown?.rect.top).toBeGreaterThanOrEqual(frame.top - 1)
+    expect(shown?.rect.right).toBeLessThanOrEqual(frame.right + 1)
+    expect(shown?.rect.bottom).toBeLessThanOrEqual(frame.bottom + 1)
+
+    await session.driver.switchTo().frame(
+        await session.driver.findElement(By.id("frame")),
+    )
+    await session.press("i")
+    await session.waitForMode("insert")
+    await session.driver.switchTo().defaultContent()
+    await session.waitFor(
+        "the keycast to hide when the frame enters insert mode",
+        async () => (await keycast())?.display === "none",
     )
 })
 
@@ -593,9 +716,21 @@ test("the options page saves settings", async () => {
             'return document.getElementById("colour-normal").value',
         ),
     ).toBe("#1e66f5")
+    // The chip repaints through its input listener, keeping its badge label.
+    expect(
+        await session.execute<string>(
+            'return document.getElementById("colour-normal").nextElementSibling?.textContent ?? ""',
+        ),
+    ).toContain("VIM NORMAL")
     expect(
         await session.execute<boolean>(
             'return document.getElementById("enabled").checked',
+        ),
+    ).toBe(false)
+    // Appearance reset also returns the keycast toggle to its off default.
+    expect(
+        await session.execute<boolean>(
+            'return document.getElementById("keycastEnabled").checked',
         ),
     ).toBe(false)
 
@@ -616,6 +751,7 @@ test("the options page saves settings", async () => {
 
     await session.execute(`
         document.getElementById("insertEscapeKey").value = "<C-c>"
+        document.getElementById("keycastEnabled").checked = true
         document.getElementById("settings").requestSubmit()
         return true
     `)
@@ -630,6 +766,7 @@ test("the options page saves settings", async () => {
         'return browser.storage.local.get("settings").then(result => result.settings)',
     )
     expect(stored.enabled).toBe(false)
+    expect(stored.keycastEnabled).toBe(true)
     expect(stored.sites).toEqual([{ pattern: "example.com", enabled: false }])
     expect(stored.keymaps.normal.H).toBe("vim.backward_word")
     expect(stored.keymaps.normal["%"]).toBe("")

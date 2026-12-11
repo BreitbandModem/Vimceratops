@@ -46,6 +46,7 @@ import {
     settingsReady,
 } from "./settings"
 import * as ui from "./ui"
+import * as keycast from "./keycast"
 import { isCommandlineElement } from "./commandline"
 import { IS_EMBEDDED, IS_OPTIONS, IS_PLAYGROUND } from "./frame"
 import { applyCustomCss, applyRingStyles } from "./style"
@@ -281,6 +282,7 @@ function activate(target: HTMLElement): void {
     active = true
     state.mode = "insert"
     state.suffix = ""
+    keycast.setActive(true)
     ui.setActive(true)
     log("activated", target)
     void refreshExternalBindings()
@@ -291,6 +293,7 @@ function deactivate(): void {
     active = false
     mouseDownEditor = null
     state.mode = "insert"
+    keycast.setActive(false)
     ui.setActive(false)
     resetPending()
     clearExternalBindings()
@@ -300,6 +303,7 @@ function release(): void {
     active = false
     mouseDownEditor = null
     state.mode = "insert"
+    keycast.setActive(false)
     ui.setActive(false)
     resetPending()
     clearExternalBindings()
@@ -369,6 +373,7 @@ function handleMappedKey(event: KeyboardEvent, key: Key, token: string): void {
     if (match.command) {
         swallow(event)
         const repeat = takeCount()
+        keycast.setAction(match.command)
         resetPending()
         void dispatchExstr(match.command, repeat)
         return
@@ -466,12 +471,17 @@ function onKeyDown(event: KeyboardEvent): void {
         return
     }
 
+    if (isModifierKey(event.key)) return
+
+    const key = keyFromEvent(event)
+    const token = tokenFor(key)
+    if (!event.repeat && token !== "Escape" && token !== "<C-[>")
+        keycast.record(token)
+
     if (state.mode === "char") {
         handleChar(event)
         return
     }
-
-    if (isModifierKey(event.key)) return
 
     if (state.mode === "normal" && isEscape(event)) {
         swallow(event)
@@ -480,8 +490,6 @@ function onKeyDown(event: KeyboardEvent): void {
         return
     }
 
-    const key = keyFromEvent(event)
-    const token = tokenFor(key)
     if (handleCount(event, token)) return
     handleMappedKey(event, key, token)
 

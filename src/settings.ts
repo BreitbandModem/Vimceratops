@@ -63,6 +63,8 @@ export interface Settings {
     badgeShowSuffix: boolean
     /** Draw a mode-coloured ring around the focused editor. */
     ringEnabled: boolean
+    /** Show the keys pressed outside insert mode in a small overlay. */
+    keycastEnabled: boolean
     /** A user stylesheet injected into enabled pages. Empty means off. */
     customCss: string
     /** Log activation, release and mode transitions to the console. */
@@ -85,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
     badgeColours: {},
     badgeShowSuffix: true,
     ringEnabled: true,
+    keycastEnabled: false,
     customCss: "",
     debug: false,
     keymaps: {},
@@ -331,6 +334,7 @@ export function sanitizeSettings(value: unknown): Partial<Settings> {
         "badgeEnabled",
         "badgeShowSuffix",
         "ringEnabled",
+        "keycastEnabled",
         "debug",
     ] as const
     for (const key of booleans)

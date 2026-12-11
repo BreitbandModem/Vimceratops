@@ -15,6 +15,7 @@ import { settings } from "./settings"
 import { BADGE_COLOURS, BADGE_LABELS, textColourFor } from "./theme"
 import { IS_TOP } from "./frame"
 import { installHoverHide, refreshHover } from "./badge"
+import * as keycast from "./keycast"
 
 const TOP = IS_TOP
 const EXTERNAL_TTL = 2500
@@ -222,26 +223,33 @@ export function setActive(value: boolean): void {
 }
 
 export function render(): void {
-    if (!TOP) {
-        // The child frame has no visible badge of its own, but it owns the
-        // ring for any editor it hosts: publish that locally, then mirror
-        // the state to the top frame for the badge.
-        syncFieldMode(active && focused ? state.mode : null)
-        publish()
-        return
+    try {
+        if (!TOP) {
+            // The child frame has no visible badge of its own, but it owns the
+            // ring for any editor it hosts: publish that locally, then mirror
+            // the state to the top frame for the badge.
+            syncFieldMode(active && focused ? state.mode : null)
+            publish()
+            return
+        }
+        // Keep the element in the DOM even while disabled: custom CSS must not
+        // be able to resurrect it, and the hidden node is what proves the
+        // inline `display: none !important` wins.
+        ensureBadge()
+        const fresh = external && Date.now() - external.at < EXTERNAL_TTL
+        const useExternal = !!fresh && (!active || !focused)
+        if (useExternal && external) {
+            paint(external.mode, external.suffix)
+            return
+        }
+        if (active && focused) {
+            paint(state.mode, state.suffix)
+            return
+        }
+        hide()
+    } finally {
+        keycast.render()
     }
-    if (settings.badgeEnabled) ensureBadge()
-    const fresh = external && Date.now() - external.at < EXTERNAL_TTL
-    const useExternal = !!fresh && (!active || !focused)
-    if (useExternal && external) {
-        paint(external.mode, external.suffix)
-        return
-    }
-    if (active && focused) {
-        paint(state.mode, state.suffix)
-        return
-    }
-    hide()
 }
 
 if (TOP) {

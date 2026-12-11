@@ -310,6 +310,18 @@ describe("ringEnabled", () => {
     })
 })
 
+describe("keycastEnabled", () => {
+    test("is off by default and accepts booleans only", () => {
+        expect(DEFAULT_SETTINGS.keycastEnabled).toBe(false)
+        expect(
+            sanitizeSettings({ keycastEnabled: true }).keycastEnabled,
+        ).toBe(true)
+        expect(
+            sanitizeSettings({ keycastEnabled: "yes" }).keycastEnabled,
+        ).toBeUndefined()
+    })
+})
+
 describe("customCss", () => {
     test("defaults to off", () => {
         expect(DEFAULT_SETTINGS.customCss).toBe("")

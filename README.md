@@ -52,8 +52,12 @@ Working:
   contenteditables are supported.
 - Settings: global enable switch, per-site allow/deny rules, sensitive-field
   opt-in, Escape/release and unmapped-key behaviour, badge position and
-  per-mode colours, a custom stylesheet, a live playground and advanced keymap
-  overrides. Stored locally; see [Settings](#settings).
+  per-mode colours, an optional keycast overlay, a custom stylesheet, a live
+  playground and advanced keymap overrides. Stored locally; see
+  [Settings](#settings).
+- The optional keycast overlay echoes the last non-insert keys as keycaps with
+  a short action label. It follows the active field and falls back to the badge
+  corner when the editor is in a child frame or hidden iframe.
 - Exposes `<html data-vimceratops-field-mode="…">` in the frame that owns
   the active editor, and publishes the active mode colour as
   `--vimceratops-mode-colour`. Custom CSS can use these for a caret colour,
@@ -204,8 +208,11 @@ open tabs without a reload.
   regular expression. A rule with *Disabled* excludes a site while the
   default stays on. Each rule can also override the open-line newline.
 - **Appearance** — show/hide the badge, corner, pending-key suffix, per-mode
-  colours and the built-in mode-coloured ring on the focused field. These are
-  the no-code defaults.
+  colours, the built-in mode-coloured ring on the focused field, and an
+  optional keycast overlay. The keycast echoes the keys pressed outside insert
+  mode with a short action label, and follows the active field (falling back to
+  the badge corner when the field is in a hidden iframe). These are the
+  no-code defaults.
 - **Playground** — the real Vim layer running in an embedded page. Unsaved
   settings and custom CSS apply live. The playground always runs, regardless
   of the global and per-site switches.
@@ -306,6 +313,12 @@ Tridactyl's status indicator) and the line height is
 `--vimceratops-badge-line-height` (default `normal`); both are read at paint
 time, so setting them on `:root` in custom CSS moves and resizes the badge
 without pinning the corner picked in the options.
+
+The optional keycast overlay has `#vimceratops-keycast`,
+`.vimceratops-keycast-keys`, `.vimceratops-keycast-key` and
+`.vimceratops-keycast-action`, plus a `data-mode` attribute. Its background and
+accent can be themed with `--vimceratops-keycast-bg` and
+`--vimceratops-keycast-accent`; the accent defaults to the active mode colour.
 
 The badge hides while the pointer is over it. It keeps pointer events for its
 own rectangle so the hover also works over iframes; clicks on that rectangle do

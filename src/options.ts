@@ -136,6 +136,7 @@ function playgroundPatch(): Partial<Settings> {
             .value as Settings["badgePosition"],
         badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
         ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
+        keycastEnabled: byId<HTMLInputElement>("keycastEnabled").checked,
         customCss: customCssInput.value,
         badgeColours: colours,
     }
@@ -337,6 +338,7 @@ function render(): void {
     byId<HTMLSelectElement>("badgePosition").value = settings.badgePosition
     byId<HTMLInputElement>("badgeShowSuffix").checked = settings.badgeShowSuffix
     byId<HTMLInputElement>("ringEnabled").checked = settings.ringEnabled
+    byId<HTMLInputElement>("keycastEnabled").checked = settings.keycastEnabled
     customCssInput.value = settings.customCss ?? ""
     keymapsInput.value = JSON.stringify(settings.keymaps ?? {}, null, 2)
     escapeKeyInput.value =
@@ -452,6 +454,7 @@ function collect(insertEscapeKey: string): Partial<Settings> {
             .value as Settings["badgePosition"],
         badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
         ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
+        keycastEnabled: byId<HTMLInputElement>("keycastEnabled").checked,
         customCss: customCssInput.value,
         sites: rules.map(rule => ({ ...rule })),
         badgeColours: colours,
@@ -550,12 +553,14 @@ function resetSection(section: SectionName): void {
         byId<HTMLInputElement>("badgeShowSuffix").checked =
             defaults.badgeShowSuffix
         byId<HTMLInputElement>("ringEnabled").checked = defaults.ringEnabled
+        byId<HTMLInputElement>("keycastEnabled").checked =
+            defaults.keycastEnabled
         for (const mode of COLOUR_MODES) {
             const input = colourInputs.get(mode)
             if (!input) continue
             input.value = BADGE_COLOURS[mode]
-            const code = input.nextElementSibling
-            if (code instanceof HTMLElement) code.textContent = input.value
+            // The chip repaints through the same listener as a manual pick.
+            input.dispatchEvent(new Event("input", { bubbles: true }))
         }
     } else if (section === "customCss") {
         customCssInput.value = ""
