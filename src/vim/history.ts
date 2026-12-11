@@ -137,7 +137,11 @@ function historyCommand(
         return site
     }
     if (e !== e.ownerDocument.activeElement &&
-        !e.contains(e.ownerDocument.activeElement))
+        !e.contains(e.ownerDocument.activeElement) &&
+        // Multi-root editors can record the focused leaf while the browser's
+        // active element is its editable ancestor. The edit is still ours.
+        !(e.ownerDocument.activeElement &&
+            e.ownerDocument.activeElement.contains(e)))
         return false
     // A rich editor that owns its model history often rejects the native
     // command, especially redo after its own undo. Offer the key first;

@@ -1169,8 +1169,14 @@ export function visual_line_change(e: HTMLElement): Register | false | Promise<R
             !startNode.isConnected || !endNode.isConnected) return false
         selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     }
+    const html = editor.innerHTML
     const changed = editor.ownerDocument.execCommand("insertText", false, "")
-    return changed ? { text, linewise: true } : false
+    if (changed || editor.innerHTML !== html)
+        return { text, linewise: true }
+    // A model-owned editor (Slate) ignores the native editing command; give
+    // it the same page-first delete channel every other rich edit uses.
+    return deletionOutcome(text, true, deleteRichSelection(editor,
+        () => editor.ownerDocument.execCommand("insertText", false, "")))
 }
 
 /** Delete complete selected editor lines and report them as a linewise

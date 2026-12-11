@@ -169,7 +169,12 @@ export function editorTarget(
 ): HTMLElement | null {
     const element = deepElement(elementOf(target))
     if (!element) return null
-    if (isEditableElement(element)) return element
+    if (isEditableElement(element)) {
+        // A key event can target a block inside one editable host (Notion).
+        // The command surface belongs to the editable host, not the block.
+        const host = editingHost(element)
+        return host ?? element
+    }
     const host = editingHost(element)
     if (host) return host
     if (isBodyTarget(target)) return null

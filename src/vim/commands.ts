@@ -33,6 +33,10 @@ export interface CommandMeta {
     operator?: boolean
     /** Take the unnamed register as the arguments, ignoring any given. */
     register?: boolean
+    /** Pass the key count as the last command argument (count-aware
+     * commands such as 3x and 2dd handle it themselves instead of the
+     * router repeating the command). */
+    count?: boolean
     /** Return text for the unnamed register: charwise or linewise. */
     yank?: "charwise" | "linewise"
     /** A delete or change: store the returned text in the unnamed register
@@ -146,7 +150,7 @@ export const vimCommandMeta: Record<string, CommandMeta> = {
     previous_line: { native: "previous_line" },
     forward_word: { native: "forward_word" },
     backward_word: { native: "backward_word" },
-    delete_under_caret: { native: "delete_char", delete: true },
+    delete_under_caret: { native: "delete_char", delete: true, count: true },
     delete_to_line_end: { native: "delete_to_line_end", delete: true },
     delete_line: { delete: true },
     change_line: { delete: true },
@@ -157,7 +161,7 @@ export const vimCommandMeta: Record<string, CommandMeta> = {
     visual_line_to_char: { enter: "visual" },
     open_below: { enter: "insert", native: "open_below" },
     open_above: { enter: "insert", native: "open_above" },
-    operator_start: { enter: "operator" },
+    operator_start: { enter: "operator", count: true },
     operator_cancel: { enter: "normal" },
     char_cancel: { enter: "normal" },
     find: { arms: true },
@@ -176,7 +180,7 @@ export const vimCommandMeta: Record<string, CommandMeta> = {
     visual_line_indent: { exit: "normal" },
     visual_line_outdent: { exit: "normal" },
     char_apply: { operator: true },
-    operator_apply: { operator: true },
+    operator_apply: { operator: true, count: true },
     // Registers.
     put_after: { register: true },
     put_before: { register: true },

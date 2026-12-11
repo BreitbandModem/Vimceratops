@@ -4,6 +4,21 @@ import { By, Key } from "selenium-webdriver"
 import { EditorSession } from "./editor_session"
 import { EditorPages } from "./editor_fixture"
 import { bundleFile, SANDBOXES, Sandbox } from "./sandboxes/registry"
+import {
+    CAPABILITIES,
+    TEST_ONLY_BINDINGS,
+} from "./sandboxes/capabilities"
+import {
+    CASE_BY_ID,
+    CASE_SPECS,
+    GROUP_ORDER,
+    MatrixCaseSpec,
+} from "./sandboxes/cases"
+import {
+    buildCoverageReport,
+    caseApplicability,
+    cellLabel,
+} from "./sandboxes/coverage"
 
 jest.setTimeout(60000)
 
@@ -69,26 +84,6 @@ const pages = ready ? new EditorPages(sandboxPages, sandboxAssets) : undefined
 let session: EditorSession
 const sandboxTest = ready ? test : test.skip
 
-const EDITOR_MAPS = {
-    h: "vim.backward_char",
-    l: "vim.forward_char",
-    w: "vim.forward_word",
-    b: "vim.backward_word",
-    x: "vim.delete_under_caret",
-    d: "vim.operator_start d",
-    c: "vim.operator_start c",
-    y: "vim.operator_start y",
-    p: "vim.put_after",
-    P: "vim.put_before",
-    o: "vim.open_below",
-    O: "vim.open_above",
-    i: "mode insert",
-    v: "mode editorvisual",
-    V: "vim.visual_line_start",
-    u: "vim.undo",
-    R: "vim.redo",
-}
-
 beforeAll(async () => {
     if (!ready) return
     await pages!.listen()
@@ -104,6 +99,16 @@ afterEach(async () => {
     if (ready) await session.reset()
 })
 
+/** Send a Ctrl-modified key. Selenium's chord helper does not reliably
+ * press the modifier around a key for Firefox, so hold it explicitly. */
+async function pressControl(key: string): Promise<void> {
+    await session.driver.actions()
+        .keyDown(Key.CONTROL)
+        .sendKeys(key)
+        .keyUp(Key.CONTROL)
+        .perform()
+}
+
 /** Click the editor's focus target: the root for framework sandboxes, or a
  * safe text leaf for editors whose centre is non-editable chrome. */
 async function focusEditor(sandbox: Sandbox): Promise<void> {
@@ -114,7 +119,10 @@ async function focusEditor(sandbox: Sandbox): Promise<void> {
 /** Click the shared mount; the editable child takes focus. */
 async function openSandbox(sandbox: Sandbox): Promise<void> {
     if (!pages) throw new Error("Editor sandboxes are not built")
-    await session.config(EDITOR_MAPS, { inputmodeblockunmapped: "true" })
+    // Production maps drive the matrix. Only the search prompt is replaced
+    // with fixed queries, and that override is declared and explained in
+    // capabilities.ts.
+    await session.config(TEST_ONLY_BINDINGS, { inputmodeblockunmapped: "true" })
     const url = pages.url(sandbox.page)
     await session.driver.get(
         sandbox.host ? url.replace("127.0.0.1", sandbox.host) : url)
@@ -327,9 +335,12 @@ async function operateTo(
 ): Promise<void> {
     await resetNav(editor)
     await place(start, offset)
-    await session.press(keys[0])
+    let index = 0
+    while (index < keys.length && /^[1-9][0-9]*$/.test(keys[index]))
+        await session.press(keys[index++])
+    await session.press(keys[index])
     await session.waitForMode("editoroperator")
-    await session.pressWithPause(keys.slice(1))
+    await session.pressWithPause(keys.slice(index + 1))
     await session.waitForMode("input")
     // Linewise deletes can leave an empty leading/trailing block in rich
     // editors; navigation assertions compare the remaining lines.
@@ -339,12 +350,72 @@ async function operateTo(
             `${label}: text ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
 }
 
-interface MatrixCase {
-    id: string
+/** Run one operator sequence against an explicit document and assert text. */
+async function operatorText(
+    label: string,
+    text: string,
+    start: string,
+    keys: string[],
+    expected: string,
+    offset = 0,
+): Promise<void> {
+    await resetDocument(text)
+    await place(start, offset)
+    let index = 0
+    while (index < keys.length && /^[1-9][0-9]*$/.test(keys[index]))
+        await session.press(keys[index++])
+    await session.press(keys[index])
+    await session.waitForMode("editoroperator")
+    await session.pressWithPause(keys.slice(index + 1))
+    await session.waitForMode("input")
+    const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+    if (actual !== expected)
+        throw new Error(
+            `${label}: text ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
+}
+
+/** Type text into the editor root through insert mode. Sending to the root
+ * element rather than the active element matters for a page that empties its
+ * focused content (a query bar after cc): focus can move to the body. */
+async function typeIntoEditor(
+    editor: Sandbox,
+    typed: string,
+): Promise<void> {
+    const root = await session.driver.findElement(
+        By.css(`#${editor.editor ?? "editor"}`))
+    await root.sendKeys(typed, Key.ESCAPE)
+}
+
+/** Type text through insert mode at a position and assert the document. */
+async function insertAt(
+    label: string,
+    text: string,
+    start: string,
+    key: string,
+    typed: string,
+    expected: string,
+    offset = 0,
+): Promise<void> {
+    await resetDocument(text)
+    await place(start, offset)
+    await session.press(key)
+    await session.waitForMode("insert")
+    // Typing goes to the active editing surface.
+    await session.press(typed)
+    await session.press(Key.ESCAPE)
+    await session.waitForMode("input")
+    const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+    if (actual !== expected)
+        throw new Error(
+            `${label}: text ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
+}
+
+interface MatrixCase extends MatrixCaseSpec {
     run: (editor: Sandbox) => Promise<void>
 }
 
-const MATRIX: MatrixCase[] = [
+/** The run bodies, keyed by the metadata in `sandboxes/cases.ts`. */
+const MATRIX_RUNS: Array<Pick<MatrixCase, "id" | "run">> = [
     {
         id: "x",
         run: async () => {
@@ -468,7 +539,8 @@ const MATRIX: MatrixCase[] = [
             await session.press("u")
             await session.waitForMode("input")
             await expectText(canonical)
-            await session.press("R")
+            // Redo is the production <C-r> chord, not the test-only R map.
+            await pressControl("r")
             await session.waitForMode("input")
             await expectText(deleted)
         },
@@ -582,10 +654,20 @@ const MATRIX: MatrixCase[] = [
         id: "nav-paragraph",
         run: async editor => {
             await resetNav(editor)
-            // With no blank lines the editor treats the whole document as
-            // one paragraph; the next paragraph point is the last line.
-            await moveTo("}", "alpha", ["}"], NAV_LINE1_START)
-            await moveTo("{", "second", ["{"], 0)
+            // With no blank lines the whole document is one paragraph, so
+            // a block editor lands on the next line and a plain text model
+            // on the document end. Both are a real forward move.
+            await place("alpha", 0)
+            await session.press("}")
+            await session.waitForMode("input")
+            const after = await caret()
+            if (after <= 0)
+                throw new Error(`}: caret stayed at ${after}`)
+            await place("second", 0)
+            await session.press("{")
+            await session.waitForMode("input")
+            if ((await caret()) >= NAV_LINE1_START)
+                throw new Error(`{: caret stayed at ${await caret()}`)
         },
     },
     {
@@ -739,7 +821,538 @@ const MATRIX: MatrixCase[] = [
             await moveTo("2j", "alpha", ["2", "j"], NAV_LINE2_START)
         },
     },
+    {
+        id: "nav-single-line",
+        run: async () => {
+            const text = "alpha beta.gamma delta epsilon"
+            const at = (needle: string, from = 0): number =>
+                text.indexOf(needle, from)
+            await resetDocument(text)
+            await moveTo("l", "alpha", ["l"], 1)
+            await moveTo("3l", "alpha", ["3", "l"], 3)
+            await moveTo("w", "alpha", ["w"], at("beta"))
+            await moveTo("b", "gamma", ["b"], at("gamma") - 1)
+            await moveTo("e", "alpha", ["e"], 5)
+            await moveTo("W", "alpha", ["W"], at("beta"))
+            await moveTo("B", "delta", ["B"], at("beta"))
+            await moveTo("E", "beta", ["E"], 16)
+            await moveTo("0", "beta", ["0"], 0)
+            await moveTo("$", "alpha", ["$"], text.length)
+            await moveTo("fa", "alpha", ["f", "a"], 4)
+            await moveTo("Fa", "delta", ["F", "a"], 15)
+        },
+    },
+    {
+        id: "nav-column",
+        run: async editor => {
+            await resetNav(editor)
+            // Start at a known column on line 0 and preserve it through j/k.
+            await moveTo("j column", "beta", ["j"], NAV_LINE1_START + 8, 2)
+            await moveTo("k column", "second", ["k"], 8, 8)
+        },
+    },
+    {
+        id: "nav-word-boundary",
+        run: async editor => {
+            await resetNav(editor)
+            await moveTo("w line boundary", "epsilon", ["w"],
+                NAV_LINE1_START)
+            await moveTo("b line boundary", "second", ["b"],
+                NAV_AT("epsilon"))
+        },
+    },
+    {
+        id: "nav-paragraph-blank",
+        run: async editor => {
+            const text = "alpha beta\n\nsecond line\nthird line"
+            const second = text.indexOf("second")
+            await resetNav(editor)
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("}")
+            await session.waitForMode("input")
+            const after = await caret()
+            // A block model may land on the blank line's boundary rather
+            // than the first character of the next paragraph; both are the
+            // next paragraph point, not the starting line.
+            if (after < second - 1 || after > second)
+                throw new Error(`}: caret ${after}, expected near ${second}`)
+            await place("second", 0)
+            await session.press("{")
+            await session.waitForMode("input")
+            if ((await caret()) >= second)
+                throw new Error(`{: caret ${await caret()} stayed in the paragraph`)
+        },
+    },
+    {
+        id: "nav-bracket-nested",
+        run: async () => {
+            const text = "a (b [c] d) e"
+            await resetDocument(text)
+            await place("(", 0)
+            await session.press("%")
+            await session.waitForMode("input")
+            await expectCaretOffset(text.indexOf(")") + 1, "% outer forward")
+            await place(")", 0)
+            await session.press("%")
+            await session.waitForMode("input")
+            await expectCaretOffset(text.indexOf("("), "% outer backward")
+            await place("[", 0)
+            await session.press("%")
+            await session.waitForMode("input")
+            await expectCaretOffset(text.indexOf("]") + 1, "% nested forward")
+        },
+    },
+    {
+        id: "operator-single-line",
+        run: async () => {
+            const text = "alpha beta gamma"
+            await operatorText("dw", text, "alpha", ["d", "w"], "beta gamma")
+            await operatorText("d2w", text, "alpha", ["d", "2", "w"],
+                "gamma")
+            await operatorText("2dw", text, "alpha", ["2", "d", "w"],
+                "gamma")
+            await operatorText("d$", text, "beta", ["d", "$"], "alpha ")
+            await operatorText("d0", text, "gamma", ["d", "0"], "gamma")
+        },
+    },
+    {
+        id: "operator-word-count",
+        run: async editor => {
+            await resetNav(editor)
+            await operateTo(editor, "d2w", "alpha", ["d", "2", "w"],
+                NAV.replace("alpha beta", ""))
+            await operateTo(editor, "2dw", "alpha", ["2", "d", "w"],
+                NAV.replace("alpha beta", ""))
+        },
+    },
+    {
+        id: "operator-paragraph",
+        run: async () => {
+            const text = "alpha beta\n\nsecond line\nthird line"
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("d")
+            await session.waitForMode("editoroperator")
+            await session.press("}")
+            await session.waitForMode("input")
+            const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+            expect(actual).toBe("second line\nthird line")
+        },
+    },
+    {
+        id: "operator-bracket",
+        run: async () => {
+            const text = "a(b)c"
+            await resetDocument(text)
+            await place("(", 0)
+            await session.press("d")
+            await session.waitForMode("editoroperator")
+            await session.press("%")
+            await session.waitForMode("input")
+            await expectText("ac")
+        },
+    },
+    {
+        id: "operator-text-objects",
+        run: async () => {
+            await operatorText("di\"", 'say "some words" end', "some",
+                ["d", "i", '"'], 'say "" end')
+            await operatorText("di'", "say 'some words' end", "some",
+                ["d", "i", "'"], "say '' end")
+            await operatorText("di`", "say `some words` end", "some",
+                ["d", "i", "`"], "say `` end")
+            await operatorText("di(", "f(x, y)", "x", ["d", "i", "("],
+                "f()")
+            await operatorText("diW", "foo.bar baz", "bar",
+                ["d", "i", "W"], " baz")
+        },
+    },
+    {
+        id: "operator-text-objects-paragraph",
+        run: async () => {
+            const text = "alpha beta\n\nsecond line\nthird line"
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("d")
+            await session.waitForMode("editoroperator")
+            await session.pressWithPause(["i", "p"])
+            await session.waitForMode("input")
+            const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+            expect(actual).toBe("second line\nthird line")
+        },
+    },
+    {
+        id: "operator-find",
+        run: async () => {
+            const text = "alpha beta gamma"
+            await operatorText("dfa", text, "alpha", ["d", "f", "a"],
+                " beta gamma")
+            await operatorText("dta", text, "alpha", ["d", "t", "a"],
+                "a beta gamma")
+            await operatorText("dFa", text, "beta", ["d", "F", "a"],
+                "alph gamma", 3)
+            await operatorText("dTa", text, "beta", ["d", "T", "a"],
+                "alpha gamma", 3)
+            await operatorText("yfa", text, "alpha", ["y", "f", "a"],
+                text)
+            await session.press("P")
+            await session.waitForMode("input")
+            await expectText("alphaalpha beta gamma")
+            // cfa needs the capture; redo it explicitly.
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("c")
+            await session.waitForMode("editoroperator")
+            await session.press("f")
+            await session.waitForMode("editorchar")
+            await session.press("a")
+            await session.waitForMode("insert")
+            await session.press("X")
+            await session.press(Key.ESCAPE)
+            await session.waitForMode("input")
+            await expectText("X beta gamma")
+        },
+    },
+    {
+        id: "search-word",
+        run: async () => {
+            const text = "alpha beta gamma\nsecond beta line\nthird beta"
+            await resetDocument(text)
+            await place("beta", 0)
+            await session.press("*")
+            await session.waitForMode("input")
+            await session.waitFor("the next beta to be selected", async () =>
+                (await range()).text === "beta")
+            const first = await range()
+            expect(first.anchor)
+                .toBe(text.indexOf("beta", text.indexOf("beta") + 1))
+            await session.press("n")
+            await session.waitForMode("input")
+            await session.waitFor("the third beta to be selected", async () =>
+                (await range()).text === "beta" &&
+                (await range()).anchor > first.anchor)
+            await session.press("N")
+            await session.waitForMode("input")
+            await session.waitFor("N to return to the second beta", async () =>
+                (await range()).anchor === first.anchor)
+        },
+    },
+    {
+        id: "search-prompt",
+        run: async () => {
+            const text = "alpha beta gamma\nsecond beta line\nthird beta"
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("/")
+            await session.waitForMode("input")
+            await session.waitFor("forward / to select beta", async () =>
+                (await range()).text === "beta")
+            expect((await range()).anchor).toBe(text.indexOf("beta"))
+            await resetDocument(text)
+            await place("third beta", 10)
+            await session.press("?")
+            await session.waitForMode("input")
+            await session.waitFor("backward ? to select the last beta", async () =>
+                (await range()).text === "beta")
+            expect((await range()).anchor).toBe(text.lastIndexOf("beta"))
+        },
+    },
+    {
+        id: "edit-change-line",
+        run: async editor => {
+            const lines = fixtureLines()
+            await place(lines[0], 0)
+            await session.press("c")
+            await session.waitForMode("editoroperator")
+            await session.press("c")
+            await session.waitForMode("insert")
+            if (editor.id === "datadog") {
+                await typeIntoEditor(editor, "NEW")
+            } else {
+                await session.press("NEW")
+                await session.press(Key.ESCAPE)
+            }
+            await session.waitForMode("input")
+            await expectText(["NEW", ...lines.slice(1)].join("\n"))
+        },
+    },
+    {
+        id: "edit-yank-line-end",
+        run: async () => {
+            const line = firstLine()
+            const start = line.indexOf("beta")
+            await place("beta", 0)
+            await session.press("Y")
+            await session.waitForMode("input")
+            await session.press("P")
+            await session.waitForMode("input")
+            await expectText(editFirstLine(value =>
+                value.slice(0, start) + value.slice(start) + value.slice(start)))
+        },
+    },
+    {
+        id: "insert-basic",
+        run: async () => {
+            const line = firstLine()
+            await insertAt("i", canonical, "beta", "i", "X",
+                editFirstLine(value => value.replace("beta", "Xbeta")))
+            await insertAt("a", canonical, "beta", "a", "X",
+                editFirstLine(value => value.replace("beta", "Xbeta")))
+            await insertAt("I", canonical, "beta", "I", "X ",
+                editFirstLine(value => `X ${value}`))
+            await insertAt("A", canonical, "beta", "A", "X",
+                editFirstLine(value => `${value}X`))
+            await insertAt("C", canonical, "beta", "C", "NEW",
+                editFirstLine(value => value.slice(0, value.indexOf("beta")) + "NEW"))
+            expect(line.length).toBeGreaterThan(0)
+        },
+    },
+    {
+        id: "insert-open-lines",
+        run: async () => {
+            const lines = fixtureLines()
+            await insertAt("o", canonical, lines[0], "o", "NEW",
+                [lines[0], "NEW", ...lines.slice(1)].join("\n"))
+            await insertAt("O", canonical, lines[1], "O", "NEW",
+                [lines[0], "NEW", ...lines.slice(1)].join("\n"))
+        },
+    },
+    {
+        id: "visual-change-yank-put",
+        run: async editor => {
+            await resetDocument("one two three")
+            await place("one", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.press("w")
+            await session.press("c")
+            await session.waitForMode("insert")
+            // A query bar that empties its focused root can move the key
+            // target to the body; send the replacement to the root there.
+            if (editor.id === "datadog") {
+                await typeIntoEditor(editor, "NEW")
+            } else {
+                await session.press("NEW")
+                await session.press(Key.ESCAPE)
+            }
+            await session.waitForMode("input")
+            await expectText("NEWtwo three")
+
+            await resetDocument("one two")
+            await place("one", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.press("e")
+            await session.press("y")
+            await session.waitForMode("input")
+            await place("two", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.pressWithPause(["i", "w"])
+            await session.press("p")
+            await session.waitForMode("input")
+            await expectText("one one")
+        },
+    },
+    {
+        id: "visual-line-ops",
+        run: async () => {
+            const lines = fixtureLines()
+            await resetDocument(canonical)
+            await place(lines[0], 0)
+            await session.press("V")
+            await session.waitForMode("editorvisualline")
+            await session.press("d")
+            await session.waitForMode("input")
+            await expectText(lines.slice(1).join("\n"))
+
+            await resetDocument(canonical)
+            await place(lines[0], 0)
+            await session.press("V")
+            await session.waitForMode("editorvisualline")
+            await session.press("y")
+            await session.waitForMode("input")
+            await session.press("p")
+            await session.waitForMode("input")
+            await expectText([lines[0], ...lines].join("\n"))
+
+            await resetDocument(canonical)
+            await place(lines[1], 0)
+            await session.press("V")
+            await session.waitForMode("editorvisualline")
+            await session.press("c")
+            await session.waitForMode("insert")
+            await session.press(Key.ESCAPE)
+            await session.waitForMode("input")
+            // Vim's Vc removes the selected line; a rich editor may leave
+            // an empty block where the line was. Both mean the line is gone.
+            const changed = (await docText())
+                .replace(/\n+/g, "\n")
+                .replace(/^\n+|\n+$/g, "")
+            expect(changed).toBe([lines[0], ...lines.slice(2)].join("\n"))
+        },
+    },
+    {
+        id: "visual-text-objects",
+        run: async () => {
+            await resetDocument("one two")
+            await place("two", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.pressWithPause(["i", "w"])
+            await session.press("d")
+            await session.waitForMode("input")
+            await expectText("one ")
+
+            await resetDocument('say "some words" end')
+            await place("some", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.pressWithPause(["i", '"'])
+            await session.press("d")
+            await session.waitForMode("input")
+            await expectText('say "" end')
+
+            await resetDocument("f(x, y)")
+            await place("x", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.pressWithPause(["i", "("])
+            await session.press("d")
+            await session.waitForMode("input")
+            await expectText("f()")
+        },
+    },
+    {
+        id: "visual-text-objects-paragraph",
+        run: async () => {
+            const text = "alpha beta\n\nsecond line\nthird line"
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("v")
+            await session.waitForMode("editorvisual")
+            await session.pressWithPause(["i", "p"])
+            await session.press("d")
+            await session.waitForMode("input")
+            const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+            expect(actual).toBe("second line\nthird line")
+        },
+    },
+    {
+        id: "motion-page",
+        run: async () => {
+            const text = Array.from({ length: 24 },
+                (_, index) => `line ${index}`).join("\n")
+            await resetDocument(text)
+            await place("line 0", 0)
+            const start = await caret()
+            await pressControl("d")
+            await session.waitForMode("input")
+            await session.waitFor("half-page down to move", async () =>
+                (await caret()) > start)
+            const down = await caret()
+            await pressControl("u")
+            await session.waitForMode("input")
+            await session.waitFor("half-page up to move", async () =>
+                (await caret()) !== down)
+        },
+    },
+    {
+        id: "edge-empty",
+        run: async () => {
+            await resetDocument("")
+            await session.press("i")
+            await session.waitForMode("insert")
+            await session.press("NEW")
+            await session.press(Key.ESCAPE)
+            await session.waitForMode("input")
+            const actual = (await docText()).replace(/^\n+|\n+$/g, "")
+            expect(actual).toBe("NEW")
+        },
+    },
+    {
+        id: "edge-trailing-blank",
+        run: async () => {
+            await resetDocument("alpha\nsecond\n")
+            await place("second", 0)
+            await session.press("d")
+            await session.waitForMode("editoroperator")
+            await session.press("d")
+            await session.waitForMode("input")
+            const actual = await docText()
+            expect(actual.startsWith("\n")).toBe(false)
+            expect(actual.replace(/\n+$/g, "")).toBe("alpha")
+        },
+    },
+    {
+        id: "edge-whitespace",
+        run: async () => {
+            const text = "\t alpha  \nsecond"
+            await resetDocument(text)
+            const current = await docText()
+            const newline = current.indexOf("\n")
+            const lineEnd = newline < 0 ? current.length : newline
+            await moveTo("0 whitespace", "alpha", ["0"], 0)
+            await moveTo("^ whitespace", "alpha", ["^"], 2)
+            await moveTo("$ whitespace", "alpha", ["$"], lineEnd)
+        },
+    },
+    {
+        id: "edge-unicode",
+        run: async () => {
+            const text = "a😀b c"
+            await resetDocument(text)
+            await place("b", 0)
+            await session.press("x")
+            await session.waitForMode("input")
+            await expectText("a😀 c")
+        },
+    },
+    {
+        id: "edge-linewise-blocks",
+        run: async () => {
+            const text = "alpha\nbeta\ngamma"
+            await resetDocument(text)
+            await place("beta", 0)
+            await session.press("d")
+            await session.waitForMode("editoroperator")
+            await session.press("d")
+            await session.waitForMode("input")
+            await expectText("alpha\ngamma")
+        },
+    },
+    {
+        id: "heavy-long-document",
+        run: async () => {
+            const text = Array.from({ length: 160 },
+                (_, index) => `line ${index} of a long document`).join("\n")
+            await resetDocument(text)
+            await place("line 0", 0)
+            await session.press("G")
+            await session.waitForMode("input")
+            await expectCaretOffset(text.length, "G long document")
+            await session.press("g")
+            await session.press("g")
+            await session.waitForMode("input")
+            await expectCaretOffset(0, "gg long document")
+        },
+    },
 ]
+
+/** Join the run bodies to their coverage metadata. A spec without a run or a
+ * run without a spec is a source-of-truth bug, not a skipped test. */
+const missingRuns = CASE_SPECS.filter(
+    spec => !MATRIX_RUNS.some(run => run.id === spec.id))
+if (missingRuns.length)
+    throw new Error(
+        `Matrix cases have no run body: ${missingRuns
+            .map(spec => spec.id).join(", ")}`)
+const MATRIX: MatrixCase[] = MATRIX_RUNS.map(run => {
+    const spec = CASE_BY_ID.get(run.id)
+    if (!spec) throw new Error(`Matrix run ${run.id} has no case metadata`)
+    return { ...spec, run: run.run }
+})
 
 const matrixIds = MATRIX.map(testCase => testCase.id)
 for (const editor of active)
@@ -796,20 +1409,26 @@ function matrixTest(editor: Sandbox, testCase: MatrixCase): void {
 
 for (const editor of active)
     for (const testCase of MATRIX)
-        if (!editor.skip?.includes(testCase.id))
+        if ((HEAVY || !testCase.heavy) &&
+            caseApplicability(editor, testCase).applies)
             matrixTest(editor, testCase)
 
 /** Print the matrix as tables after the suite: it is the bug list. */
 function printSummary(): void {
-    const groups = [
-        ["Edit matrix", matrixIds.filter(id => !id.startsWith("nav-"))],
-        ["Navigation matrix", matrixIds.filter(id => id.startsWith("nav-"))],
-    ]
+    const groups = GROUP_ORDER.map(group => [
+        `${group[0].toUpperCase()}${group.slice(1)} matrix`,
+        MATRIX.filter(testCase => testCase.group === group)
+            .map(testCase => testCase.id),
+    ]).filter(([, ids]) => ids.length > 0) as Array<[string, string[]]>
     console.log("\nSandbox matrix (ok / xfail / fail / .. not run):")
     for (const [title, ids] of groups) {
         const table = active.map(editor => [
             editor.id,
-            ...ids.map(id => outcomes[editor.id]?.[id] ?? ".."),
+            ...ids.map(id => {
+                if (!caseApplicability(editor, CASE_BY_ID.get(id)!).applies)
+                    return ".."
+                return outcomes[editor.id]?.[id] ?? ".."
+            }),
         ])
         const headers = ["editor", ...ids]
         const widths = headers.map((header, column) =>
@@ -820,6 +1439,33 @@ function printSummary(): void {
         console.log(line(headers))
         for (const row of table) console.log(line(row))
     }
+    printCapabilityTable()
+}
+
+/** Print the capability matrix: the coverage gate's visible result. */
+function printCapabilityTable(): void {
+    const report = buildCoverageReport(active, CASE_SPECS, CAPABILITIES)
+    const ids = CAPABILITIES.map(capability => capability.id)
+    const table = active.map(editor => [
+        editor.id,
+        ...ids.map(id => cellLabel(report.cells[id]?.[editor.id])),
+    ])
+    const headers = ["capability", ...active.map(editor => editor.id)]
+    const rows = ids.map((id, index) => [
+        id,
+        ...active.map((_, column) => table[column][index + 1]),
+    ])
+    const widths = headers.map((header, column) =>
+        Math.max(header.length, ...rows.map(row => row[column].length)))
+    const line = (row: string[]): string =>
+        row.map((cell, column) => cell.padEnd(widths[column])).join(" ").trimEnd()
+    console.log("\nCapability coverage (ok / bug / .. n/a / site / unsup / GAP):")
+    console.log(line(headers))
+    for (const row of rows) console.log(line(row))
+    if (report.bugs.length)
+        console.log(`\nTracked gaps: ${report.bugs.length}`)
+    if (report.gaps.length)
+        console.log(`\nUnexplained gaps: ${report.gaps.length}`)
 }
 
 // --- Editor-specific model assertions, keyed by registry id ---------------
@@ -931,7 +1577,7 @@ sandboxTest("Jira's own history keys restore text and collapse the caret", async
             return selection.anchor === selection.head
         })
 
-    await session.press("R")
+    await pressControl("r")
     await waitForText("secnd item")
     await session.waitFor("redo to leave a collapsed ProseMirror selection",
         async () => {

@@ -311,7 +311,8 @@ function handleCount(event: KeyboardEvent, token: string): boolean {
     if (
         state.mode !== "normal" &&
         state.mode !== "visual" &&
-        state.mode !== "visualline"
+        state.mode !== "visualline" &&
+        state.mode !== "operator"
     )
         return false
     if (pending.length) return false

@@ -3,6 +3,7 @@
  * finish step used by both motion and find operators. */
 
 import { applyToElem, isTextInput } from "../editor_utils"
+import type { Register } from "../state"
 import {
     changeWordTarget,
     parenPair,
@@ -29,7 +30,9 @@ import {
     visual_inside_word,
     visual_line_delete,
     visual_line_motion,
+    visual_line_next,
     visual_line_start,
+    visual_line_yank,
     visual_motion,
     visualTextObject,
     visualWord,
@@ -40,11 +43,20 @@ import { yankWholeLine } from "./yank"
 
 /** Only one editor can be operator-pending at a time: the content
  * state's mode is global, so a single pending operator is enough. */
-let pending: { element: HTMLElement; operator: "d" | "c" | "y" } | null = null
+let pending: {
+    element: HTMLElement
+    operator: "d" | "c" | "y"
+    count: number
+} | null = null
 
-/** Remember a pending operator for an editor. */
-export function startOperator(e: HTMLElement, operator: "d" | "c" | "y") {
-    pending = { element: e, operator }
+/** Remember a pending operator for an editor. The count typed before the
+ * operator (2dd) is carried until the motion arrives. */
+export function startOperator(
+    e: HTMLElement,
+    operator: "d" | "c" | "y",
+    count = 1,
+) {
+    pending = { element: e, operator, count: Math.max(1, count || 1) }
 }
 
 /** The pending operator for this editor, or null when none is armed.
@@ -107,7 +119,11 @@ export function applyOperatorSelection(
 }
 
 /** Begin an opt-in editor operator, completed by a motion or text object. */
-export function operator_start(e: HTMLElement, operator?: string): boolean {
+export function operator_start(
+    e: HTMLElement,
+    operator?: string,
+    count = 1,
+): boolean {
     if (!e || (operator !== "d" && operator !== "c" && operator !== "y")) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
@@ -118,7 +134,7 @@ export function operator_start(e: HTMLElement, operator?: string): boolean {
         input.selectionStart !== null && input.selectionStart === input.selectionEnd)) {
         return false
     }
-    startOperator(e, operator)
+    startOperator(e, operator, count)
     return true
 }
 
@@ -176,13 +192,19 @@ const operatorMotions: Record<string, (e: HTMLElement) => boolean> = {
     around_paragraph: visual_around_paragraph,
 }
 
-/** Apply the pending operator to a Vim motion or text object. */
+/** Apply the pending operator to a Vim motion or text object. `count` is the
+ * count typed after the operator (`d2w`); a count typed before it (`2dw`)
+ * lives on the pending state, and Vim multiplies the two. */
 export function operator_apply(
     e: HTMLElement,
     motion?: string,
+    count = 1,
 ): EditorOutcome | null | Promise<EditorOutcome | null> {
     const operator = e && pendingOperator(e)
     if (!operator) return null
+    const pendingCount = e && pending ? pending.count : 1
+    const repeat = Math.max(1, count || 1)
+    const total = Math.max(1, pendingCount) * repeat
     // dgg/dG are linewise in Vim, unlike the characterwise document edges.
     // Reuse the visual-line selection machinery so the caret's whole line
     // goes with the range.
@@ -195,6 +217,36 @@ export function operator_apply(
             result ? { operator: "d" as const, text: result.text, linewise: true } : null)
     }
     if (motion === "line") {
+        if (total > 1) {
+            // 2dd/d2d: select the counted lines with the visual-line model,
+            // then delete/yank the range in one edit so undo is one step and
+            // the register holds the whole range.
+            cancelOperator(e)
+            if (!visual_line_start(e)) return null
+            for (let index = 1; index < total; index++)
+                if (!visual_line_next(e)) break
+            if (operator === "y") {
+                const text = visual_line_yank(e)
+                if (text === null) return null
+                return { operator: "y", text, linewise: true }
+            }
+            const result = visual_line_delete(e)
+            if (!result) return null
+            if (typeof (result as Promise<Register | false>).then === "function")
+                return (result as Promise<Register | false>).then(deleted =>
+                    deleted
+                        ? {
+                            operator: operator as "d" | "c",
+                            text: deleted.text,
+                            linewise: true,
+                        }
+                        : null)
+            return {
+                operator: operator as "d" | "c",
+                text: (result as Register).text,
+                linewise: true,
+            }
+        }
         if (operator === "y") {
             const text = yankWholeLine(e)
             if (text === null) {
@@ -229,7 +281,19 @@ export function operator_apply(
     const originalPosition = selection ? null : applyToElem(e, input => input.selectionStart)
     // cw keeps trailing whitespace out of the selection, unlike dw.
     let selected = false
-    if (operator === "c" && motion === "w") selected = selectChangeWord(e)
+    if (total > 1) {
+        // Repeated motions extend the same selection: visualWord and
+        // visual_motion keep the anchor fixed and move the focus, so the
+        // register text is one contiguous range.
+        for (let index = 0; index < total; index++) {
+            const step = operatorMotions[motion ?? ""]?.(e) ??
+                (motion && vimMotions.has(motion)
+                    ? visual_motion(e, motion)
+                    : false)
+            if (!step) break
+            selected = true
+        }
+    } else if (operator === "c" && motion === "w") selected = selectChangeWord(e)
     // ci p/ca p leave the paragraph's final line ending in place, so the
     // replacement text gets a line of its own between the blank lines.
     else if (operator === "c" && motion === "inside_paragraph")

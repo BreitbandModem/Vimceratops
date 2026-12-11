@@ -27,8 +27,12 @@ import {
 import { siteDeleteLine } from "./sites"
 import { keepChangeCaret } from "./visual"
 
-export function delete_under_caret(e: HTMLElement): Register | false | Promise<Register | false> {
+export function delete_under_caret(
+    e: HTMLElement,
+    count = 1,
+): Register | false | Promise<Register | false> {
     if (!e) return false
+    const repeat = Math.max(1, Math.min(count || 1, 1000))
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
@@ -36,10 +40,13 @@ export function delete_under_caret(e: HTMLElement): Register | false | Promise<R
         if (!model) return false
         const [, lineEnd] = lineBounds(model.text, model.textOffset)
         if (model.textOffset >= lineEnd) return false
-        selection.collapse(selection.focusNode, selection.focusOffset)
-        selection.modify("extend", "forward", "character")
+        const end = Math.min(model.textOffset + repeat, lineEnd)
+        const [endNode, endOffset] = blockPointToDom(model.block, end)
+        if (!endNode || !e.contains(endNode)) return false
+        selection.setBaseAndExtent(
+            model.focusNode, model.focusOffset, endNode, endOffset)
         if (selection.isCollapsed) return false
-        if (isPlaceholderText(selection.focusNode as Text) &&
+        if (repeat === 1 && isPlaceholderText(selection.focusNode as Text) &&
             selection.toString() === selection.focusNode.textContent) {
             selection.collapse(selection.anchorNode, selection.anchorOffset)
             return false
@@ -48,7 +55,7 @@ export function delete_under_caret(e: HTMLElement): Register | false | Promise<R
         const preferred = selection.anchorNode
             ? { node: selection.anchorNode, offset: selection.anchorOffset }
             : undefined
-        const text = model.text.slice(model.textOffset, model.textOffset + 1)
+        const text = model.text.slice(model.textOffset, end)
         // Page-first like every other rich deletion: Slate only follows
         // beforeinput, ProseMirror usually handles the Backspace, and the
         // native execCommand remains the final fallback.
@@ -63,8 +70,9 @@ export function delete_under_caret(e: HTMLElement): Register | false | Promise<R
         const caret = inputCaret(input)
         const [, lineEnd] = lineBounds(input.value, caret)
         if (caret >= lineEnd) return false
-        const text = input.value.slice(caret, caret + 1)
-        input.setSelectionRange(caret, caret + 1)
+        const end = Math.min(caret + repeat, lineEnd)
+        const text = input.value.slice(caret, end)
+        input.setSelectionRange(caret, end)
         const deleted = input.ownerDocument.execCommand("insertText", false, "")
         return deleted ? { text, linewise: false } : false
     })

@@ -89,7 +89,7 @@ export async function runCommand(
         ? state.register
             ? [state.register.text, state.register.linewise]
             : []
-        : args
+        : meta.count ? [...args, count] : args
 
     let result: any
     try {
@@ -120,7 +120,8 @@ export async function runCommand(
         !meta.arms &&
         !meta.operator &&
         !meta.yank &&
-        !meta.register
+        !meta.register &&
+        !meta.count
     if (result && repeatable) {
         // Deletes and changes yank every removed range: a count such as 3x
         // or 3dd stores all of it in one register write, not just the last.

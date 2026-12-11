@@ -172,7 +172,23 @@ export function caretEditor(e: HTMLElement): HTMLElement {
         : node.parentElement
     const editable = element?.closest<HTMLElement>('[data-content-editable-leaf="true"]')
         || element?.closest<HTMLElement>('[contenteditable="true"]')
-    if (editable) return editable
+    if (editable) {
+        // Multi-root block editors mark each editable leaf. When the leaf's
+        // block container is inside one editable document, commands such as
+        // j/k and linewise delete need the whole document, not the leaf:
+        // return the containing editable root. Editors whose leaves are
+        // separate editing hosts keep the leaf, as before.
+        const block = editable.closest<HTMLElement>("[data-block-id]")
+        const scope = block?.parentElement
+        if (
+            scope &&
+            scope !== editable &&
+            scope.isContentEditable &&
+            scope.querySelectorAll("[data-block-id]").length > 1
+        )
+            return scope
+        return editable
+    }
     if (e.contains(node)) return e
     // An element-level selection around the editor still belongs to it.
     if (node.nodeType === Node.ELEMENT_NODE && (node as Node).contains(e)) return e
