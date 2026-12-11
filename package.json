@@ -21,7 +21,8 @@
     "zip:test": "web-ext build --source-dir build-test --artifacts-dir artifacts-test --overwrite-dest",
     "sandboxes:install": "npm --prefix e2e/sandboxes ci",
     "build:sandboxes": "npm --prefix e2e/sandboxes run build",
-    "test:e2e": "npm run build:sandboxes && npm run build:test && npm run zip:test && jest --config jest.config.e2e.cjs --runInBand"
+    "test:e2e": "npm run build:sandboxes && npm run build:test && npm run zip:test && node scripts/e2e-run.mjs",
+    "test:e2e:serial": "npm run build:sandboxes && npm run build:test && npm run zip:test && jest --config jest.config.e2e.cjs --runInBand"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",

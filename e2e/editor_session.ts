@@ -135,8 +135,14 @@ export class EditorSession {
         description: string,
         predicate: () => Promise<boolean>,
         timeout = 5000,
+        pollMs = 25,
     ): Promise<void> {
-        await this.driver.wait(predicate, timeout, `Timed out waiting for ${description}`)
+        await this.driver.wait(
+            predicate,
+            timeout,
+            `Timed out waiting for ${description}`,
+            pollMs,
+        )
     }
 
     /** Send one or more keys/chords in a single WebDriver action. */
@@ -165,7 +171,7 @@ export class EditorSession {
 
     /** Wait until the mode indicator reports `mode`. This is the
      * deterministic replacement for sleeps after a mode-changing key. */
-    async waitForMode(mode: string, timeout = 5000): Promise<void> {
+    async waitForMode(mode: string, timeout = 5000, pollMs = 25): Promise<void> {
         const expected = FIELD_MODE_NAMES[mode] ?? mode
         await this.driver.wait(
             () =>
@@ -174,6 +180,7 @@ export class EditorSession {
                 ),
             timeout,
             `Timed out waiting for editor mode ${expected}`,
+            pollMs,
         )
     }
 
@@ -182,11 +189,13 @@ export class EditorSession {
         id: string,
         expected: string,
         timeout = 5000,
+        pollMs = 25,
     ): Promise<void> {
         await this.driver.wait(
             async () => (await this.text(id)) === expected,
             timeout,
             `Timed out waiting for #${id} to become ${JSON.stringify(expected)}`,
+            pollMs,
         )
     }
 

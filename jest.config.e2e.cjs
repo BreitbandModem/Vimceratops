@@ -1,3 +1,8 @@
+const { cpus } = require("node:os")
+
+const maxWorkers = Number(process.env.E2E_WORKERS) ||
+    Math.max(1, Math.min(4, Math.floor(cpus().length / 2)))
+
 /** @type {import('jest').Config} */
 module.exports = {
     testEnvironment: "node",
@@ -5,7 +10,7 @@ module.exports = {
     moduleFileExtensions: ["ts", "js", "json"],
     testTimeout: 40000,
     setupFilesAfterEnv: ["<rootDir>/e2e/setup.ts"],
-    maxWorkers: 1,
+    maxWorkers,
     transform: {
         "^.+\\.tsx?$": [
             "ts-jest",

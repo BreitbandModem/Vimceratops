@@ -88,15 +88,19 @@ beforeAll(async () => {
     if (!ready) return
     await pages!.listen()
     session = await EditorSession.start()
+    // Production maps drive the matrix. Only the search prompt is replaced
+    // with fixed queries, and that override is declared and explained in
+    // capabilities.ts. Config lives in extension storage, so setting it once
+    // is enough for every page the suite opens.
+    await session.config(TEST_ONLY_BINDINGS, { inputmodeblockunmapped: "true" })
 })
 afterAll(async () => {
     if (!ready) return
-    printSummary()
+    // Shard processes only see one slice of the matrix; the full table is
+    // printed by the serial run and by the coverage gate.
+    if (!process.env.MATRIX_SHARD) printSummary()
     await session.stop()
     await pages!.close()
-})
-afterEach(async () => {
-    if (ready) await session.reset()
 })
 
 /** Send a Ctrl-modified key. Selenium's chord helper does not reliably
@@ -116,13 +120,15 @@ async function focusEditor(sandbox: Sandbox): Promise<void> {
     await session.driver.findElement(By.css(selector)).click()
 }
 
-/** Click the shared mount; the editable child takes focus. */
-async function openSandbox(sandbox: Sandbox): Promise<void> {
+/** The matrix runs every case for one sandbox in a row. Reloading the page
+ * for each case pays a navigation and a framework boot for nothing: each
+ * sandbox's reset() already restores its document and history. Keep the page
+ * loaded while the sandbox id is unchanged, and navigate when it changes. */
+let loadedSandboxId: string | undefined
+
+async function loadSandbox(sandbox: Sandbox, reuse = false): Promise<void> {
     if (!pages) throw new Error("Editor sandboxes are not built")
-    // Production maps drive the matrix. Only the search prompt is replaced
-    // with fixed queries, and that override is declared and explained in
-    // capabilities.ts.
-    await session.config(TEST_ONLY_BINDINGS, { inputmodeblockunmapped: "true" })
+    if (reuse && loadedSandboxId === sandbox.id) return
     const url = pages.url(sandbox.page)
     await session.driver.get(
         sandbox.host ? url.replace("127.0.0.1", sandbox.host) : url)
@@ -130,9 +136,28 @@ async function openSandbox(sandbox: Sandbox): Promise<void> {
         session.execute<boolean>("return Boolean(window.ready)"), 15000)
     expect(await session.execute<string>("return window.kind"))
         .toBe(sandbox.kind)
+    loadedSandboxId = sandbox.id
+}
+
+/** Click the editor's focus target and return to input mode. A reused page
+ * can be left in insert, visual or operator-pending mode, but Escape in
+ * input mode blurs the field, so only leave the other modes explicitly. */
+async function enterInput(sandbox: Sandbox): Promise<void> {
     await focusEditor(sandbox)
-    await session.press(Key.F8)
+    const mode = await session.execute<string>(
+        "return document.documentElement.dataset.vimceratopsFieldMode || ''")
+    if (mode === "visual" || mode === "visualline" || mode === "operator")
+        await session.press(Key.ESCAPE)
+    else if (mode !== "normal")
+        await session.press(Key.F8)
     await session.waitForMode("input")
+}
+
+/** Open a fresh page and leave it in input mode. Custom page tests use this:
+ * a fresh document also clears listeners they install on the page. */
+async function openSandbox(sandbox: Sandbox): Promise<void> {
+    await loadSandbox(sandbox)
+    await enterInput(sandbox)
 }
 
 function sandbox(id: string): Sandbox {
@@ -141,16 +166,29 @@ function sandbox(id: string): Sandbox {
     return found
 }
 
+/** Slate publishes its native selection through React's scheduler, so the
+ * engine needs a little longer before it sees the new caret. Other
+ * model-owned editors settle on the next frames. */
+const PLACE_SETTLE_MS: Record<string, number> = { slate: 100 }
+
 async function place(needle: string, offset = 0): Promise<void> {
     const placed = await session.execute<boolean>(
         `return window.placeAt(${JSON.stringify(needle)}, ${offset})`,
     )
     expect(placed).toBe(true)
-    // Model-owned editors can publish their DOM selection after the model
-    // selection changes (ProseMirror waits for its next frame). Let the
-    // block model read the new caret before a motion runs.
-    await session.execute(
-        "return new Promise(resolve => setTimeout(resolve, 200))")
+    const settleMs = PLACE_SETTLE_MS[loadedSandboxId ?? ""] ?? 0
+    if (settleMs) {
+        await session.execute(
+            `return new Promise(resolve => setTimeout(resolve, ${settleMs}))`)
+        return
+    }
+    // Model-owned editors publish their DOM selection on a frame after the
+    // model changes. Two frames are enough for the block model to read the
+    // new caret, without paying a fixed 200ms per placement.
+    await session.execute(`
+        return new Promise(resolve =>
+            requestAnimationFrame(() =>
+                requestAnimationFrame(() => setTimeout(resolve, 0))))`)
 }
 
 /** The editors end their text differently (Quill keeps a trailing newline);
@@ -182,12 +220,13 @@ const expectText = async (
     text: string,
     timeout = knownCase ? 1500 : 5000,
 ): Promise<void> => {
+    let actual = ""
     await session.waitFor(
         `model text to equal ${JSON.stringify(text)}`,
-        async () => (await docText()) === text,
+        async () => (actual = await docText()) === text,
         timeout,
     )
-    expect(await docText()).toBe(text)
+    expect(actual).toBe(text)
 }
 
 async function resetDocument(text: string): Promise<void> {
@@ -1459,12 +1498,14 @@ function matrixTest(editor: Sandbox, testCase: MatrixCase): void {
     sandboxTest(`${editor.id} matrix: ${testCase.id}`, async () => {
         // Boot failures are infrastructure, not command semantics: keep them
         // outside the knownFailures catch so they cannot hide as an xfail.
-        await openSandbox(editor)
+        // The matrix groups cases by sandbox, so only the first case pays for
+        // navigation and the framework boot.
+        await loadSandbox(editor, true)
         canonical = editor.fixture ?? CANONICAL
         await resetDocument(canonical)
         // reset() rewrites the editor's content; a real click restores the
         // browser's key target before the case places its caret.
-        await focusEditor(editor)
+        await enterInput(editor)
         const row = (outcomes[editor.id] ??= {})
         knownCase = known
         try {

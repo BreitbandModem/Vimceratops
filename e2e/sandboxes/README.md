@@ -17,6 +17,19 @@ The bundles are written to `e2e/sandboxes/dist/` and are gitignored.
 `npm run test:e2e` runs `build:sandboxes` for you; run the install once
 (first checkout or after a dependency change).
 
+### Runtime
+
+`npm run test:e2e` runs the matrix in five sandbox shards while the other
+e2e suites use Jest workers. The page for one matrix sandbox stays loaded for
+that sandbox's cases; only the editor document is reset between cases.
+
+- `E2E_WORKERS` — non-matrix Jest workers, default half the CPUs (max 4).
+- `E2E_SHARDS` — matrix processes, default 5 (max 5).
+- `E2E_OVERLAP=0` — run the matrix shards and the rest sequentially to lower
+  the peak browser count.
+- `npm run test:e2e:serial` — the old single-process path, useful when
+  diagnosing a timing-sensitive failure.
+
 ## Sandbox contract
 
 Every bundle implements the same page globals so one matrix can drive it:
@@ -140,8 +153,8 @@ the matrix is expected to reach `0 bug`, `0 GAP`.
 3. Add the `run` body in `e2e/editor_sandboxes.local.test.ts` under the same
    case id. The suite refuses to load when a metadata entry has no run body.
 4. Run `npm test` (the browser-free coverage gate) and the sandbox suite:
-   `npm run test:e2e -- --testPathPattern editor_sandboxes`. Add
-   `SANDBOX_HEAVY=1` to include heavy cases.
+   `npx jest --config jest.config.e2e.cjs --runInBand e2e/editor_sandboxes.local.test.ts`.
+   Add `SANDBOX_HEAVY=1` to include heavy cases.
 
 The production mode maps drive every case. Only the search prompt is replaced
 by fixed-query test bindings; `TEST_ONLY_BINDINGS` and
