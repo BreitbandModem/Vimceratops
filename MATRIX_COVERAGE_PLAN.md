@@ -1,9 +1,10 @@
 # Matrix coverage plan
 
-Snapshot: 2026-12-10. Status: implemented through Phase 5; the coverage gate
-is live and the remaining gaps are tracked `knownBug` cells. This plan grows
-the registry-driven sandbox matrix until it covers every capability the editor
-layer actually declares, across every applicable editing surface.
+Snapshot: 2026-12-11. Status: implemented through Phase 5; the coverage gate
+reports `0 bug` and `0 GAP`, including list indentation and the Docs-like
+key-only surface. This plan grows the registry-driven sandbox matrix until it
+covers every capability the editor layer actually declares, across every
+applicable editing surface.
 
 It complements [EDITOR_SANDBOX_PLAN.md](EDITOR_SANDBOX_PLAN.md) (sandbox
 harness and editor tiers) and
@@ -300,7 +301,15 @@ Phase 0 decisions as implemented by the first coverage-gate iteration:
 5. **The heavy editors stay in a separate heavy suite.** The matrix has a
    `SANDBOX_HEAVY=1` gate for long documents instead of adding TinyMCE or
    CKEditor to the default run.
-6. **Tracked bugs remain visible.** Current `knownBug` cells are ProseMirror's
-   counted/linewise selection and `cc`, CodeMirror 6's `cc`, and Slate's
-   element-level line change. They print as `bug`, count in `Tracked gaps`,
-   and keep the gate honest while the fixes are investigated.
+6. **Tracked bugs were paid down to zero.** ProseMirror's counted/linewise
+   selection, `cc` and element-level visual-line range, CodeMirror 6's `cc`,
+   and Slate's element-level line change all pass now. The gate asserts
+   `report.bugs` is empty as well as `report.gaps`.
+7. **List indentation has a list-schema sandbox.** `list-contenteditable.js`
+   runs `edit-indent` and `visual-indent`, and its `Tab`/`Shift+Tab` handler
+   nests and lifts `<li>` units. Indent is `supported` with
+   `requires: ["lists"]`, not a site-only footnote.
+8. **The Docs-like key-only surface is in the matrix.** `docs-keyonly.js`
+   serves the editable mirror in an accessibility iframe and runs the focused
+   `site-keyonly` case (x, D, r, visual-line delete) with a `cases` allow-list;
+   every other capability is an explicit `..` for that sandbox.

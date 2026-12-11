@@ -79,6 +79,8 @@ Optional fields:
 - `skip` — matrix case ids that do not apply to this editor for a reason the
   capability report already records. Prefer `supports` and
   `capabilities.notApplicable`; `skip` is the last resort.
+- `cases` — a focused site surface's allow-list. Only these case ids run, and
+  every other capability is an explicit `..` for that sandbox.
 - `heavy` — run only when `SANDBOX_HEAVY=1`, keeping the default fast path small.
 - `assets` — directory of extra assets served at `/assets/<id>/`.
 
@@ -100,9 +102,10 @@ brackets (including nested pairs), page motions, single-line surfaces and
 column preservation across blocks.
 
 The remaining groups exercise search (`/`, `?`, `n`, `N`, `*`, `#`), insert
-and open-line forms, the unnamed register, and edge cases: empty documents,
-trailing blank lines, whitespace, Unicode, linewise deletes that must not
-leave empty blocks, and a heavy long-document case.
+and open-line forms, list indentation (`>>`/`<<`, visual `>`/`<`), the
+unnamed register, the Docs-like key-only surface, and edge cases: empty
+documents, trailing blank lines, whitespace, Unicode, linewise deletes that
+must not leave empty blocks, and a heavy long-document case.
 
 Summary tables are printed after the suite, followed by the capability table:
 
@@ -122,9 +125,8 @@ register.named                  unsup       unsup unsup ... unsup    unsup unsup
 Cells are `ok`, `xfail`/`bug` (a tracked gap), `fail`, `..` (not applicable),
 `site` (covered by a dedicated site suite) or `unsup`. An unexplained `GAP`
 fails `tests/matrix_coverage.test.ts`; a tracked bug prints in the report and
-in `Tracked gaps` until it is fixed. Editor-specific model assertions (for
-example the Jira code mark surviving `x`) stay as separate cases keyed by
-registry id.
+in `Tracked gaps` until it is fixed. The gate also fails on a tracked bug:
+the matrix is expected to reach `0 bug`, `0 GAP`.
 
 ### Adding a capability
 
@@ -178,6 +180,12 @@ chord, not a test-only `R` map.
 - `contenteditable-notion.js` — a Notion-like multi-root document: units carry
   `data-block-id` and `data-content-editable-leaf`, and the page owns its
   undo/redo history like the real block editor.
+- `list-contenteditable.js` — a list-schema contenteditable: lines are `<li>`
+  units and Tab/Shift+Tab nest and lift them, so `>>`/`<<` and visual `>`/`<`
+  run against a real list surface.
+- `docs-keyonly.js` — a Google-Docs-like key-only surface: the editable mirror
+  lives in a hidden iframe and exposes the matrix contract through the top
+  window. It runs only `site-keyonly`.
 
 These sandboxes are approximations, not clones of the sites they model.
 They reproduce the editor framework, schema and input behavior, or a captured
