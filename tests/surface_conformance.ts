@@ -1,0 +1,763 @@
+/**
+ * Driver-agnostic conformance suite for the EditingSurface contract. The same
+ * file is reused verbatim for FakeSurface in the unit tier (M0) and for real
+ * drivers such as Ace (M2): every assertion goes through EditingSurface plus
+ * SurfaceProbe, so fake-specific details stay in the concrete test file.
+ *
+ * `create` must return a fresh surface (with a fresh probe) per call. Content
+ * is always seeded through the contract, never assumed from the substrate.
+ */
+import {
+    ApplyFailureReason,
+    EditingSurface,
+    KeySpec,
+    Offset,
+} from "../src/vim/surface/contract"
+
+/** Test-only instrumentation a driver exposes next to its surface. Nothing
+ * here is part of the engine-facing contract. */
+export interface SurfaceProbe {
+    /** Current document version. Changes on every applied edit, undo, redo
+     * and external mutation. */
+    version(): number
+    /** Number of undo steps currently on the undo stack. */
+    undoSteps(): number
+    /** Make the next apply fail with `reason` and change nothing. */
+    failNextApply(reason: ApplyFailureReason): void
+    /** Turn async settle on or off. While on, successful applies carry a
+     * `settled` promise that resolves after the substrate has committed. */
+    setAsyncSettle(enabled: boolean): void
+    /** Replace the whole text without an EditPlan, simulating a page
+     * mutation; bumps the version and invalidates outstanding snapshots. */
+    externalMutate(text: string): void
+    /** KeySpecs passed to nativeKey(), in call order. */
+    nativeKeys(): KeySpec[]
+    /** Whether focus() has been called on the surface. */
+    focused(): boolean
+    /** Offsets passed to reveal(), in call order. */
+    reveals(): Offset[]
+    /** Label of every successful apply, in apply order. Applies inside a
+     * transaction report the outermost transaction label. */
+    applyLabels(): string[]
+    /** Optional per-snapshot computation counters. When present, the
+     * memoisation test asserts that text(), lines() and units() each run at
+     * most once per snapshot. */
+    computeCounts?(): { text: number; lines: number; units: number }
+}
+
+interface EditorCheckpoint {
+    text: string
+    selection: { anchor: Offset; head: Offset }
+    version: number
+    undoSteps: number
+}
+
+function checkpoint(
+    surface: EditingSurface,
+    probe: SurfaceProbe,
+): EditorCheckpoint {
+    const snapshot = surface.snapshot()
+    return {
+        text: snapshot.text(),
+        selection: {
+            anchor: snapshot.selection.anchor,
+            head: snapshot.selection.head,
+        },
+        version: probe.version(),
+        undoSteps: probe.undoSteps(),
+    }
+}
+
+function expectCheckpoint(
+    surface: EditingSurface,
+    probe: SurfaceProbe,
+    expected: EditorCheckpoint,
+): void {
+    expect(checkpoint(surface, probe)).toEqual(expected)
+}
+
+/** Replace the whole document through the contract, so the harness makes no
+ * assumption about a driver's initial content. */
+function seed(
+    surface: EditingSurface,
+    text: string,
+    selection: { anchor: Offset; head?: Offset } = { anchor: 0 },
+): void {
+    const length = surface.snapshot().text().length
+    const result = surface.apply({
+        from: 0,
+        to: length,
+        text,
+        select: selection,
+    })
+    if (!result.applied) {
+        throw new Error(`seed apply failed: ${result.reason}`)
+    }
+}
+
+export function runSurfaceConformance(
+    displayName: string,
+    create: () => { surface: EditingSurface; probe: SurfaceProbe },
+): void {
+    describe(displayName, () => {
+        describe("snapshot", () => {
+            test("caretBlock is eager and reports the caret's logical line", () => {
+                const { surface } = create()
+                seed(surface, "one\ntwo\nthree", { anchor: 6 })
+
+                const snapshot = surface.snapshot()
+                expect(snapshot.caretBlock).toEqual({
+                    text: "two",
+                    caret: 2,
+                    from: 4,
+                    to: 7,
+                })
+            })
+
+            test("text, lines and units are each computed at most once", () => {
+                const { surface, probe } = create()
+                seed(surface, "a\nb")
+                if (!probe.computeCounts) return
+
+                const before = probe.computeCounts()
+                const snapshot = surface.snapshot()
+                expect(probe.computeCounts()).toEqual(before)
+
+                snapshot.text()
+                snapshot.text()
+                expect(probe.computeCounts().text).toBe(before.text + 1)
+
+                snapshot.lines()
+                snapshot.lines()
+                expect(probe.computeCounts().lines).toBe(before.lines + 1)
+
+                snapshot.units()
+                snapshot.units()
+                expect(probe.computeCounts().units).toBe(before.units + 1)
+            })
+
+            test("a snapshot taken before an edit never reflects the edit", () => {
+                const { surface } = create()
+                seed(surface, "abc", { anchor: 2, head: 1 })
+                const before = surface.snapshot()
+                const version = before.version
+
+                surface.apply({
+                    from: 0,
+                    to: 3,
+                    text: "xyz",
+                    select: { anchor: 3 },
+                })
+
+                expect(before.text()).toBe("abc")
+                expect(before.selection).toEqual({ anchor: 2, head: 1 })
+                expect(before.version).toBe(version)
+                expect(before.caretBlock).toEqual({
+                    text: "abc",
+                    caret: 1,
+                    from: 0,
+                    to: 3,
+                })
+                expect(before.lines()).toEqual([
+                    { from: 0, to: 3, next: 3 },
+                ])
+                expect(surface.snapshot().text()).toBe("xyz")
+            })
+        })
+
+        describe("selection", () => {
+            test("anchor/head direction survives snapshot() and setSelection()", () => {
+                const { surface } = create()
+                seed(surface, "abcdef")
+
+                expect(surface.setSelection(5, 2)).toBe(true)
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 5,
+                    head: 2,
+                })
+
+                expect(surface.setSelection(1, 4)).toBe(true)
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 1,
+                    head: 4,
+                })
+            })
+
+            test("setSelection(anchor) collapses to the anchor", () => {
+                const { surface } = create()
+                seed(surface, "abcdef")
+
+                expect(surface.setSelection(4, 1)).toBe(true)
+                expect(surface.setSelection(3)).toBe(true)
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 3,
+                    head: 3,
+                })
+            })
+        })
+
+        describe("apply", () => {
+            test("delete replaces a range with empty text", () => {
+                const { surface, probe } = create()
+                seed(surface, "hello world")
+                const version = probe.version()
+
+                const result = surface.apply({
+                    from: 0,
+                    to: 5,
+                    text: "",
+                    select: { anchor: 0 },
+                })
+
+                expect(result.applied).toBe(true)
+                if (!result.applied) throw new Error(result.reason)
+                expect(result.version).toBe(version + 1)
+                expect(surface.snapshot().text()).toBe(" world")
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 0,
+                    head: 0,
+                })
+            })
+
+            test("insert uses from === to", () => {
+                const { surface } = create()
+                seed(surface, "abcd")
+
+                const result = surface.apply({
+                    from: 2,
+                    to: 2,
+                    text: "XY",
+                    select: { anchor: 4 },
+                })
+
+                expect(result.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("abXYcd")
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 4,
+                    head: 4,
+                })
+            })
+
+            test("replace splices the range", () => {
+                const { surface } = create()
+                seed(surface, "abcd")
+
+                const result = surface.apply({
+                    from: 1,
+                    to: 3,
+                    text: "ZZZ",
+                    select: { anchor: 4 },
+                })
+
+                expect(result.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("aZZZd")
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 4,
+                    head: 4,
+                })
+            })
+
+            test("multi-line replace updates the caret block", () => {
+                const { surface } = create()
+                seed(surface, "one\ntwo")
+
+                const result = surface.apply({
+                    from: 0,
+                    to: 7,
+                    text: "a\nb\nc",
+                    select: { anchor: 5 },
+                })
+
+                expect(result.applied).toBe(true)
+                const snapshot = surface.snapshot()
+                expect(snapshot.text()).toBe("a\nb\nc")
+                expect(snapshot.selection).toEqual({ anchor: 5, head: 5 })
+                expect(snapshot.caretBlock).toEqual({
+                    text: "c",
+                    caret: 1,
+                    from: 4,
+                    to: 5,
+                })
+            })
+
+            test("plan.select lands in new-text coordinates; head collapses", () => {
+                const { surface } = create()
+                seed(surface, "abcd")
+
+                const result = surface.apply({
+                    from: 1,
+                    to: 1,
+                    text: "😀",
+                    select: { anchor: 3 },
+                })
+
+                expect(result.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("a😀bcd")
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 3,
+                    head: 3,
+                })
+            })
+
+            test("the version increments once per apply", () => {
+                const { surface, probe } = create()
+                seed(surface, "abc")
+                const before = probe.version()
+
+                const first = surface.apply({
+                    from: 0,
+                    to: 0,
+                    text: "x",
+                    select: { anchor: 1 },
+                })
+                if (!first.applied) throw new Error(first.reason)
+                expect(first.version).toBe(before + 1)
+
+                const second = surface.apply({
+                    from: 1,
+                    to: 1,
+                    text: "y",
+                    select: { anchor: 2 },
+                })
+                if (!second.applied) throw new Error(second.reason)
+                expect(second.version).toBe(first.version + 1)
+                expect(probe.version()).toBe(before + 2)
+            })
+
+            test("the plan label is recorded", () => {
+                const { surface, probe } = create()
+                seed(surface, "abcd")
+
+                const result = surface.apply({
+                    from: 0,
+                    to: 1,
+                    text: "",
+                    select: { anchor: 0 },
+                    label: "d2w",
+                })
+
+                expect(result.applied).toBe(true)
+                const labels = probe.applyLabels()
+                expect(labels[labels.length - 1]).toBe("d2w")
+            })
+        })
+
+        describe("apply failure", () => {
+            test("a stale expectation changes nothing", () => {
+                const { surface, probe } = create()
+                seed(surface, "abc")
+                const before = checkpoint(surface, probe)
+                const staleVersion = probe.version() + 1
+
+                const result = surface.apply(
+                    {
+                        from: 0,
+                        to: 1,
+                        text: "X",
+                        select: { anchor: 1 },
+                    },
+                    staleVersion,
+                )
+
+                expect(result).toEqual({ applied: false, reason: "stale" })
+                expectCheckpoint(surface, probe, before)
+            })
+
+            test("out-of-bounds plans are rejected and change nothing", () => {
+                const { surface, probe } = create()
+                seed(surface, "abc")
+                const before = checkpoint(surface, probe)
+
+                const plans = [
+                    { from: -1, to: 0, text: "X" },
+                    { from: 0, to: 4, text: "X" },
+                    { from: 3, to: 2, text: "X" },
+                ]
+                for (const plan of plans) {
+                    const result = surface.apply({
+                        ...plan,
+                        select: { anchor: 0 },
+                    })
+                    expect(result).toEqual({
+                        applied: false,
+                        reason: "rejected",
+                    })
+                }
+                expectCheckpoint(surface, probe, before)
+            })
+
+            test("an out-of-range select.anchor is rejected and changes nothing", () => {
+                const { surface, probe } = create()
+                seed(surface, "abcdefghij")
+                const before = checkpoint(surface, probe)
+
+                const result = surface.apply({
+                    from: 5,
+                    to: 5,
+                    text: "X",
+                    select: { anchor: 50 },
+                })
+
+                expect(result).toEqual({ applied: false, reason: "rejected" })
+                expectCheckpoint(surface, probe, before)
+            })
+
+            test("an out-of-range select.head is rejected even with a valid anchor", () => {
+                const { surface, probe } = create()
+                seed(surface, "abcdefghij")
+                const before = checkpoint(surface, probe)
+
+                const result = surface.apply({
+                    from: 5,
+                    to: 5,
+                    text: "X",
+                    select: { anchor: 2, head: 50 },
+                })
+
+                expect(result).toEqual({ applied: false, reason: "rejected" })
+                expectCheckpoint(surface, probe, before)
+            })
+
+            test("a select exactly at the new text's end is accepted", () => {
+                const { surface } = create()
+                seed(surface, "abc")
+
+                const result = surface.apply({
+                    from: 1,
+                    to: 2,
+                    text: "XY",
+                    select: { anchor: 4 },
+                })
+
+                expect(result.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("aXYc")
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 4,
+                    head: 4,
+                })
+            })
+
+            test("offset 0 on an empty replacement is accepted", () => {
+                const { surface } = create()
+                seed(surface, "abc")
+
+                const result = surface.apply({
+                    from: 0,
+                    to: 3,
+                    text: "",
+                    select: { anchor: 0 },
+                })
+
+                expect(result.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("")
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 0,
+                    head: 0,
+                })
+            })
+
+            test("an injected failure changes nothing", () => {
+                const reasons: ApplyFailureReason[] = [
+                    "stale",
+                    "rejected",
+                    "unsupported",
+                ]
+                for (const reason of reasons) {
+                    const { surface, probe } = create()
+                    seed(surface, "abc")
+                    const before = checkpoint(surface, probe)
+                    probe.failNextApply(reason)
+
+                    const result = surface.apply({
+                        from: 0,
+                        to: 1,
+                        text: "X",
+                        select: { anchor: 1 },
+                    })
+
+                    expect(result).toEqual({ applied: false, reason })
+                    expectCheckpoint(surface, probe, before)
+                }
+            })
+        })
+
+        describe("history", () => {
+            test("one apply is one undo step", () => {
+                const { surface, probe } = create()
+                seed(surface, "abc")
+                const steps = probe.undoSteps()
+
+                surface.apply({
+                    from: 3,
+                    to: 3,
+                    text: "d",
+                    select: { anchor: 4 },
+                })
+
+                expect(probe.undoSteps()).toBe(steps + 1)
+            })
+
+            test("transaction groups N applies into one labelled step", () => {
+                const { surface, probe } = create()
+                seed(surface, "ab")
+                const steps = probe.undoSteps()
+                const textBefore = surface.snapshot().text()
+
+                surface.transaction("3p", () => {
+                    surface.apply({
+                        from: 2,
+                        to: 2,
+                        text: "X",
+                        select: { anchor: 3 },
+                    })
+                    surface.apply({
+                        from: 3,
+                        to: 3,
+                        text: "Y",
+                        select: { anchor: 4 },
+                    })
+                })
+
+                expect(probe.undoSteps()).toBe(steps + 1)
+                expect(surface.snapshot().text()).toBe("abXY")
+                const labels = probe.applyLabels()
+                expect(labels.slice(labels.length - 2)).toEqual(["3p", "3p"])
+
+                expect(surface.undo()).toBe(true)
+                expect(surface.snapshot().text()).toBe(textBefore)
+                expect(probe.undoSteps()).toBe(steps)
+            })
+
+            test("nested transactions flatten into the outermost label", () => {
+                const { surface, probe } = create()
+                seed(surface, "ab")
+                const steps = probe.undoSteps()
+
+                surface.transaction("outer", () => {
+                    surface.apply({
+                        from: 2,
+                        to: 2,
+                        text: "1",
+                        select: { anchor: 3 },
+                        label: "inner-a",
+                    })
+                    surface.transaction("nested", () => {
+                        surface.apply({
+                            from: 3,
+                            to: 3,
+                            text: "2",
+                            select: { anchor: 4 },
+                            label: "inner-b",
+                        })
+                    })
+                })
+
+                expect(probe.undoSteps()).toBe(steps + 1)
+                expect(surface.snapshot().text()).toBe("ab12")
+                const labels = probe.applyLabels()
+                expect(labels.slice(labels.length - 2)).toEqual([
+                    "outer",
+                    "outer",
+                ])
+            })
+
+            test("undo and redo round-trip the text", () => {
+                const { surface } = create()
+                seed(surface, "one")
+                const original = surface.snapshot().text()
+
+                surface.apply({
+                    from: 0,
+                    to: 3,
+                    text: "two",
+                    select: { anchor: 3 },
+                })
+                expect(surface.snapshot().text()).toBe("two")
+
+                expect(surface.undo()).toBe(true)
+                expect(surface.snapshot().text()).toBe(original)
+                expect(surface.redo()).toBe(true)
+                expect(surface.snapshot().text()).toBe("two")
+            })
+
+            test("undo past the stack returns false, as does empty redo", () => {
+                const { surface } = create()
+                let guard = 1000
+                while (surface.undo() && guard-- > 0) {
+                    // Drain the stack.
+                }
+                expect(surface.undo()).toBe(false)
+
+                guard = 1000
+                while (surface.redo() && guard-- > 0) {
+                    // Drain the redo stack.
+                }
+                expect(surface.redo()).toBe(false)
+            })
+
+            test("undo restores the selection together with the text", () => {
+                const { surface } = create()
+                seed(surface, "abcdef", { anchor: 1, head: 1 })
+                const original = surface.snapshot()
+
+                surface.apply({
+                    from: 0,
+                    to: 3,
+                    text: "XYZ",
+                    select: { anchor: 5, head: 2 },
+                })
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 5,
+                    head: 2,
+                })
+
+                expect(surface.undo()).toBe(true)
+                const restored = surface.snapshot()
+                expect(restored.text()).toBe(original.text())
+                expect(restored.selection).toEqual(original.selection)
+            })
+        })
+
+        describe("lines", () => {
+            test("LineSpan.next chains adjacent lines and ends at the text length", () => {
+                const { surface } = create()
+                seed(surface, "alpha\nbeta\ngamma")
+
+                const text = surface.snapshot().text()
+                const lines = surface.snapshot().lines()
+                expect(lines).toEqual([
+                    { from: 0, to: 5, next: 6 },
+                    { from: 6, to: 10, next: 11 },
+                    { from: 11, to: 16, next: 16 },
+                ])
+                for (let i = 0; i < lines.length - 1; i++) {
+                    expect(lines[i].next).toBe(lines[i + 1].from)
+                }
+                expect(lines[lines.length - 1].next).toBe(text.length)
+            })
+
+            test("a trailing newline leaves a final empty line", () => {
+                const { surface } = create()
+                seed(surface, "abc\n")
+
+                const lines = surface.snapshot().lines()
+                expect(lines).toEqual([
+                    { from: 0, to: 3, next: 4 },
+                    { from: 4, to: 4, next: 4 },
+                ])
+                expect(lines[1].from).toBe(lines[0].next)
+                expect(lines[lines.length - 1].next).toBe(
+                    surface.snapshot().text().length,
+                )
+            })
+        })
+
+        describe("capabilities", () => {
+            test("reports a complete, stable capability set", () => {
+                const { surface } = create()
+                const capabilities = surface.capabilities
+
+                expect(["flat", "dom", "model"]).toContain(
+                    capabilities.substrate,
+                )
+                expect(["always", "versioned"]).toContain(
+                    capabilities.freshness,
+                )
+                expect(["none", "probed"]).toContain(capabilities.identity)
+                expect(["editor", "execCommand", "keys", "none"]).toContain(
+                    capabilities.history,
+                )
+                expect(["element", "hidden", "none"]).toContain(
+                    capabilities.nativeInput,
+                )
+                expect(typeof capabilities.windowed).toBe("boolean")
+                expect(typeof capabilities.selectionDirection).toBe("boolean")
+                expect(typeof capabilities.units).toBe("boolean")
+                expect(typeof capabilities.wrapping).toBe("boolean")
+
+                surface.snapshot()
+                expect(surface.capabilities).toEqual(capabilities)
+            })
+        })
+
+        describe("settled", () => {
+            test("async apply resolves its settled promise and stays usable", async () => {
+                const { surface, probe } = create()
+                probe.setAsyncSettle(true)
+
+                const initial = surface.snapshot().text()
+                const result = surface.apply({
+                    from: 0,
+                    to: initial.length,
+                    text: "async",
+                    select: { anchor: 0 },
+                })
+                if (!result.applied) throw new Error(result.reason)
+
+                expect(result.settled).toBeInstanceOf(Promise)
+                await result.settled
+                expect(surface.snapshot().text()).toBe("async")
+
+                expect(surface.setSelection(1, 2)).toBe(true)
+                const second = surface.apply({
+                    from: 0,
+                    to: 1,
+                    text: "A",
+                    select: { anchor: 1 },
+                })
+                if (!second.applied) throw new Error(second.reason)
+                if (second.settled) await second.settled
+                expect(surface.snapshot().text()).toBe("Async")
+            })
+        })
+
+        describe("UTF-16", () => {
+            test("offsets count code units around astral characters", () => {
+                const { surface } = create()
+                seed(surface, "a😀b", { anchor: 3 })
+
+                const snapshot = surface.snapshot()
+                expect(snapshot.text().length).toBe(4)
+                expect(snapshot.selection).toEqual({ anchor: 3, head: 3 })
+                expect(snapshot.caretBlock).toEqual({
+                    text: "a😀b",
+                    caret: 3,
+                    from: 0,
+                    to: 4,
+                })
+
+                const deleted = surface.apply({
+                    from: 1,
+                    to: 3,
+                    text: "X",
+                    select: { anchor: 2 },
+                })
+                expect(deleted.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("aXb")
+
+                const inserted = surface.apply({
+                    from: 1,
+                    to: 1,
+                    text: "😀",
+                    select: { anchor: 3 },
+                })
+                expect(inserted.applied).toBe(true)
+                expect(surface.snapshot().text()).toBe("a😀Xb")
+                expect(surface.snapshot().text().length).toBe(5)
+                expect(surface.snapshot().selection).toEqual({
+                    anchor: 3,
+                    head: 3,
+                })
+            })
+
+            test("line spans use code-unit offsets", () => {
+                const { surface } = create()
+                seed(surface, "😀\n😀")
+                expect(surface.snapshot().lines()).toEqual([
+                    { from: 0, to: 2, next: 3 },
+                    { from: 3, to: 5, next: 5 },
+                ])
+            })
+        })
+    })
+}
