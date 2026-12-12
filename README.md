@@ -61,8 +61,17 @@ binds must be unbound; otherwise Tridactyl blurs the field before Vimceratops
 sees the key.
 
 1. Install both add-ons in the same profile.
-2. Apply the coexistence snippet, either by sourcing it or by pasting its
-   `unbind` lines into your Tridactyl config:
+2. Add the minimum coexistence config to your Tridactyl config. The full
+   example is in [contrib/tridactylrc](contrib/tridactylrc).
+
+   ```vim
+   unbind --mode=input <Escape>
+   unbind --mode=insert <Escape>
+   set modeindicatormodes.insert false
+   set modeindicatormodes.input false
+   ```
+
+   Or source the rc file directly:
 
    ```vim
    :source /path/to/vimceratops/contrib/tridactylrc
@@ -85,12 +94,9 @@ unbindurl docs\.google\.com --mode=input <Escape>
 unbindurl docs\.google\.com --mode=input <C-[>
 ```
 
-`contrib/tridactylrc` also hides Tridactyl's insert/input mode indicator so it
-cannot disagree with the Vimceratops badge. The guest badge is authoritative
-while editing. The rc can additionally expose the user's Tridactyl hint
-bindings in Vimceratops visual modes; see
-[docs/TRIDACTYL_INTERFACE.md](docs/TRIDACTYL_INTERFACE.md) for that key-only
-host interface.
+The two `modeindicatormodes` settings hide Tridactyl's insert/input indicator
+so it cannot disagree with the Vimceratops badge. The guest badge is
+authoritative while editing.
 
 ## Google Docs (accessibility mode)
 
@@ -106,8 +112,8 @@ Docs' accessibility editor, which must be enabled first.
 
 You do not need to run a screen reader for this. If the badge does not appear,
 check that both settings are still on and reload the document. If you also use
-Tridactyl, source `contrib/tridactylrc` so its insert/input `Escape` does not
-steal the key.
+Tridactyl, source [contrib/tridactylrc](contrib/tridactylrc) so its
+insert/input `Escape` does not steal the key.
 
 ## Settings
 

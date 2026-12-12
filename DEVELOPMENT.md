@@ -134,13 +134,11 @@ Site-specific behaviour belongs in the `SitePolicy` seam in
 `src/vim/sites.ts`; commands and the router stay site-agnostic. Settings live
 in `browser.storage.local` and are read through `settingsReady`.
 
-## Tridactyl host interface
+## Tridactyl coexistence
 
-The optional guest/host interface is key-only: Tridactyl exposes
-`bindings`/`runbinding` over its external maps, and Vimceratops runs a
-user-configured binding by context and key. Command strings never cross the
-extension boundary. The full protocol, map names and discovery rules are in
-[docs/TRIDACTYL_INTERFACE.md](docs/TRIDACTYL_INTERFACE.md).
+[contrib/tridactylrc](contrib/tridactylrc) contains the minimum unbind and
+mode-indicator settings. The optional host bindings at the end are inert on a
+stock Tridactyl build.
 
 ## Release and packaging
 
@@ -170,7 +168,6 @@ in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
 | [README.md](README.md) | Users: install, quick start, settings, theming |
 | `DEVELOPMENT.md` | Contributors: build, test, architecture, release |
 | [COMMANDS.md](COMMANDS.md) | Users: keymap command and motion reference |
-| [docs/TRIDACTYL_INTERFACE.md](docs/TRIDACTYL_INTERFACE.md) | Contributors: Tridactyl host API |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors: open work and deferred items |
 | [docs/RELEASING.md](docs/RELEASING.md) | Maintainers: AMO signing checklist |
 | [SOURCE.md](SOURCE.md) | AMO reviewers: reproducible build |

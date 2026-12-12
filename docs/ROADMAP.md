@@ -3,8 +3,7 @@
 Open work for Vimceratops, consolidated from the earlier planning documents.
 Those documents were removed once their completed phases had landed; the
 detailed history is available in git. See [DEVELOPMENT.md](../DEVELOPMENT.md)
-for the build and test workflow, and [TRIDACTYL_INTERFACE.md](TRIDACTYL_INTERFACE.md)
-for the host interface.
+for the build and test workflow.
 
 ## Next up
 
