@@ -134,7 +134,11 @@ describe("FlatSurface specifics", () => {
         })
     })
 
-    test("refuses a key-only textarea through the real site policy", () => {
+    test("refuses a code-editor mirror textarea structurally", () => {
+        // `.ace_editor` is a code-editor shell: its textarea is an input
+        // mirror, not a whole document. The model surface serves a real Ace
+        // editor; when it cannot be reached, serving the window from flat
+        // would read the wrong text and write edits Ace resyncs away.
         document.body.innerHTML =
             '<div class="ace_editor"><textarea id="ace"></textarea></div>'
         const ace = document.getElementById("ace") as HTMLTextAreaElement

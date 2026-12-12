@@ -3,6 +3,8 @@
 
 import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
 import type { Register } from "../state"
+import { Snapshot } from "./surface/contract"
+import { surfaceFor } from "./surface/resolver"
 import { inputCaret } from "./caret"
 import { lineBounds } from "./text"
 import {
@@ -25,8 +27,49 @@ import {
     lineWiseStart,
     unitContentEnd,
 } from "./dom"
-import { siteDeleteLine } from "./sites"
+import { siteDeleteLine, siteKeyOnly } from "./sites"
 import { keepChangeCaret } from "./visual"
+
+/** The range `dd` removes over a snapshot, plus the linewise register text
+ * computed from the pre-edit text. The caret's line and its newline go
+ * together; the last line absorbs the preceding newline so the buffer does
+ * not keep a blank line behind. */
+export interface LineRange {
+    from: number
+    to: number
+    text: string
+}
+
+export function lineDeleteRange(snap: Snapshot): LineRange {
+    const text = snap.text()
+    const caret = snap.selection.head
+    const lineStart = text.lastIndexOf("\n", caret - 1) + 1
+    const newline = text.indexOf("\n", caret)
+    const lineEnd = newline < 0 ? text.length : newline
+    let start = lineStart
+    if (newline < 0 && start > 0) start -= 1
+    return {
+        from: start,
+        to: newline < 0 ? text.length : newline + 1,
+        text: text.slice(lineStart, lineEnd) + "\n",
+    }
+}
+
+/** The range `cc` empties over a snapshot, keeping the line's newline so the
+ * replacement text stays on its own line. `from === to` means the line was
+ * already empty; the lane only places the caret then. */
+export function lineChangeRange(snap: Snapshot): LineRange {
+    const text = snap.text()
+    const caret = snap.selection.head
+    const lineStart = text.lastIndexOf("\n", caret - 1) + 1
+    const newline = text.indexOf("\n", caret)
+    const lineEnd = newline < 0 ? text.length : newline
+    return {
+        from: lineStart,
+        to: lineEnd,
+        text: text.slice(lineStart, lineEnd) + "\n",
+    }
+}
 
 export function delete_under_caret(
     e: HTMLElement,
@@ -65,18 +108,36 @@ export function delete_under_caret(
         keepChangeCaret(e, point, deletion, preferred)
         return deletionOutcome(text, false, deletion)
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        const [, lineEnd] = lineBounds(input.value, caret)
-        if (caret >= lineEnd) return false
-        const end = Math.min(caret + repeat, lineEnd)
-        const text = input.value.slice(caret, end)
-        input.setSelectionRange(caret, end)
-        const deleted = input.ownerDocument.execCommand("insertText", false, "")
-        return deleted ? { text, linewise: false } : false
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const caret = inputCaret(input)
+            const [, lineEnd] = lineBounds(input.value, caret)
+            if (caret >= lineEnd) return false
+            const end = Math.min(caret + repeat, lineEnd)
+            const text = input.value.slice(caret, end)
+            input.setSelectionRange(caret, end)
+            const deleted = input.ownerDocument.execCommand("insertText", false, "")
+            return deleted ? { text, linewise: false } : false
+        })
+    }
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const caret = snap.selection.head
+    const [, lineEnd] = lineBounds(snap.text(), caret)
+    if (caret >= lineEnd) return false
+    const end = Math.min(caret + repeat, lineEnd)
+    const text = snap.text().slice(caret, end)
+    const result = surface.apply({
+        from: caret,
+        to: end,
+        text: "",
+        select: { anchor: caret },
+        label: "x",
     })
+    return result.applied ? { text, linewise: false } : false
 }
 
 export function delete_to_line_end(e: HTMLElement): Register | false | Promise<Register | false> {
@@ -98,17 +159,34 @@ export function delete_to_line_end(e: HTMLElement): Register | false | Promise<R
         keepChangeCaret(e, point, deletion)
         return deletionOutcome(text, false, deletion)
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        const [, lineEnd] = lineBounds(input.value, caret)
-        if (caret >= lineEnd) return false
-        const text = input.value.slice(caret, lineEnd)
-        input.setSelectionRange(caret, lineEnd)
-        const deleted = input.ownerDocument.execCommand("insertText", false, "")
-        return deleted ? { text, linewise: false } : false
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const caret = inputCaret(input)
+            const [, lineEnd] = lineBounds(input.value, caret)
+            if (caret >= lineEnd) return false
+            const text = input.value.slice(caret, lineEnd)
+            input.setSelectionRange(caret, lineEnd)
+            const deleted = input.ownerDocument.execCommand("insertText", false, "")
+            return deleted ? { text, linewise: false } : false
+        })
+    }
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const caret = snap.selection.head
+    const [, lineEnd] = lineBounds(snap.text(), caret)
+    if (caret >= lineEnd) return false
+    const text = snap.text().slice(caret, lineEnd)
+    const result = surface.apply({
+        from: caret,
+        to: lineEnd,
+        text: "",
+        select: { anchor: caret },
+        label: "D",
     })
+    return result.applied ? { text, linewise: false } : false
 }
 
 export function delete_line(e: HTMLElement): Register | false | Promise<Register | false> {
@@ -188,26 +266,42 @@ export function delete_line(e: HTMLElement): Register | false | Promise<Register
             return true
         }))
     }
-    return applyToElem(e, input => {
-        if (!isTextArea(input) || input.selectionStart === null) return false
-        const caret = inputCaret(input)
-        const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
-        let start = lineStart
-        const newline = input.value.indexOf("\n", caret)
-        const end = newline < 0 ? input.value.length : newline + 1
-        if (newline < 0 && start > 0) start -= 1
-        const text = input.value.slice(
-            lineStart, newline < 0 ? input.value.length : newline,
-        ) + "\n"
-        // Mirror editors such as Ace own the whole document behind the
-        // textarea, so the windowed value cannot select a line boundary.
-        // Give the site its own line-delete key before the textarea edit.
-        const siteDeletion = siteDeleteLine(input)
-        if (siteDeletion !== null) return deletionOutcome(text, true, siteDeletion)
-        input.setSelectionRange(start, end)
-        const deleted = input.ownerDocument.execCommand("insertText", false, "")
-        return deleted ? { text, linewise: true } : false
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextArea(input) || input.selectionStart === null) return false
+            const caret = inputCaret(input)
+            const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+            let start = lineStart
+            const newline = input.value.indexOf("\n", caret)
+            const end = newline < 0 ? input.value.length : newline + 1
+            if (newline < 0 && start > 0) start -= 1
+            const text = input.value.slice(
+                lineStart, newline < 0 ? input.value.length : newline,
+            ) + "\n"
+            // A key-only mirror owns the whole document behind the textarea,
+            // so the windowed value cannot select a line boundary. Give the
+            // site its own line-delete key before the textarea edit.
+            const siteDeletion = siteDeleteLine(input)
+            if (siteDeletion !== null) return deletionOutcome(text, true, siteDeletion)
+            input.setSelectionRange(start, end)
+            const deleted = input.ownerDocument.execCommand("insertText", false, "")
+            return deleted ? { text, linewise: true } : false
+        })
+    }
+    if (!surface) return false
+    // An input has no logical lines; deleting one is a text edit, not dd.
+    if (!isTextArea(e)) return false
+    const range = lineDeleteRange(surface.snapshot())
+    const result = surface.apply({
+        from: range.from,
+        to: range.to,
+        text: "",
+        select: { anchor: range.from },
+        kind: "linewise",
+        label: "dd",
     })
+    return result.applied ? { text: range.text, linewise: true } : false
 }
 
 /** cc: empty the caret's line for replacement, keeping its block in place
@@ -215,22 +309,40 @@ export function delete_line(e: HTMLElement): Register | false | Promise<Register
 export function change_line(e: HTMLElement): Register | false {
     if (!e) return false
     if (!e.isContentEditable) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null) return false
-            const caret = inputCaret(input)
-            const start = input.value.lastIndexOf("\n", caret - 1) + 1
-            const newline = input.value.indexOf("\n", caret)
-            const end = newline < 0 ? input.value.length : newline
-            const text = input.value.slice(start, end) + "\n"
-            if (start === end) {
-                input.setSelectionRange(start, start)
-                return { text, linewise: true }
-            }
-            input.setSelectionRange(start, end)
-            const changed = input.ownerDocument.execCommand("insertText", false, "")
-            return changed ? { text, linewise: true } : false
+        const surface = surfaceFor(e)
+        if (siteKeyOnly(e) && !surface) {
+            return applyToElem(e, input => {
+                if (!isTextInput(input)) return false
+                if (input.selectionStart === null) return false
+                const caret = inputCaret(input)
+                const start = input.value.lastIndexOf("\n", caret - 1) + 1
+                const newline = input.value.indexOf("\n", caret)
+                const end = newline < 0 ? input.value.length : newline
+                const text = input.value.slice(start, end) + "\n"
+                if (start === end) {
+                    input.setSelectionRange(start, start)
+                    return { text, linewise: true }
+                }
+                input.setSelectionRange(start, end)
+                const changed = input.ownerDocument.execCommand("insertText", false, "")
+                return changed ? { text, linewise: true } : false
+            })
+        }
+        if (!surface) return false
+        const range = lineChangeRange(surface.snapshot())
+        if (range.from === range.to) {
+            surface.setSelection(range.from, range.from)
+            return { text: range.text, linewise: true }
+        }
+        const result = surface.apply({
+            from: range.from,
+            to: range.to,
+            text: "",
+            select: { anchor: range.from },
+            kind: "linewise",
+            label: "cc",
         })
+        return result.applied ? { text: range.text, linewise: true } : false
     }
     const selection = e.ownerDocument.getSelection()
     const line = caretLine(e)

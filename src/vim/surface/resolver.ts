@@ -7,8 +7,10 @@
  *
  * Key-only profiles stay safe by construction: `flatSurfaceFor` refuses them,
  * so a key-only element is served only by a model driver whose identity probe
- * passed. A real Ace page the finder cannot reach therefore resolves to null
- * and the migrated modules keep their key-only mirror lanes.
+ * passed. Ace's model surface serves both reads and writes; a code-editor
+ * mirror (`textarea` inside `.ace_editor`) is also refused structurally, so a
+ * real editor whose model cannot be reached declines instead of running the
+ * engine against its windowed mirror.
  *
  * The driver list is injectable so unit tests can exercise ordering without a
  * page realm. Production call sites use the default list unchanged.

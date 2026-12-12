@@ -3,6 +3,8 @@
  * Re-exported by `editor.ts`. */
 
 import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
+import { Snapshot } from "./surface/contract"
+import { surfaceFor } from "./surface/resolver"
 import { inputCaret } from "./caret"
 import {
     EditorLine,
@@ -21,7 +23,56 @@ import {
     previousLineBlock,
     unitContentEnd,
 } from "./dom"
-import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteOpenLine, siteSettleMs } from "./sites"
+import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteKeyOnly, siteOpenLine, siteSettleMs } from "./sites"
+
+/** An insertion at an offset, plus where the caret lands after it. */
+export interface InsertPlan {
+    from: number
+    text: string
+    caret: number
+}
+
+/** `o`/`O` over a snapshot: insert a newline at the current line's start
+ * (before) or its end (after), with the caret on the new blank line. */
+export function openLinePlan(snap: Snapshot, before: boolean): InsertPlan {
+    const value = snap.text()
+    const caret = snap.selection.head
+    const lineStart = value.lastIndexOf("\n", caret - 1) + 1
+    const newline = value.indexOf("\n", caret)
+    const position = before ? lineStart : newline < 0 ? value.length : newline
+    return {
+        from: position,
+        text: "\n",
+        caret: position + (before ? 0 : 1),
+    }
+}
+
+/** `p`/`P` over a snapshot. Charwise inserts at the caret, leaving the
+ * caret after the text. Linewise inserts below or above the caret's line,
+ * with the caret after the pasted line; after the last line the newline is
+ * part of the insertion. */
+export function putPlan(
+    snap: Snapshot,
+    text: string,
+    linewise: boolean,
+    before: boolean,
+): InsertPlan {
+    const value = snap.text()
+    const caret = snap.selection.head
+    if (!linewise) {
+        return { from: caret, text, caret: caret + text.length }
+    }
+    const lineStart = value.lastIndexOf("\n", caret - 1) + 1
+    const newline = value.indexOf("\n", caret)
+    const position = before ? lineStart : newline < 0 ? value.length : newline + 1
+    let insertion = text
+    if (!before && newline < 0) insertion = "\n" + text.replace(/\n$/, "")
+    return {
+        from: position,
+        text: insertion,
+        caret: position + insertion.length,
+    }
+}
 
 /** Insert through the site's write channel when it has one, otherwise the
  * browser's native editing command. A Level 2 editor that refuses the
@@ -299,17 +350,32 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
             return true
         })()
     }
-    return applyToElem(e, input => {
-        if (!isTextArea(input) || input.selectionStart === null) return false
-        const caret = inputCaret(input)
-        const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
-        const newline = input.value.indexOf("\n", caret)
-        const position = before ? lineStart : newline < 0 ? input.value.length : newline
-        input.setSelectionRange(position, position)
-        if (!input.ownerDocument.execCommand("insertText", false, "\n")) return false
-        input.setSelectionRange(position + (before ? 0 : 1), position + (before ? 0 : 1))
-        return true
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextArea(input) || input.selectionStart === null) return false
+            const caret = inputCaret(input)
+            const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+            const newline = input.value.indexOf("\n", caret)
+            const position = before ? lineStart : newline < 0 ? input.value.length : newline
+            input.setSelectionRange(position, position)
+            if (!input.ownerDocument.execCommand("insertText", false, "\n")) return false
+            input.setSelectionRange(position + (before ? 0 : 1), position + (before ? 0 : 1))
+            return true
+        })
+    }
+    if (!surface) return false
+    // An input has no logical lines to open.
+    if (!isTextArea(e)) return false
+    const plan = openLinePlan(surface.snapshot(), before)
+    const result = surface.apply({
+        from: plan.from,
+        to: plan.from,
+        text: plan.text,
+        select: { anchor: plan.caret },
+        label: before ? "O" : "o",
     })
+    return result.applied
 }
 
 /** Open a new logical line below the current line and enter insert mode. */
@@ -341,21 +407,34 @@ function put(e: HTMLElement, text?: string, linewise = false, before = false): b
         selection.collapse(selection.focusNode, selection.focusOffset)
         return insertText(e, text)
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        let position = caret
-        let insertion = text
-        if (linewise) {
-            const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
-            const newline = input.value.indexOf("\n", caret)
-            position = before ? lineStart : newline < 0 ? input.value.length : newline + 1
-            if (!before && newline < 0) insertion = "\n" + text.replace(/\n$/, "")
-        }
-        input.setSelectionRange(position, position)
-        return input.ownerDocument.execCommand("insertText", false, insertion)
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const caret = inputCaret(input)
+            let position = caret
+            let insertion = text
+            if (linewise) {
+                const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+                const newline = input.value.indexOf("\n", caret)
+                position = before ? lineStart : newline < 0 ? input.value.length : newline + 1
+                if (!before && newline < 0) insertion = "\n" + text.replace(/\n$/, "")
+            }
+            input.setSelectionRange(position, position)
+            return input.ownerDocument.execCommand("insertText", false, insertion)
+        })
+    }
+    if (!surface) return false
+    const plan = putPlan(surface.snapshot(), text, linewise, before)
+    const result = surface.apply({
+        from: plan.from,
+        to: plan.from,
+        text: plan.text,
+        select: { anchor: plan.caret },
+        label: linewise ? (before ? "P" : "p") : "p",
     })
+    return result.applied
 }
 
 /** Paste the unnamed register at the caret, or below its line when

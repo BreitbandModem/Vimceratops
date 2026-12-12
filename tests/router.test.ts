@@ -74,7 +74,10 @@ test("dd stores the deleted line and p pastes it back", async () => {
     expect(editor.value).toBe("one\nthree\ntwo")
 })
 
-test("mirror textareas move their own caret with native keys", async () => {
+test("an Ace mirror textarea with no model surface declines instead of moving", async () => {
+    // `.ace_editor` textareas are structurally refused by the flat driver:
+    // the engine must not treat the windowed mirror as the document. A real
+    // Ace resolves through the model surface; with no page realm, no-op.
     document.body.innerHTML =
         '<div class="ace_editor"><textarea id="ace"></textarea></div>'
     const editor = document.getElementById("ace") as HTMLTextAreaElement
@@ -88,17 +91,11 @@ test("mirror textareas move their own caret with native keys", async () => {
         event.preventDefault()
     })
 
-    // The mirrored value belongs to the page, not the textarea: the engine
-    // must send arrows for its own caret instead of setting a selection.
     await runCommand("forward_char")
     await runCommand("forward_word")
-    await runCommand("next_line")
-    expect(keys).toEqual([
-        "ArrowRight",
-        ...Array(6).fill("ArrowRight"),
-        "ArrowDown",
-    ])
+    expect(keys).toEqual([])
     expect(editor.selectionStart).toBe(0)
+    expect(editor.value).toBe("alpha beta")
 })
 
 test("x stores one character without touching the clipboard", async () => {

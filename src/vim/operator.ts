@@ -4,6 +4,8 @@
 
 import { applyToElem, isTextInput } from "../editor_utils"
 import type { Register } from "../state"
+import { Snapshot } from "./surface/contract"
+import { surfaceFor } from "./surface/resolver"
 import {
     changeWordTarget,
     parenPair,
@@ -40,6 +42,7 @@ import {
 } from "./visual"
 import { change_line, delete_line } from "./edit"
 import { yankWholeLine } from "./yank"
+import { siteKeyOnly } from "./sites"
 
 /** Only one editor can be operator-pending at a time: the content
  * state's mode is global, so a single pending operator is enough. */
@@ -82,6 +85,14 @@ export interface EditorOutcome {
     operator: "d" | "c" | "y"
     text: string
     linewise: boolean
+}
+
+/** The range `cw` selects over a snapshot: from the caret to the word's
+ * change target, or null when the caret is already at it. */
+export function changeWordRange(snap: Snapshot): [number, number] | null {
+    const start = snap.selection.head
+    const end = changeWordTarget(snap.text(), start)
+    return end === start ? null : [start, end]
 }
 
 /** Apply a pending operator whose motion has already selected its
@@ -129,10 +140,18 @@ export function operator_start(
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !e.contains(selection.anchorNode) || !selection.isCollapsed)
             return false
-    } else if (!applyToElem(e, input =>
-        isTextInput(input) &&
-        input.selectionStart !== null && input.selectionStart === input.selectionEnd)) {
-        return false
+    } else {
+        const surface = surfaceFor(e)
+        if (siteKeyOnly(e) && !surface) {
+            if (!applyToElem(e, input =>
+                isTextInput(input) &&
+                input.selectionStart !== null && input.selectionStart === input.selectionEnd))
+                return false
+        } else {
+            if (!surface) return false
+            const { anchor, head } = surface.snapshot().selection
+            if (anchor !== head) return false
+        }
     }
     startOperator(e, operator, count)
     return true
@@ -157,15 +176,21 @@ function selectChangeWord(e: HTMLElement): boolean {
         selection.setBaseAndExtent(model.focusNode, model.focusOffset, node, offset)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const start = input.selectionStart
-        const end = changeWordTarget(input.value, start)
-        if (end === start) return false
-        input.setSelectionRange(start, end)
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null) return false
+            const start = input.selectionStart
+            const end = changeWordTarget(input.value, start)
+            if (end === start) return false
+            input.setSelectionRange(start, end)
+            return true
+        })
+    }
+    if (!surface) return false
+    const range = changeWordRange(surface.snapshot())
+    return range ? surface.setSelection(range[0], range[1]) : false
 }
 
 /** Motion and text-object selectors for the operator dispatcher. */
@@ -276,9 +301,14 @@ export function operator_apply(
         return null
     }
     const selection = e.isContentEditable ? e.ownerDocument.getSelection() : null
+    const surface = selection ? null : surfaceFor(e)
     const originalNode = selection?.anchorNode
     const originalOffset = selection?.anchorOffset
-    const originalPosition = selection ? null : applyToElem(e, input => input.selectionStart)
+    const originalPosition = selection
+        ? null
+        : surface
+            ? surface.snapshot().selection.head
+            : applyToElem(e, input => input.selectionStart)
     // cw keeps trailing whitespace out of the selection, unlike dw.
     let selected = false
     if (total > 1) {
@@ -315,6 +345,9 @@ export function operator_apply(
         if (selection && originalNode)
             selection.setBaseAndExtent(originalNode, originalOffset, originalNode, originalOffset)
         else if (originalPosition !== null)
-            applyToElem(e, input => input.setSelectionRange(originalPosition, originalPosition))
+            surface
+                ? surface.setSelection(originalPosition, originalPosition)
+                : applyToElem(e, input =>
+                    input.setSelectionRange(originalPosition, originalPosition))
     }, motion === "inside_paragraph" || motion === "around_paragraph")
 }

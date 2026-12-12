@@ -116,45 +116,14 @@ export const SANDBOXES: Sandbox[] = [
     },
     {
         // Ace: the document lives in Ace's session; the hidden textarea is
-        // only the input mirror. Reads run on the model surface (M2), while
-        // writes still go through the page's own keys until M3.
+        // only the input mirror. The model surface serves the whole matrix:
+        // reads from the session, writes through session.replace, and undo
+        // through Ace's own undo manager.
         id: "ace",
         page: "/ace",
         bundle: "ace-code.js",
         kind: "code",
         editor: "ace-editor",
-        // The migrated read path (motions, find, search) answers from Ace's
-        // session. Writes, visual mode and linewise operators still use the
-        // native-key channel, so they stay excluded until the surface writes
-        // land in M3.
-        capabilities: {
-            notApplicable: {
-                "operator.paragraph":
-                    "Paragraph operators are writes; the write path lands with the surface writes (M3).",
-                "visual.linewise":
-                    "Visual-line selection still runs on the mirrored textarea; the visual lane is re-based after the surface writes (M3).",
-                "visual.swap":
-                    "Visual swap still reads the mirrored textarea's selection; the visual lane is re-based after the surface writes (M3).",
-                "operator.document":
-                    "A linewise dgg/dG is a write; the write path lands with the surface writes (M3).",
-                "edit.delete-line-count":
-                    "2dd is a write; the write path lands with the surface writes (M3).",
-                "operator.line-count":
-                    "A counted linewise operator is a write; the write path lands with the surface writes (M3).",
-                "operator.find":
-                    "dfx/ctx are writes through the operator; the write path lands with the surface writes (M3).",
-                "insert.open-line":
-                    "Opening a line is a write; the write path lands with the surface writes (M3).",
-            },
-        },
-        skip: [
-            "2dd",
-            "nav-visual-line",
-            "nav-operator-document",
-            "nav-visual-swap", "operator-paragraph", "operator-find",
-            "insert-open-lines",
-            "visual-line-ops",
-        ],
     },
     {
         // Datadog's Druids rich search bar: one line of inline pill atoms

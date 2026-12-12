@@ -5,6 +5,8 @@
 
 import { applyToElem, isTextInput, isHTMLElement } from "../editor_utils"
 import type { Register } from "../state"
+import { Snapshot } from "./surface/contract"
+import { surfaceFor } from "./surface/resolver"
 import { inputCaret, inputSelectionEnds } from "./caret"
 import {
     TextPair,
@@ -65,6 +67,91 @@ import {
 import { siteKeyOnly, siteLineBlocks } from "./sites"
 import { revealCaret } from "./reveal"
 
+/** A selection over a snapshot's text, anchor first and direction kept. */
+export interface VisualSelection {
+    anchor: number
+    head: number
+}
+
+/** Extend a flat selection to `target`: the anchor stays, the focus moves. */
+export function extendSelection(
+    snap: Snapshot,
+    target: number,
+): VisualSelection {
+    return { anchor: snap.selection.anchor, head: target }
+}
+
+/** The flat visual motion target over a snapshot, or null when the motion
+ * has no answer. Line moves keep the caret's column. */
+export function visualMoveTarget(
+    snap: Snapshot,
+    direction: "forward" | "backward",
+    unit: "character" | "line",
+): number {
+    const focus = snap.selection.head
+    if (unit === "line")
+        return visualLinePosition(snap.text(), focus, direction)
+    return Math.max(0, Math.min(
+        snap.text().length,
+        focus + (direction === "forward" ? 1 : -1),
+    ))
+}
+
+/** The flat bounds of a linewise selection: the first selected line's start
+ * to the line after the last. With `includeNewline` false the last line's
+ * newline stays out, as a characterwise conversion requires. */
+export function lineSelectionSpan(
+    snap: Snapshot,
+    state: { anchor: number; focus: number; reversed?: boolean },
+    includeNewline = true,
+): { from: number; to: number; backward: boolean } | null {
+    const text = snap.text()
+    const starts = lineStarts(text)
+    const bounds = lineSelectionBounds(state, starts.length)
+    const start = starts[bounds.first]
+    if (start === undefined) return null
+    const next = starts[bounds.last + 1]
+    const end = includeNewline || next === undefined
+        ? (next ?? text.length)
+        : next - 1
+    const backward = state.focus < state.anchor ||
+        (state.focus === state.anchor && !!state.reversed)
+    return { from: start, to: end, backward }
+}
+
+/** The start of the focus line in a flat linewise selection. */
+export function lineSelectionFocusStart(
+    snap: Snapshot,
+    state: { anchor: number; focus: number },
+): number | null {
+    const starts = lineStarts(snap.text())
+    const bounds = lineSelectionBounds(state, starts.length)
+    return starts[bounds.focus] ?? null
+}
+
+/** The range a visual `p`/`P` replaces over a snapshot: the character
+ * selection itself, or the whole lines it touches for a linewise register.
+ * `text` is the replacement that goes in. */
+export function visualPutRange(
+    snap: Snapshot,
+    text: string,
+    linewise: boolean,
+): { from: number; to: number; text: string } | null {
+    const value = snap.text()
+    const start = Math.min(snap.selection.anchor, snap.selection.head)
+    const end = Math.max(snap.selection.anchor, snap.selection.head)
+    if (start === end) return null
+    if (!linewise) return { from: start, to: end, text }
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1
+    const last = Math.max(start, end - 1)
+    const newline = value.indexOf("\n", last)
+    return {
+        from: lineStart,
+        to: newline < 0 ? value.length : newline,
+        text: text.replace(/\n$/, ""),
+    }
+}
+
 /** Extend a key-only mirror input's selection by one arrow per character.
  * Ace owns the real selection behind its textarea; Shift+Arrow moves it,
  * while setting the textarea selection directly does not. Off the mirrored
@@ -105,17 +192,23 @@ export function visual_motion(e: HTMLElement, motion?: string): boolean {
         revealCaret(e)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const { anchor, focus } = inputSelectionEnds(input)
-        const target = motionTarget(input.value, focus, motion)
-        if (target === null || target === focus) return false
-        if (siteKeyOnly(e)) return moveMirrorSelectionTo(e, input, target)
-        input.setSelectionRange(Math.min(anchor, target), Math.max(anchor, target),
-            target < anchor ? "backward" : "forward")
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const { anchor, focus } = inputSelectionEnds(input)
+            const target = motionTarget(input.value, focus, motion)
+            if (target === null || target === focus) return false
+            return moveMirrorSelectionTo(e, input, target)
+        })
+    }
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const target = motionTarget(snap.text(), snap.selection.head, motion)
+    if (target === null || target === snap.selection.head) return false
+    const { anchor, head } = extendSelection(snap, target)
+    return surface.setSelection(anchor, head)
 }
 
 function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "character" | "line"): boolean {
@@ -152,13 +245,13 @@ function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "ch
         revealCaret(e)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        const { selectionStart: start, selectionEnd: end, selectionDirection } = input
-        if (start === null || end === null) return false
-        const anchor = selectionDirection === "backward" ? end : start
-        const focus = selectionDirection === "backward" ? start : end
-        if (siteKeyOnly(e)) {
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            const { selectionStart: start, selectionEnd: end, selectionDirection } = input
+            if (start === null || end === null) return false
+            const focus = selectionDirection === "backward" ? start : end
             if (unit === "line")
                 return dispatchSyntheticKey(e, {
                     key: direction === "forward" ? "ArrowDown" : "ArrowUp",
@@ -167,13 +260,12 @@ function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "ch
             return moveMirrorSelectionTo(e, input,
                 Math.max(0, Math.min(input.value.length,
                     focus + (direction === "forward" ? 1 : -1))))
-        }
-        const target = unit === "line"
-            ? visualLinePosition(input.value, focus, direction)
-            : Math.max(0, Math.min(input.value.length, focus + (direction === "forward" ? 1 : -1)))
-        input.setSelectionRange(Math.min(anchor, target), Math.max(anchor, target), target < anchor ? "backward" : "forward")
-        return true
-    })
+        })
+    }
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const target = visualMoveTarget(snap, direction, unit)
+    return surface.setSelection(snap.selection.anchor, target)
 }
 
 export const visual_forward_char = (e: HTMLElement) => visualMove(e, "forward", "character")
@@ -194,13 +286,10 @@ export function visual_swap_ends(e: HTMLElement): boolean {
         )
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        input.setSelectionRange(input.selectionStart, input.selectionEnd,
-            input.selectionDirection === "backward" ? "forward" : "backward")
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const { anchor, head } = surface.snapshot().selection
+    return surface.setSelection(head, anchor)
 }
 
 export function visualTextObject(
@@ -255,16 +344,13 @@ function visualTextRange(
         selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const selected = input.selectionStart !== input.selectionEnd
-        const caret = inputCaret(input)
-        const selectionBounds = bounds(input.value, caret, selected)
-        if (!selectionBounds) return false
-        input.setSelectionRange(...selectionBounds, "forward")
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const selected = snap.selection.anchor !== snap.selection.head
+    const selectionBounds = bounds(snap.text(), snap.selection.head, selected)
+    if (!selectionBounds) return false
+    return surface.setSelection(selectionBounds[0], selectionBounds[1])
 }
 
 /** Select inside an enclosing ASCII or curly quote pair, or the next pair on this line. */
@@ -537,15 +623,13 @@ export function visual_inside_paragraph(
         const span = paragraphLineSpan(e, false)
         return span ? selectParagraphLineSpan(e, span, false) : false
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const bounds = paragraphBounds(input.value, inputCaret(input), false,
-            excludeTrailingNewline)
-        if (!bounds) return false
-        input.setSelectionRange(...bounds, "forward")
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const bounds = paragraphBounds(snap.text(), snap.selection.head, false,
+        excludeTrailingNewline)
+    if (!bounds) return false
+    return surface.setSelection(bounds[0], bounds[1])
 }
 
 /** Select the current paragraph together with its surrounding blank
@@ -559,15 +643,13 @@ export function visual_around_paragraph(
         const span = paragraphLineSpan(e, true)
         return span ? selectParagraphLineSpan(e, span, true) : false
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const bounds = paragraphBounds(input.value, inputCaret(input), true,
-            excludeTrailingNewline)
-        if (!bounds) return false
-        input.setSelectionRange(...bounds, "forward")
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const bounds = paragraphBounds(snap.text(), snap.selection.head, true,
+        excludeTrailingNewline)
+    if (!bounds) return false
+    return surface.setSelection(bounds[0], bounds[1])
 }
 
 export interface LineSelection {
@@ -679,17 +761,13 @@ function renderLineSelection(e: HTMLElement): boolean {
         else selection.setBaseAndExtent(...start, ...end)
         return true
     }
-    return applyToElem(editor, input => {
-        if (!isTextInput(input)) return false
-        const starts = lineStarts(input.value)
-        const bounds = lineSelectionBounds(state, starts.length)
-        input.setSelectionRange(
-            starts[bounds.first],
-            starts[bounds.last + 1] ?? input.value.length,
-            backward ? "backward" : "forward",
-        )
-        return true
-    })
+    const surface = surfaceFor(editor)
+    if (!surface) return false
+    const span = lineSelectionSpan(surface.snapshot(), state)
+    if (!span) return false
+    return span.backward
+        ? surface.setSelection(span.to, span.from)
+        : surface.setSelection(span.from, span.to)
 }
 
 /** Lines for a visual line selection. Multi-root editors such as Notion
@@ -735,19 +813,17 @@ export function visual_line_start(e: HTMLElement): boolean {
             if (index >= 0) anchor = index
         }
     } else {
-        const indices = applyToElem(editor, input => {
-            if (!isTextInput(input)) return null
-            if (input.selectionStart === null || input.selectionEnd === null)
-                return null
-            const starts = lineStarts(input.value)
-            const at = (offset: number) => starts.findIndex((start, i) =>
-                start <= offset && (starts[i + 1] ?? Infinity) > offset)
-            const ends = inputSelectionEnds(input)
-            return { anchor: at(ends.anchor), focus: at(ends.focus) }
-        })
-        if (!indices || indices.focus < 0) return false
-        focus = indices.focus
-        anchor = indices.anchor < 0 ? focus : indices.anchor
+        const surface = surfaceFor(editor)
+        if (!surface) return false
+        const snap = surface.snapshot()
+        const starts = lineStarts(snap.text())
+        const at = (offset: number) => starts.findIndex((start, i) =>
+            start <= offset && (starts[i + 1] ?? Infinity) > offset)
+        const anchorIndex = at(snap.selection.anchor)
+        const focusIndex = at(snap.selection.head)
+        if (focusIndex < 0) return false
+        focus = focusIndex
+        anchor = anchorIndex < 0 ? focus : anchorIndex
     }
     const state: LineSelection = { anchor, focus, root: editor, lines, multiRoot }
     lineSelections.set(e, state)
@@ -755,12 +831,21 @@ export function visual_line_start(e: HTMLElement): boolean {
     return renderLineSelection(e)
 }
 
+/** The line count a line move clamps to: the captured DOM lines when the
+ * selection started in a rich editor, otherwise the surface's logical
+ * lines. */
+function lineCountFor(editor: HTMLElement, state: LineSelection): number {
+    if (state.lines) return state.lines.length
+    if (editor.isContentEditable) return editorLines(editor).length
+    const surface = surfaceFor(editor)
+    return surface ? surface.snapshot().lines().length : 0
+}
+
 function visualLineMove(e: HTMLElement, delta: number): boolean {
     if (!e || !lineSelectionFor(e)) return false
     const state = lineSelectionFor(e)
     const editor = state.root || caretEditor(e)
-    const count = state.lines?.length ?? (editor.isContentEditable ? editorLines(editor).length :
-        applyToElem(editor, input => lineStarts(input.value).length))
+    const count = lineCountFor(editor, state)
     state.focus = Math.max(0, Math.min(count - 1, state.focus + delta))
     return renderLineSelection(e)
 }
@@ -775,8 +860,7 @@ export function visual_line_motion(e: HTMLElement, motion?: string): boolean {
     if (motion !== "document_start" && motion !== "document_end") return false
     const state = lineSelectionFor(e)
     const editor = state.root || caretEditor(e)
-    const count = state.lines?.length ?? (editor.isContentEditable ? editorLines(editor).length :
-        applyToElem(editor, input => lineStarts(input.value).length))
+    const count = lineCountFor(editor, state)
     if (!count) return false
     state.focus = motion === "document_start" ? 0 : count - 1
     return renderLineSelection(e)
@@ -827,18 +911,13 @@ export function visual_line_to_char(e: HTMLElement): boolean {
         else
             selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     } else {
-        const converted = applyToElem(editor, input => {
-            if (!isTextInput(input)) return false
-            const starts = lineStarts(input.value)
-            const bounds = lineSelectionBounds(state, starts.length)
-            const start = starts[bounds.first]
-            if (start === undefined) return false
-            const next = starts[bounds.last + 1]
-            const end = next === undefined ? input.value.length : next - 1
-            input.setSelectionRange(Math.min(start, end), Math.max(start, end),
-                backward ? "backward" : "forward")
-            return true
-        })
+        const surface = surfaceFor(editor)
+        if (!surface) return false
+        const span = lineSelectionSpan(surface.snapshot(), state, false)
+        if (!span) return false
+        const converted = span.backward
+            ? surface.setSelection(span.to, span.from)
+            : surface.setSelection(span.from, span.to)
         if (!converted) return false
     }
     lineSelections.delete(e)
@@ -870,18 +949,26 @@ export function visualWord(
         revealCaret(e)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const { anchor, focus } = inputSelectionEnds(input)
-        const target = big
-            ? vimBigWordTarget(input.value, focus, direction)
-            : vimWordTarget(input.value, focus, direction)
-        if (siteKeyOnly(e)) return moveMirrorSelectionTo(e, input, target)
-        input.setSelectionRange(Math.min(anchor, target), Math.max(anchor, target),
-            target < anchor ? "backward" : "forward")
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const focus = inputCaret(input)
+            const target = big
+                ? vimBigWordTarget(input.value, focus, direction)
+                : vimWordTarget(input.value, focus, direction)
+            return moveMirrorSelectionTo(e, input, target)
+        })
+    }
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const focus = snap.selection.head
+    const target = big
+        ? vimBigWordTarget(snap.text(), focus, direction)
+        : vimWordTarget(snap.text(), focus, direction)
+    const { anchor, head } = extendSelection(snap, target)
+    return surface.setSelection(anchor, head)
 }
 
 export const visual_forward_word = (e: HTMLElement) => visualWord(e, "forward")
@@ -902,11 +989,13 @@ export function selectedText(e: HTMLElement): string | null {
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return null
         return selection.toString() || null
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return null
-        if (input.selectionStart === null || input.selectionStart === input.selectionEnd) return null
-        return input.value.slice(input.selectionStart, input.selectionEnd) || null
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return null
+    const snap = surface.snapshot()
+    const start = Math.min(snap.selection.anchor, snap.selection.head)
+    const end = Math.max(snap.selection.anchor, snap.selection.head)
+    if (start === end) return null
+    return snap.text().slice(start, end) || null
 }
 
 /** The pill containing the whole selection, if the selection stays inside
@@ -978,14 +1067,20 @@ export function visual_delete(e: HTMLElement): Register | false | Promise<Regist
         return deletionOutcome(text, false, deleteRichSelection(e,
             () => e.ownerDocument.execCommand("insertText", false, "")))
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        const start = input.selectionStart
-        const end = input.selectionEnd
-        if (start === null || end === null || start === end) return false
-        const deleted = input.ownerDocument.execCommand("insertText", false, "")
-        return deleted ? { text, linewise: false } : false
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const start = Math.min(snap.selection.anchor, snap.selection.head)
+    const end = Math.max(snap.selection.anchor, snap.selection.head)
+    if (start === end) return false
+    const result = surface.apply({
+        from: start,
+        to: end,
+        text: "",
+        select: { anchor: start },
+        label: "d",
     })
+    return result.applied ? { text, linewise: false } : false
 }
 
 /** Read the selected editor text for a clipboard yank, then collapse
@@ -1000,12 +1095,12 @@ export function visual_yank(e: HTMLElement): string | null {
             range.startContainer, range.startOffset, range.startContainer, range.startOffset)
         return text
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return null
-        if (input.selectionStart === null) return null
-        input.setSelectionRange(input.selectionStart, input.selectionStart)
-        return text
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return null
+    const snap = surface.snapshot()
+    const start = Math.min(snap.selection.anchor, snap.selection.head)
+    surface.setSelection(start, start)
+    return text
 }
 
 /** Collapse a character selection to its own caret end, for leaving
@@ -1018,13 +1113,10 @@ export function visual_deselect(e: HTMLElement): boolean {
         selection.collapse(selection.focusNode, selection.focusOffset)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const caret = inputCaret(input)
-        input.setSelectionRange(caret, caret)
-        return true
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const head = surface.snapshot().selection.head
+    return surface.setSelection(head, head)
 }
 
 /** Collapse a line selection into its focus line's start, for leaving
@@ -1047,14 +1139,11 @@ export function visual_line_deselect(e: HTMLElement): boolean {
         selection.setBaseAndExtent(node, offset, node, offset)
         return true
     }
-    return applyToElem(editor, input => {
-        if (!isTextInput(input)) return false
-        const starts = lineStarts(input.value)
-        const start = starts[lineSelectionBounds(state, starts.length).focus]
-        if (start === undefined) return false
-        input.setSelectionRange(start, start)
-        return true
-    })
+    const surface = surfaceFor(editor)
+    if (!surface) return false
+    const start = lineSelectionFocusStart(surface.snapshot(), state)
+    if (start === null) return false
+    return surface.setSelection(start, start)
 }
 
 /** Delete a characterwise selection before returning to insert mode,
@@ -1135,13 +1224,13 @@ function selectedLineText(
             .map(line => line.text + "\n")
             .join("")
     }
-    return applyToElem(editor, input => {
-        if (!isTextInput(input)) return null
-        if (input.selectionStart === null || input.selectionStart === input.selectionEnd)
-            return null
-        return input.value.slice(input.selectionStart, input.selectionEnd)
-            .replace(/\n?$/, "\n")
-    })
+    const surface = surfaceFor(editor)
+    if (!surface) return null
+    const snap = surface.snapshot()
+    const start = Math.min(snap.selection.anchor, snap.selection.head)
+    const end = Math.max(snap.selection.anchor, snap.selection.head)
+    if (start === end) return null
+    return snap.text().slice(start, end).replace(/\n?$/, "\n")
 }
 
 /** Keep the selected rich-text line in place so replacement text stays in it. */
@@ -1247,14 +1336,12 @@ export function visual_line_yank(e: HTMLElement): string | null {
             selection.setBaseAndExtent(node, offset, node, offset)
         return text
     }
-    return applyToElem(editor, input => {
-        if (!isTextInput(input)) return null
-        if (input.selectionStart === null) return null
-        const starts = lineStarts(input.value)
-        const start = starts[lineSelectionBounds(state, starts.length).first]
-        if (start !== undefined) input.setSelectionRange(start, start)
-        return text
-    })
+    const surface = surfaceFor(editor)
+    if (!surface) return null
+    const span = lineSelectionSpan(surface.snapshot(), state)
+    if (!span) return null
+    surface.setSelection(span.from, span.from)
+    return text
 }
 
 /** Visual p over a characterwise selection: a charwise register
@@ -1282,18 +1369,18 @@ export function visual_put(
             lineUnitFor(blocks[Math.min(first, last)]),
             lineUnitFor(blocks[Math.max(first, last)]))
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionStart === input.selectionEnd) return false
-        if (!linewise) return input.ownerDocument.execCommand("insertText", false, text)
-        // A linewise register replaces the lines the selection touches.
-        const value = input.value
-        const start = value.lastIndexOf("\n", input.selectionStart - 1) + 1
-        const last = Math.max(input.selectionStart, input.selectionEnd - 1)
-        const newline = value.indexOf("\n", last)
-        input.setSelectionRange(start, newline < 0 ? value.length : newline)
-        return input.ownerDocument.execCommand("insertText", false, text.replace(/\n$/, ""))
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const range = visualPutRange(surface.snapshot(), text, !!linewise)
+    if (!range) return false
+    const result = surface.apply({
+        from: range.from,
+        to: range.to,
+        text: range.text,
+        select: { anchor: range.from + range.text.length },
+        label: "p",
     })
+    return result.applied
 }
 
 /** Visual p over selected whole lines: a linewise register replaces the
@@ -1344,16 +1431,24 @@ export function visual_line_put(
             return editor.ownerDocument.execCommand("insertText", false, text)
         })()
     }
-    return applyToElem(editor, input => {
-        if (!isTextInput(input)) return false
-        const starts = lineStarts(input.value)
-        if (Math.min(state.anchor, state.focus) >= starts.length) return false
-        const bounds = lineSelectionBounds(state, starts.length)
-        const start = starts[bounds.first]
-        const end = starts[bounds.last + 1] ?? input.value.length
-        input.setSelectionRange(start, end)
-        return input.ownerDocument.execCommand("insertText", false,
-            linewise ? text.replace(/\n$/, "") + "\n" : text + "\n")
+    const surface = surfaceFor(editor)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const lineCount = lineStarts(snap.text()).length
+    if (Math.min(state.anchor, state.focus) >= lineCount) return false
+    const span = lineSelectionSpan(snap, state)
+    if (!span) return false
+    const insertion = linewise
+        ? text.replace(/\n$/, "") + "\n"
+        : text + "\n"
+    const result = surface.apply({
+        from: span.from,
+        to: span.to,
+        text: insertion,
+        select: { anchor: span.from + insertion.length },
+        kind: "linewise",
+        label: "p",
     })
+    return result.applied
 }
 

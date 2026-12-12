@@ -226,6 +226,25 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
     return true
 }
 
+/** The one-character replacement over a snapshot, or null when there is no
+ * replaceable character (the caret is at the end or on a hard break). A
+ * replacement may itself be multiple UTF-16 units (an astral character), so
+ * the caret lands after all of it. */
+export function replaceCharPlan(
+    snap: Snapshot,
+    char: string,
+): { from: number; to: number; text: string; caret: number } | null {
+    const text = snap.text()
+    const caret = snap.selection.head
+    if (caret >= text.length || text[caret] === "\n") return null
+    return {
+        from: caret,
+        to: caret + 1,
+        text: char,
+        caret: caret + char.length,
+    }
+}
+
 /** Vim r: replace the character under the caret, keeping surrounding
  * formatting. Line breaks are not replaceable: that would join lines. */
 function replaceChar(
@@ -246,13 +265,27 @@ function replaceChar(
         if (site !== null) return site
         return e.ownerDocument.execCommand("insertText", false, char)
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const caret = inputCaret(input)
-        if (caret >= input.value.length || input.value[caret] === "\n") return false
-        input.setSelectionRange(caret, caret + 1)
-        return input.ownerDocument.execCommand("insertText", false, char)
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null) return false
+            const caret = inputCaret(input)
+            if (caret >= input.value.length || input.value[caret] === "\n") return false
+            input.setSelectionRange(caret, caret + 1)
+            return input.ownerDocument.execCommand("insertText", false, char)
+        })
+    }
+    if (!surface) return false
+    const plan = replaceCharPlan(surface.snapshot(), char)
+    if (!plan) return false
+    const result = surface.apply({
+        from: plan.from,
+        to: plan.to,
+        text: plan.text,
+        select: { anchor: plan.caret },
+        label: "r",
     })
+    return result.applied
 }
 

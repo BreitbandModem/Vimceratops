@@ -4,10 +4,19 @@
  * straight onto `selectionStart`/`selectionEnd` and `setSelectionRange`.
  *
  * Construction is per call. The engine's commands read the element afresh
- * every time today, so the driver adds no cache to invalidate. Elements that
- * belong to a key-only site profile (Ace's hidden textarea, the Docs mirror)
- * are refused: their DOM text is a window, not the document, and only the
- * page's own keys can move the real caret.
+ * every time today, so the driver adds no cache to invalidate. Two classes of
+ * element are refused:
+ *
+ * - a key-only site profile (Docs' accessibility mirror): its DOM text is a
+ *   window, not the document, and only the page's own keys move the caret;
+ * - a textarea inside a recognised code-editor shell (`.ace_editor`): it is
+ *   an input mirror by construction, not a document. The flat substrate is
+ *   whole-document by definition, so serving the window would be a capability
+ *   lie - the same honesty `windowed: true` encodes for surfaces that *can*
+ *   serve a mirror. When a model driver cannot reach the editor, declining
+ *   is the only safe answer: a mirror write would be resynced away and the
+ *   read would be silently wrong. This list is expected to grow as further
+ *   code-editor drivers land (CM6).
  *
  * `snapshot()` retypes inputs whose type has no selection API (email, number,
  * ...) for the duration of the read, which is the old `applyToElem` contract
@@ -58,13 +67,26 @@ const flatCapabilities: SurfaceCapabilities = {
     nativeInput: "element",
 }
 
+/** True for a textarea that is an input mirror inside a code-editor shell.
+ * Such a mirror is never a whole document, so the flat substrate must not
+ * serve it when the real model driver cannot be reached. */
+export function isCodeEditorMirror(elem: HTMLElement): boolean {
+    try {
+        return !!elem.closest(".ace_editor")
+    } catch (_) {
+        return false
+    }
+}
+
 /** The flat driver for `elem`, or null when the element is not an
- * input/textarea or a key-only profile owns it. */
+ * input/textarea, is owned by a key-only profile, or is a code-editor input
+ * mirror (see the header). */
 export function flatSurfaceFor(
     elem: HTMLElement | null | undefined,
 ): FlatSurface | null {
     if (!isTextInput(elem)) return null
     if (siteKeyOnly(elem)) return null
+    if (isCodeEditorMirror(elem)) return null
     return new FlatSurface(elem)
 }
 
@@ -284,7 +306,7 @@ export class FlatSurface implements EditingSurface {
 
     undo(): boolean {
         const unit = this.ledger.pop()
-        if (!unit) return false
+        if (!unit) return this.replayTerminal("undo")
         if (!this.replay("undo", unit.applies)) {
             this.ledger.push(unit)
             return false
@@ -297,7 +319,7 @@ export class FlatSurface implements EditingSurface {
 
     redo(): boolean {
         const unit = this.redoLedger.pop()
-        if (!unit) return false
+        if (!unit) return this.replayTerminal("redo")
         if (!this.replay("redo", unit.applies)) {
             this.redoLedger.push(unit)
             return false
@@ -306,6 +328,16 @@ export class FlatSurface implements EditingSurface {
         this.setSelection(unit.after.anchor, unit.after.head)
         this.ledger.push(unit)
         return true
+    }
+
+    /** The browser owns the flat undo stack across commands, and the engine
+     * resolves a fresh surface per command. With no ledger unit for this
+     * instance, the terminal command itself is both the channel and the
+     * grouping the browser already recorded. */
+    private replayTerminal(command: "undo" | "redo"): boolean {
+        const done = this.replay(command, 1)
+        if (done) this.versionValue++
+        return done
     }
 
     /** No extra native call: the browser already gives each execCommand edit

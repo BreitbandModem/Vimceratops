@@ -1,8 +1,8 @@
 // An Ace editor. Ace renders its document itself and keeps a hidden
 // textarea as the input surface, mirroring only the visible lines into it.
 // That hidden-textarea model is exactly what the Vim layer meets on real
-// Ace-based sites. The Vim engine's read path resolves Ace's own session
-// through the model surface (M2); writes still arrive as native keys.
+// Ace-based sites. The engine resolves Ace's own session through the model
+// surface for reads and writes, with Ace's undo manager owning history.
 import ace from "ace-builds"
 
 const host = document.getElementById("editor")
@@ -75,8 +75,8 @@ window.selectRange = needle => {
     selection.selectTo(end.row, end.column)
     editor.focus()
     // Programmatic selection changes do not run Ace's end-of-operation
-    // reset, so mirror the range into the hidden textarea now. The engine
-    // reads that textarea for its mouse selection.
+    // reset, so mirror the range into the hidden textarea now as real input
+    // would; the engine reads Ace's session, not this mirror.
     editor.textInput?.resetSelection?.()
     return true
 }

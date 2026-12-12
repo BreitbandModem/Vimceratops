@@ -619,14 +619,29 @@ boundaries:
   `keyOnly` finally flips off: `aceDeleteLine`, the Ace key recipes and the
   whole Ace `SitePolicy` retire, and the remaining ace matrix rows close.
   No DOM lane is touched.
-- **M3b — the DOM driver, reads.** `DomSurface` wraps `dom.ts`'s block
-  model behind the lazy-snapshot contract (caret block eager — the C2
-  invariant — whole-editor projections memoised); motion/find/search's
-  contentEditable lanes re-base on it.
+- **M3b — the DOM driver, reads.** `DomSurface` wraps `dom.ts`'s block model
+  behind the lazy-snapshot contract (caret block eager — the C2 invariant —
+  whole-editor projections memoised). Scope is deliberately narrower than
+  "all DOM read lanes": the block-local motion lanes (`vim_motion`,
+  `moveWordStart`, the `selection.modify` dance behind `h`/`j`/`k`) stay on
+  their native **BlockPoint** channels. Reading the code settled this: those
+  lanes compute in `{block, offset}` space and walk blocks directly; forcing
+  them through whole-document offsets would price every DOM motion at a
+  whole-editor TreeWalker pass — the exact regression C2 exists to prevent.
+  They are the DOM substrate's native channel (like insert mode's native
+  keys), and re-unifying them waits for a concrete need (for example
+  substrate-neutral visual-line over units) to justify a block-lens contract
+  amendment. M3b migrates what is contract-shaped today — the driver
+  (snapshot, whole-doc `setSelection`, block-scoped `setCaretInBlock`),
+  search's contentEditable lane (already whole-doc) and find's DOM move
+  case — plus the small contract amendment those need: an opaque
+  `caretBlock.id` and the optional block-scoped caret write, implemented
+  trivially by the flat and model drivers.
 - **M3c — DOM writes and visual.** The rich write cascade
   (`deleteRichSelection`, the insert channels) moves behind `apply`;
   `visual.ts`'s DOM lanes; `keepChangeCaret` and friends become
-  driver-internal.
+  driver-internal. `DomSurface`'s `apply`/`undo`/`redo` implement the
+  cascade, and the write conformance suite gates them.
 - **M4 — profiles and settle.** The remaining `SitePolicy` edit hooks move
   into surface profiles; the mutation-based settle signal replaces
   `settleMs`; the router drops `siteKeyOnly` (Docs alone keeps a key-recipe

@@ -18,8 +18,9 @@
  * Fail-closed chain: `create()` returns null on any doubt - no `.ace_editor`
  * ancestor, no page realm, no `container.env.editor`, a failed identity
  * probe, or any page-realm call throwing. The resolver then falls through to
- * `flatSurfaceFor`, which refuses key-only profiles, and the migrated module
- * runs its key-only mirror lane exactly as before. Surface methods never
+ * `flatSurfaceFor`, which structurally refuses a `.ace_editor` mirror, so a
+ * real editor whose bridge fails declines rather than editing the windowed
+ * mirror. Surface methods never
  * throw: a failed read degrades to an empty snapshot (so a motion declines
  * and the router's native-key fallback still fires), and the element's cache
  * entry is dropped so the next resolve re-probes or falls back.
@@ -260,10 +261,8 @@ export class AceSurface implements EditingSurface {
         )
     }
 
-    /** The fake's gate order, kept identical so M3 inherits it: stale, then
-     * from/to bounds, then select bounds against the new length. The engine
-     * never calls `apply` in M2 (writes are M3); the e2e matrix exercises
-     * this path when the surface write lands. */
+    /** The fake's gate order, kept identical across drivers: stale, then
+     * from/to bounds, then select bounds against the new length. */
     apply(plan: EditPlan, expect?: number): ApplyResult {
         if (expect !== undefined && expect !== this.versionValue)
             return { applied: false, reason: "stale" }

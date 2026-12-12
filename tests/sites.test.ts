@@ -101,28 +101,15 @@ describe("site policies", () => {
         expect(redo?.keyCode).toBe(89)
     })
 
-    test("recognises Ace's hidden textarea and removes lines with Ctrl+D", async () => {
+    test("leaves Ace textareas to the model surface, not a site policy", () => {
+        // M3a retired the Ace policy: a real editor resolves through the
+        // model driver, and a bare mirror textarea has no site knowledge.
         document.body.innerHTML =
             '<div class="ace_editor"><textarea id="ace"></textarea></div>'
         const editor = document.getElementById("ace") as HTMLTextAreaElement
-        editor.value = "alpha\n\n"
-        editor.focus()
-        editor.setSelectionRange(0, 0)
-        const events: KeyboardEvent[] = []
-        editor.addEventListener("keydown", event => {
-            if (event.key !== "d" || !event.ctrlKey) return
-            events.push(event as KeyboardEvent)
-            event.preventDefault()
-            editor.value = "beta\n\n"
-        })
-        expect(sitePolicy(editor)?.id).toBe("ace")
-        expect(siteKeyOnly(editor)).toBe(true)
-        await expect(siteDeleteLine(editor)).resolves.toBe(true)
-        expect(events).toHaveLength(1)
-        const plain = document.createElement("textarea")
-        document.body.append(plain)
-        expect(sitePolicy(plain)).toBeNull()
-        expect(siteDeleteLine(plain)).toBeNull()
+        expect(sitePolicy(editor)).toBeNull()
+        expect(siteKeyOnly(editor)).toBe(false)
+        expect(siteDeleteLine(editor)).toBeNull()
     })
 
     test("leaves ordinary fields on the DOM path", () => {

@@ -2,8 +2,9 @@
  * The surface resolver, driven by stub model drivers. The Ace driver itself
  * needs a page realm and is verified by the sandbox matrix, so these tests
  * pin only the ordering and fail-through rules: a model surface wins, a
- * driver that declines falls through to the flat substrate, and a key-only
- * element is served only by a model driver (never by the flat mirror).
+ * driver that declines falls through to the flat substrate, and a mirror
+ * whose page realm cannot be reached is an ordinary flat field since the
+ * key-only Ace policy retired.
  */
 import { EditingSurface } from "../src/vim/surface/contract"
 import { FlatSurface } from "../src/vim/surface/drivers/flat"
@@ -77,12 +78,12 @@ describe("surfaceFor ordering", () => {
     })
 })
 
-describe("key-only precedence", () => {
+describe("model precedence", () => {
     afterEach(() => {
         document.body.innerHTML = ""
     })
 
-    test("a key-only textarea is served by a model surface", () => {
+    test("an Ace textarea is served by a model surface", () => {
         const element = textarea(
             '<div class="ace_editor"><textarea id="editor"></textarea></div>',
         )
@@ -95,13 +96,17 @@ describe("key-only precedence", () => {
         expect(surfaceFor(element, [modelDriver])).toBe(model)
     })
 
-    test("a key-only textarea without a model match resolves to null", () => {
+    test("an Ace textarea without a reachable model declines", () => {
+        // The textarea inside `.ace_editor` is an input mirror, not a
+        // document. When the model driver cannot prove identity, the honest
+        // answer is null: commands no-op instead of corrupting the mirror.
         const element = textarea(
             '<div class="ace_editor"><textarea id="editor"></textarea></div>',
         )
 
         expect(surfaceFor(element, [])).toBeNull()
-        expect(surfaceFor(element, [driver(() => false, () => null)])).toBeNull()
+        expect(surfaceFor(element, [driver(() => false, () => null)]))
+            .toBeNull()
     })
 
     test("an ordinary textarea still resolves through flat", () => {
