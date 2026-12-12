@@ -1,0 +1,190 @@
+# Development
+
+Build, test and release notes for Vimceratops. User-facing documentation lives
+in [README.md](README.md), and open work is tracked in
+[docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Requirements
+
+- Node.js 24 or newer
+- npm 11 or newer
+- Firefox and a matching geckodriver for the Selenium tests (`web-ext` and
+  `selenium-webdriver` are dev dependencies)
+- The checked-in `package-lock.json`
+
+## Setup and build
+
+```sh
+npm ci
+npm run build
+npx web-ext run --source-dir build
+```
+
+Or load `build/manifest.json` temporarily via
+`about:debugging#/runtime/this-firefox`.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Production bundle and copied manifest/icons into `build/` |
+| `npm run build:dev` | Same, with a source map |
+| `npm run watch` | Rebuild on change |
+| `npm run typecheck` | `tsc --noEmit` |
+
+The production bundle resolves `./testhook` to a no-op module, so it has no
+test-hook or `browser.storage` references. Release builds ship no source map.
+
+## Tests
+
+```sh
+npm test                 # unit tests (jsdom)
+npm run test:e2e         # full editor/e2e matrix
+npm run test:e2e:serial  # single-process e2e path
+npm run e2e              # package smoke test, 16 checks
+npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
+```
+
+At the time of writing the unit suite has 25 files and 365 tests. The e2e
+suite has 59 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
+CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
+hostile fixtures and the commandline.
+
+`HEADED=1` watches either suite. The smoke test installs the production zip in
+a fresh headless profile, serves `tests/fixture.html`, and drives real
+WebDriver keys.
+
+### End-to-end suite
+
+`npm run test:e2e` builds a test-only extension (a harness page plus a
+storage-backed config shim), zips it to `artifacts-test/`, and runs Selenium
+with a shared browser per file. Run the sandbox install once per checkout:
+
+```sh
+npm run sandboxes:install
+```
+
+`test:e2e` rebuilds the sandbox bundles itself into `e2e/sandboxes/dist/`
+(gitignored). The matrix runs in five sandbox shards while the other e2e suites
+use Jest workers:
+
+- `E2E_WORKERS` — non-matrix Jest workers, default half the CPUs (max 4)
+- `E2E_SHARDS` — matrix processes, default 5 (max 5)
+- `E2E_OVERLAP=0` — run the matrix shards and the rest sequentially
+- `SANDBOX_HEAVY=1` — include the heavy sandbox cases
+
+The sandbox contract, registry and instructions for adding an editor or a
+capability are in [e2e/sandboxes/README.md](e2e/sandboxes/README.md). The
+capability manifest is `e2e/sandboxes/capabilities.ts`; the browser-free
+coverage gate is `tests/matrix_coverage.test.ts`.
+
+### Full verification
+
+```sh
+npm run typecheck
+npm test
+npm run test:e2e
+npm run e2e
+npm run lint
+```
+
+If a test run is interrupted, check for leaked browsers:
+
+```sh
+pgrep -af '^/home/matthias/.cache/selenium/geckodriver/'
+pgrep -af '^/usr/lib/firefox/firefox --marionette --headless'
+```
+
+## Architecture
+
+`src/content.ts` is the entry point in every frame. It waits for settings,
+resolves the focused editor through `src/target.ts`, tokenises keys in
+`src/keys.ts`, matches them in `src/keymap.ts`/`src/keymaps.ts`, and dispatches
+commands through `src/router.ts` to the extracted engine in `src/vim/`.
+
+```
+src/vim/             extracted engine (Apache-2.0, see NOTICE.md)
+src/editor_utils.ts  extracted element helpers
+src/state.ts         guest mode, register, current editor
+src/keys.ts          KeyboardEvent -> key token
+src/keymap.ts        prefix-aware map matcher
+src/keymaps.ts       default normal/visual/line/operator maps
+src/target.ts        editor resolution, safe-field exclusion, Notion/iframes
+src/router.ts        command metadata, registers, mode transitions
+src/commandline.ts   top-frame / and ? prompt and iframe channel
+src/ui.ts            mode badge and cross-frame status channel
+src/settings.ts      typed settings, site matching and storage
+src/theme.ts         palette and text-contrast helper
+src/options.ts       options page form
+src/content.ts       listeners, activation, release, parser loop
+src/host.ts          optional Tridactyl transport, discovery and release
+src/host_action.ts   host-action suspend/run/restore lifecycle
+src/selection.ts     direction-aware selection snapshot/restore
+src/testhook.ts      test-build config plumbing (no production behaviour)
+build.mjs            esbuild bundle + manifest/icon copy
+extension/           manifest, icons, options page and test harness
+docs/                developer reference and roadmap
+amo/                 listing metadata, reviewer notes and screenshots
+scripts/             source archive and e2e packaging
+SOURCE.md            reviewer build instructions (also inside the source zip)
+tests/               unit tests, package fixture and smoke tests
+e2e/                 full ported suite, harness and editor sandboxes
+contrib/             Tridactyl coexistence rc and example stylesheet
+```
+
+Site-specific behaviour belongs in the `SitePolicy` seam in
+`src/vim/sites.ts`; commands and the router stay site-agnostic. Settings live
+in `browser.storage.local` and are read through `settingsReady`.
+
+## Tridactyl host interface
+
+The optional guest/host interface is key-only: Tridactyl exposes
+`bindings`/`runbinding` over its external maps, and Vimceratops runs a
+user-configured binding by context and key. Command strings never cross the
+extension boundary. The full protocol, map names and discovery rules are in
+[docs/TRIDACTYL_INTERFACE.md](docs/TRIDACTYL_INTERFACE.md).
+
+## Release and packaging
+
+```sh
+npm run typecheck
+npm test
+npm run package:release   # build/ + artifacts/vimceratops-<version>.zip
+npm run lint              # web-ext lint
+npm run package:source    # AMO source archive (refuses a dirty tree)
+```
+
+`npm run package:source` writes
+`artifacts/vimceratops-<version>-source.zip` with `SOURCE.md`, the lockfile and
+the exact build instructions AMO reviewers need. `npm run amo:screenshots`
+regenerates the listing screenshots from `amo/screenshot.html`.
+
+The signing checklist, permanent add-on ID and AMO credentials are in
+[docs/RELEASING.md](docs/RELEASING.md). Listing metadata and reviewer notes are
+in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
+`extension/manifest.json` and `amo/metadata.json` together, add a
+`CHANGELOG.md` section, commit, and package from the clean commit.
+
+## Documentation map
+
+| File | Audience |
+| --- | --- |
+| [README.md](README.md) | Users: install, quick start, settings, theming |
+| `DEVELOPMENT.md` | Contributors: build, test, architecture, release |
+| [COMMANDS.md](COMMANDS.md) | Users: keymap command and motion reference |
+| [docs/TRIDACTYL_INTERFACE.md](docs/TRIDACTYL_INTERFACE.md) | Contributors: Tridactyl host API |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors: open work and deferred items |
+| [docs/RELEASING.md](docs/RELEASING.md) | Maintainers: AMO signing checklist |
+| [SOURCE.md](SOURCE.md) | AMO reviewers: reproducible build |
+| [e2e/sandboxes/README.md](e2e/sandboxes/README.md) | Contributors: editor matrix |
+| [NOTICE.md](NOTICE.md) | Everyone: upstream attribution |
+
+## Compatibility notes
+
+- The product targets Firefox desktop. `openOrClosedShadowRoot`, the
+  page-realm synthetic-key dispatcher and the manifest need a platform layer
+  before a Chromium port; see the roadmap.
+- Default (canvas) Google Docs is unsupported. The accessibility editor is the
+  supported path.
+- Named registers are out of scope; the unnamed register is the source of
+  truth for `p`/`P`.
+- CodeMirror 5 and other hidden-textarea adapters are deferred until a real
+  target appears.
