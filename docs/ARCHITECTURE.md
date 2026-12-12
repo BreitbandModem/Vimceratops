@@ -763,10 +763,14 @@ from production exactly as in [§6](#6-build-system): it adds
 The config side is read by `src/testhook.ts` **in every frame** — that is what
 lets an editor inside an iframe see the same maps as the top frame. It
 translates the POC vocabulary (`mode input` → `mode normal`, etc.), resets and
-applies the keymaps, and sets `data-vimceratopsTestReady="1"` on
-`<html>`, which the session waits for before navigating further. Every suite
-binds `<F8>` to `mode input` (Tridactyl-POC for the guest's normal mode) and
-the session's `waitForMode("input")` translates it.
+applies the keymaps, and sets `data-vimceratopsTestReady="1"` on `<html>`
+once the config is applied. The content-script boot additionally calls
+`testhook.markReady()` after `settingsReady`, and when both halves are done
+the document carries `data-vimceratopsGuestReady="1"`. That is the signal the
+session and the suite helpers wait for before sending F8: before it, a key
+is silently dropped. Every suite binds `<F8>` to `mode input` (Tridactyl-POC
+for the guest's normal mode) and the session's `waitForMode("input")`
+translates it.
 
 **Browser pooling.** Starting Firefox + installing the add-on costs ~2.5 s;
 running a test body in an existing session costs ~0.3 s. `e2e/utils.ts` keeps
@@ -774,7 +778,7 @@ one driver per Jest worker; `e2e/setup.ts`'s `afterAll` is the leak safety
 net. `EditorSession` (`e2e/editor_session.ts`) wraps the per-file lifecycle:
 `config()` binds via the harness, `settings(patch)` writes the settings key
 *before* navigation so the content script boots with it, `open(url)` waits for
-`vimceratopsTestReady`, clicks the editor, sends `F8`, and exposes
+`vimceratopsGuestReady`, clicks the editor, sends `F8`, and exposes
 `press/pressWithPause` (80 ms pause where a prefix must parse before the next
 key), `waitForMode`, `waitForText`, and sandbox model readers.
 
@@ -796,8 +800,9 @@ flowchart TB
 The five matrix groups are balanced by observed runtime
 (`slate,docs | quill,prosemirror | lexical,cm6,ace | list,notion,textarea |
 contenteditable,input,datadog`); fewer shards merge adjacent groups. Shards and
-the rest overlap by default; `E2E_OVERLAP=0` restores the sequential,
-low-memory path. `SANDBOX_HEAVY=1` opts into the heavy cases;
+the rest overlap by default (`E2E_OVERLAP=0` restores the sequential,
+low-memory path); CI sets `E2E_OVERLAP=0` because a four-core runner peaks at
+seven Firefoxes otherwise. `SANDBOX_HEAVY=1` opts into the heavy cases;
 `HEADED=1` watches either suite.
 
 Firefox preferences for the run: headless, `network.dns.localDomains` maps
@@ -955,7 +960,8 @@ docs/               this file, ROADMAP, RELEASING, TRIDACTYL_INTERFACE
 `#vimceratops-ring-style`, `#vimceratops-user-style`;
 `data-vimceratops-field-mode` (ring + e2e mode checks),
 `data-vimceratops-commandline-open` (focus guard marker),
-`data-vimceratopsTestReady` (e2e readiness signal),
+`data-vimceratopsTestReady` (test config applied) and
+`data-vimceratopsGuestReady` (settings + config, e2e F8 readiness signal),
 `data-vimceratops-options`, `data-vimceratops-editor` (options page scoping),
 `window.__vimceratopsLoaded` (double-injection guard).
 

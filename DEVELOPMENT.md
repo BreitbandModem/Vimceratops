@@ -53,13 +53,25 @@ a fresh headless profile, serves `tests/fixture.html`, and drives real
 WebDriver keys.
 
 **Known timing flakes.** The full matrix runs up to nine headless Firefoxes
-at once, and one suite occasionally flakes under that load (observed once:
-`editor_open_lines_page`'s nested-list case under full overlap). If a single
-suite fails on an otherwise green run, re-run it in isolation before
-investigating: `npx jest --config jest.config.e2e.cjs --runInBand <suite>`.
-The mode-wait budget is already load-proofed (15 s, `waitForMode`); the
-`E2E_OVERLAP=0` / `E2E_WORKERS` / `E2E_SHARDS` knobs in the CI workflow
-lower the pressure if a runner is slower than the dev machine.
+at once on this machine, and one suite occasionally flakes under that load
+(observed once: `editor_open_lines_page`'s nested-list case under full
+overlap). If a single suite fails on an otherwise green run, re-run it in
+isolation before investigating:
+`npx jest --config jest.config.e2e.cjs --runInBand <suite>`.
+
+The first CI run proved the point twice over. A standard runner has four
+cores, so the default overlap (five matrix shards plus two Jest workers)
+peaked at seven Firefoxes and surfaced two readiness races, both of which
+pass in isolation: F8 was sent before the content script had finished its
+settings read and test-config apply (silently dropped by `activate()`), and
+the frame-reload test matched the outgoing document while the reload was in
+flight. The test build now publishes `data-vimceratopsGuestReady` once both
+halves are in place, the session and suite helpers wait for it before F8,
+and the reload test marks the old document and waits for a document without
+the marker. CI runs the matrix and worker lanes sequentially
+(`E2E_OVERLAP=0`); wall time is about the same on a saturated runner. The
+mode-wait budget remains load-proofed (15 s, `waitForMode`), and
+`E2E_WORKERS` / `E2E_SHARDS` lower the pressure further if needed.
 
 ### End-to-end suite
 
@@ -101,9 +113,11 @@ npm run lint
 and on pull requests. The `check` lane does `typecheck`, the unit suite, the
 build and `web-ext lint` in that order; the `e2e` lane installs the sandbox
 dependencies (cached on `e2e/sandboxes/package-lock.json`), prints the Firefox
-and `selenium-webdriver` versions, then runs the full headless matrix. The
-workflow comments cover the first-run tuning knobs (`E2E_OVERLAP`,
-`E2E_WORKERS`, `E2E_SHARDS`) for slow or flaky runners.
+and `selenium-webdriver` versions, then runs the full headless suite with the
+matrix and worker lanes sequentially (`E2E_OVERLAP=0`). The first run showed
+that a four-core runner cannot carry the default overlap. The workflow
+comments cover the remaining tuning knobs (`E2E_WORKERS`, `E2E_SHARDS`) for
+slow or flaky runners.
 
 If a test run is interrupted, check for leaked browsers:
 
