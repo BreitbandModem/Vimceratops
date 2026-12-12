@@ -637,11 +637,22 @@ boundaries:
   case — plus the small contract amendment those need: an opaque
   `caretBlock.id` and the optional block-scoped caret write, implemented
   trivially by the flat and model drivers.
-- **M3c — DOM writes and visual.** The rich write cascade
-  (`deleteRichSelection`, the insert channels) moves behind `apply`;
-  `visual.ts`'s DOM lanes; `keepChangeCaret` and friends become
-  driver-internal. `DomSurface`'s `apply`/`undo`/`redo` implement the
-  cascade, and the write conformance suite gates them.
+- **M3c — DOM writes (self-contained).** `DomSurface.apply` implements the
+  rich cascade — select the plan range, then `deleteRichSelection`'s
+  page-first channels (synthetic Backspace → `beforeinput` → `execCommand`)
+  for deletes and the insert cascade (`siteInsertText` → `execCommand` →
+  the accessibility `beforeinput`+DataTransfer channel) for inserts — with
+  `settled` from the site's settle policy. `keepChangeCaret` and the insert
+  helpers become driver-internal, and the self-contained DOM write lanes
+  migrate: `edit.ts` (`x`, `D`, `dd`, `cc`), `put.ts` (`o`/`O`, `p`/`P`,
+  `putOverUnits`), `yank.ts`, plus the history channel declaration.
+  Operator's DOM path is *not* here: it routes through `visual.ts`'s
+  `applyOperatorSelection`, so it lands with visual.
+- **M3d — DOM visual and operator.** `visual.ts`'s DOM lanes and
+  `operator.ts`'s DOM path migrate together (they are one machine:
+  operators select through visual's range machinery and apply through
+  `applyOperatorSelection`). This is the largest single migration and lands
+  last among the DOM work.
 - **M4 — profiles and settle.** The remaining `SitePolicy` edit hooks move
   into surface profiles; the mutation-based settle signal replaces
   `settleMs`; the router drops `siteKeyOnly` (Docs alone keeps a key-recipe
