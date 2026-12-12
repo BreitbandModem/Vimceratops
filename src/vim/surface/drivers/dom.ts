@@ -423,7 +423,8 @@ export class DomSurface implements EditingSurface {
                 // cc clears the line's content with the lane's own direct
                 // native command. It stays synchronous: insert mode starts on
                 // the command's result, and an async cascade would race the
-                // replacement text (operator's cc path is M3d).
+                // replacement text - operator's cc branch is a recorded
+                // native channel with synchronous expectations.
                 let done = false
                 try {
                     done = this.element.ownerDocument.execCommand(

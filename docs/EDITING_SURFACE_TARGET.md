@@ -648,11 +648,11 @@ boundaries:
   `putOverUnits`), `yank.ts`, plus the history channel declaration.
   Operator's DOM path is *not* here: it routes through `visual.ts`'s
   `applyOperatorSelection`, so it lands with visual.
-- **M3d — DOM visual and operator.** `visual.ts`'s DOM lanes and
-  `operator.ts`'s DOM path migrate together (they are one machine:
-  operators select through visual's range machinery and apply through
-  `applyOperatorSelection`). This is the largest single migration and lands
-  last among the DOM work.
+- **M3d — DOM visual.** M3d-i landed the contract-shaped transforms
+  (`visualTextObject`'s DOM half on the shared helper, swap-ends with
+  direction, deselect via the block-scoped write). The remainder — the
+  visual edit family and operator application — is **not pending work**:
+  it is part of the discovered boundary below.
 
 #### The native-channel boundary (discovered M3d-i, 2026-12-12)
 
@@ -673,27 +673,42 @@ work-in-progress.** The boundary, each entry carrying in-code evidence:
    offset representation.
 4. **Page-native key recipes**: `openLine`, linewise put, `dd`'s
    whole-block path, the history cascade, all of Docs.
+5. **The visual edit family and operator application**
+   (`visual_delete`/`change`/`yank`/`put`, the `visual_line_*` edits,
+   `applyOperatorSelection`, `keepChangeCaret`, `selectedText`,
+   `rangeStartPoint`): they operate on live DOM selections; routing them
+   through global offsets would round-trip a selection to land where it
+   started.
 
 Consequences for the remaining plan:
 
-- **M3d-ii shrinks below stage size.** The honestly migratable core is the
-  charwise visual edits over snapshot selections; routing
-  `applyOperatorSelection` through offsets would round-trip a live DOM
-  selection through global mappings to land where it started. Finish it
-  only as a focused follow-up if a concrete need appears.
-- **M4's value is conditional.** The settle signal serves async pages —
-  parked with Notion. Profile unification and the router's `siteKeyOnly`
-  retirement are internal hygiene that can ride the next site-policy
-  change. Do the settle signal as a micro-stage when Notion work resumes.
+- **M3d-ii is removed from the plan (2026-12-12).** It had no consumer:
+  behavior is identical through either route, and the only hypothetical
+  beneficiary — dot-repeat built as plan-replay — is a feature that does
+  not exist and would warrant a fresh design against the then-current
+  engine, not the completion of a stale lane migration. If dot-repeat (or
+  another feature) ever wants every edit to flow through `apply`, design it
+  then, from scratch.
+- **M4 is cleanly unblocked: it formalizes the boundary.** With no pending
+  migration shadow, M4's job is precise — the settle signal lands at the
+  convergence points (`deleteRichSelection`/`waitForEdit`, which every
+  write channel funnels through, surface-backed and native alike); the
+  `SitePolicy` edit hooks re-home to surface profiles at their call sites
+  (the driver's cascade and the native lanes, unchanged in channel); and
+  the router's `siteKeyOnly` fallback becomes Docs' key-recipe profile.
 - The migration's core deliverable is complete: **every cascade-shaped
   channel on every substrate is surface-served** — all of flat, all of
   Ace's model, and the DOM's contract-shaped lanes — with the seam's
   conformance suites, fail-closed chains and economics verified at every
   landing.
-- **M4 — profiles and settle.** The remaining `SitePolicy` edit hooks move
-  into surface profiles; the mutation-based settle signal replaces
-  `settleMs`; the router drops `siteKeyOnly` (Docs alone keeps a key-recipe
-  profile).
+- **M4 — formalize the boundary.** The remaining `SitePolicy` edit hooks
+  re-home to surface profiles at their call sites (the driver's cascade and
+  the native lanes, unchanged in channel); the mutation-based settle
+  signal replaces `settleMs` at the convergence points
+  (`deleteRichSelection`/`waitForEdit`, serving every write channel
+  alike); the router drops `siteKeyOnly` (Docs alone keeps a key-recipe
+  profile). Cleanly unblocked by M3's completion — see the boundary
+  section above.
 
 The proposal's guardrails all carry over: suites green with the lane
 disabled; no command regresses from "works" to "needs an adapter"; insert,

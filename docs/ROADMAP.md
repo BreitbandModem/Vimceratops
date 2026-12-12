@@ -5,16 +5,26 @@ Those documents were removed once their completed phases had landed; the
 detailed history is available in git. See [DEVELOPMENT.md](../DEVELOPMENT.md)
 for the build and test workflow.
 
+## Done — editing surface
+
+The surface migration (M0–M3d-i) is complete: every cascade-shaped channel
+on every substrate is surface-served, all of Ace runs on its model surface,
+and the DOM's unmigrated lanes are a recorded native-channel boundary, not
+pending work. M3d-ii is removed from the plan; revisit with a fresh design
+only if dot-repeat (or another feature) ever wants every edit to flow
+through `apply`. The design, decisions and boundary are in
+[docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
+
 ## Next up
 
-- **Editing surface, phases M0–M2.** The contract, `FakeSurface` and
-  capability conformance in the unit tier, then the flat driver and the Ace
-  model driver. The design, the review that produced it and the recorded
-  decisions (2026-12-12: Notion deprioritised, high redesign appetite, no
-  upstreaming) are in
+- **M4 — formalize the boundary.** The settle signal at the write-channel
+  convergence points; `SitePolicy` edit hooks re-homed as surface profiles;
+  the router's `siteKeyOnly` fallback becomes Docs' key-recipe profile.
+  Scope and rationale in
   [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
 - **CI.** A GitHub Actions workflow for `typecheck`, unit tests and the
-  headless e2e suite.
+  headless e2e suite. The migration built exactly the test pyramid this
+  would enforce.
 
 ## Parked — Notion, may come back around
 
@@ -22,7 +32,7 @@ Deprioritised 2026-12-12. The surface design has checked the possible
 outcomes of this work and reserved slots for all of them (settle signal,
 `windowed` profiles, boundary-key channels, an async-capable contract), so
 the dependency runs one way: picking this back up gets easier after the
-surface lands. See decision D1 in
+surface lands — which it has. See decision D1 in
 [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
 
 - **Notion measurement gate.** Run the long-page protocol against a hostile
