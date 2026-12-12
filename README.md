@@ -2,6 +2,8 @@
   <img src="extension/icons/vimceratops-512.png" alt="Vimceratops logo" width="120">
 </p>
 
+https://github.com/user-attachments/assets/0eebb632-e556-4aaf-9dae-e11374494c8f
+
 # Vimceratops
 
 **Vim editing in any Firefox text field.**
