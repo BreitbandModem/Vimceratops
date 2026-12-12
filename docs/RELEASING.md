@@ -1,3 +1,7 @@
+# Release and signing
+
+Repository paths below are relative to the repository root.
+
 For signing, the key thing is: **the ID is permanent and public**. It is already chosen and in the manifest.
 
 Current manifest at `extension/manifest.json`:

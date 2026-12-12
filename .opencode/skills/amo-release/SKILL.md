@@ -5,8 +5,8 @@ description: Prepare and hand off a new Vimceratops release for addons.mozilla.o
 
 # AMO release
 
-`publish.md` is the source of truth for signing, the permanent add-on ID and
-the release checklist. `amo/README.md` explains the listing assets. Read both
+`docs/RELEASING.md` is the source of truth for signing, the permanent add-on ID
+and the release checklist. `amo/README.md` explains the listing assets. Read both
 before changing anything.
 
 This skill **prepares** a release. It does not submit to AMO, push, tag or
@@ -242,6 +242,6 @@ Summarize:
 | A release-note line is 100 characters or longer | Shorten the selected bullet; do not wrap it onto a second line. |
 | The notes contain unselected changes | Rebuild the notes from the user's selection only. |
 | Versions disagree | Rerun `bump-version.mjs <version>`; it normalizes all three files. |
-| `web-ext lint` fails on `strict_min_version` | Read the warning; `publish.md` explains why it is `142.0`. |
+| `web-ext lint` fails on `strict_min_version` | Read the warning; `docs/RELEASING.md` explains why it is `142.0`. |
 | AMO rejects a duplicate version | AMO never accepts the same version twice; bump before every signed build. |
 | Listed submission lacks release notes | Fill `version.release_notes` in `amo/metadata.json` before signing. |
