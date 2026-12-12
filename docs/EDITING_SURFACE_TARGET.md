@@ -653,6 +653,43 @@ boundaries:
   operators select through visual's range machinery and apply through
   `applyOperatorSelection`). This is the largest single migration and lands
   last among the DOM work.
+
+#### The native-channel boundary (discovered M3d-i, 2026-12-12)
+
+M3d-i migrated the contract-shaped visual transforms — multi-block text
+objects, swap-ends, deselect — and its deferral inventory, stacked on
+M3b/M3c's, completed a picture the plan had anticipated only partially:
+**the DOM substrate's unmigrated lanes are native channels by physics, not
+work-in-progress.** The boundary, each entry carrying in-code evidence:
+
+1. **Block-local motions** (normal and visual): BlockPoint space with
+   block-walking; whole-doc offsets would price every motion at a
+   whole-editor TreeWalker pass (the C2 regression).
+2. **Browser visual char/line moves**: `selection.modify` is the
+   visual-line channel; snapshot logical lines cannot reproduce wrapped
+   rendering.
+3. **Block-local word objects and element-level ranges** (code spans,
+   paragraph objects, line-mode rendering): node-shaped selections with no
+   offset representation.
+4. **Page-native key recipes**: `openLine`, linewise put, `dd`'s
+   whole-block path, the history cascade, all of Docs.
+
+Consequences for the remaining plan:
+
+- **M3d-ii shrinks below stage size.** The honestly migratable core is the
+  charwise visual edits over snapshot selections; routing
+  `applyOperatorSelection` through offsets would round-trip a live DOM
+  selection through global mappings to land where it started. Finish it
+  only as a focused follow-up if a concrete need appears.
+- **M4's value is conditional.** The settle signal serves async pages —
+  parked with Notion. Profile unification and the router's `siteKeyOnly`
+  retirement are internal hygiene that can ride the next site-policy
+  change. Do the settle signal as a micro-stage when Notion work resumes.
+- The migration's core deliverable is complete: **every cascade-shaped
+  channel on every substrate is surface-served** — all of flat, all of
+  Ace's model, and the DOM's contract-shaped lanes — with the seam's
+  conformance suites, fail-closed chains and economics verified at every
+  landing.
 - **M4 — profiles and settle.** The remaining `SitePolicy` edit hooks move
   into surface profiles; the mutation-based settle signal replaces
   `settleMs`; the router drops `siteKeyOnly` (Docs alone keeps a key-recipe
