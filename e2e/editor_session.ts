@@ -170,8 +170,11 @@ export class EditorSession {
     }
 
     /** Wait until the mode indicator reports `mode`. This is the
-     * deterministic replacement for sleeps after a mode-changing key. */
-    async waitForMode(mode: string, timeout = 5000, pollMs = 25): Promise<void> {
+     * deterministic replacement for sleeps after a mode-changing key.
+     * The budget is generous because the full matrix runs up to nine
+     * headless Firefoxes at once and a frame reload can legitimately
+     * take seconds to re-inject the content script under that load. */
+    async waitForMode(mode: string, timeout = 15000, pollMs = 25): Promise<void> {
         const expected = FIELD_MODE_NAMES[mode] ?? mode
         await this.driver.wait(
             () =>
