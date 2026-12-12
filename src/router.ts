@@ -99,7 +99,10 @@ export async function runCommand(
         return null
     }
 
-    // Key-only site fallback (Docs' accessibility surface, etc.).
+    // Key-recipe fallback for key-owned surfaces: Docs' accessibility
+    // mirror is the sole member since Ace's model driver took over its
+    // writes. The recipes come from the policy's keys and the generic
+    // semantic-key table.
     if (!result && meta.native && siteKeyOnly(editor)) {
         const native = typeof meta.native === "function"
             ? meta.native(...args)

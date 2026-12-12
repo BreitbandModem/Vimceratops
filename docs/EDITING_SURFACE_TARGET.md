@@ -438,19 +438,29 @@ driver; same calls, different order → profile; different meaning → engine.**
 But there is now exactly one place where "how an edit reaches this page" is
 decided (C1).
 
-### 4.5 What remains of `sites.ts`
+### 4.5 What `sites.ts` became
 
-Everything edit-application moves into profiles/channels. What is genuinely
-site knowledge stays:
+The as-built answer turned out simpler than the proposal's two-mechanism
+split: **`SitePolicy` never got a second vocabulary.** The edit hooks
+(`history`, `openLine`, `insertText`, `replaceText`, `deleteLine`) are
+called at their convergence points — the DomSurface driver's cascade and
+the native lanes — so the C1 goal (one mechanism for page truths) was
+satisfied by never introducing a `SurfaceProfile` beside `SitePolicy`.
+What lives in `sites.ts`, and why it stays:
 
 - **Match predicates** — host checks, `.ProseMirror` + `atlassian.net`,
-  `[data-block-id]`, the Docs iframe class. They select a profile.
+  `[data-block-id]`, the Docs iframe class. They select the policy.
 - **Key recipes** — the Docs accessibility sequence, Jira's redo chord,
-  Ace's `Ctrl+D` (until the driver retires it). They feed `nativeKey` and
-  history channels.
-- `siteMotionTarget`'s unit-walk becomes a **generic engine motion over
-  `snapshot.units()`** — the last piece of site knowledge that was really
-  engine mechanics wearing a site costume.
+  the generic semantic-key table. They feed `dispatchSiteKey` (the
+  router's `meta.native` fallback) and the history cascade.
+- **Edit hooks and the settle policy** — the profile's channels at the
+  write convergence points, with `settleMs` as the settle-signal guard.
+- `siteMotionTarget`'s unit-walk stays site-side: the units it walks are
+  Notion's multi-root blocks, and a block lens that would genericise it
+  is a future contract amendment with no current consumer (see the
+  boundary section).
+- Ace is gone entirely — its model driver owns its surface, and the
+  flat driver refuses its mirror structurally.
 
 ### 4.6 Resolver and lifecycle
 
@@ -701,14 +711,17 @@ Consequences for the remaining plan:
   Ace's model, and the DOM's contract-shaped lanes — with the seam's
   conformance suites, fail-closed chains and economics verified at every
   landing.
-- **M4 — formalize the boundary.** The remaining `SitePolicy` edit hooks
-  re-home to surface profiles at their call sites (the driver's cascade and
-  the native lanes, unchanged in channel); the mutation-based settle
-  signal replaces `settleMs` at the convergence points
-  (`deleteRichSelection`/`waitForEdit`, serving every write channel
-  alike); the router drops `siteKeyOnly` (Docs alone keeps a key-recipe
-  profile). Cleanly unblocked by M3's completion — see the boundary
-  section above.
+- **M4 — formalize the boundary.** Two components: the mutation-based
+  settle signal replacing the `settleMs` polling at the write convergence
+  points (landed as M4a — `waitForEditorChange` in `dom.ts`), and the
+  vocabulary reconciliation recorded in §4.5 — `SitePolicy` is the single
+  profile mechanism; the hook re-homing the proposal sketched was
+  satisfied by the as-built tree; the router's key-only fallback is Docs'
+  key-recipe profile (Docs alone, since Ace's model driver took over its
+  writes). The speculative parts stay unbuilt on purpose: a Docs
+  key-surface driver, configurable channel ordering with one consumer,
+  and a generic block lens over `units()` — each waits for a real
+  consumer.
 
 The proposal's guardrails all carry over: suites green with the lane
 disabled; no command regresses from "works" to "needs an adapter"; insert,

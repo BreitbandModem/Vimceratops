@@ -8,6 +8,17 @@ for contributors making design decisions; user-facing behaviour lives in
 [COMMANDS.md](../COMMANDS.md), and the optional host interface contract in
 [TRIDACTYL_INTERFACE.md](TRIDACTYL_INTERFACE.md).
 
+> **Snapshot note (2026-12-12):** this document describes the engine as it
+> stood before the editing-surface migration (M0–M4). The migration put an
+> `EditingSurface` contract between the engine and its substrates — all of
+> the flat and Ace-model channels now flow through it, the DOM's
+> contract-shaped lanes do, and the rest of the DOM is a recorded
+> native-channel boundary. The contract, the drivers, the recorded
+> decisions and the boundary are in
+> [EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md); read §4.5 there
+> alongside §4.5 here. A full refresh of this document is due at the next
+> documentation pass.
+
 Vocabulary used throughout, matching the code comments:
 
 - **Guest** — Vimceratops. It never owns the whole page, only the focused

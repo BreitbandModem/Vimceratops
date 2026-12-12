@@ -1,10 +1,13 @@
 /** Site policies for the opt-in Vim editor layer.
  *
- * All knowledge about a particular site lives here: how to recognise its
+ * This is the single profile mechanism for page truths: the separate
+ * SurfaceProfile the design proposal sketched never materialised, so
+ * everything about a particular site lives here — how to recognise its
  * editing surface, how its editing units are laid out, which semantic
  * operations can only be expressed as native keys, and the small number of
- * structural edits that need the page's own handlers. Commands and the
- * router stay site-agnostic. Resolution order is:
+ * structural edits that need the page's own handlers. The surface drivers
+ * and the native lanes call these hooks at their convergence points;
+ * commands and the router stay site-agnostic. Resolution order is:
  *
  * 1. site-specific motion/key overrides (preferKeys, units, boundary keys);
  * 2. an explicit site edit hook (history, openLine, insertText, replaceText,
