@@ -42,8 +42,6 @@ import {
     editorLineAtCaret,
     editorLines,
     editorParagraphs,
-    editorTextModel,
-    globalPointToDom,
     lastEditorBlock,
     lineContentEnd,
     lineContentStart,
@@ -79,6 +77,34 @@ export function extendSelection(
     target: number,
 ): VisualSelection {
     return { anchor: snap.selection.anchor, head: target }
+}
+
+/** Swap the active and fixed ends of a snapshot selection, keeping the
+ * direction: the old caret becomes the anchor and vice versa. Both
+ * substrates land this through `setSelection`; the flat driver round-trips
+ * the offsets without a scan, the DOM driver through the same `editorText`
+ * pass the pre-surface node swap implicitly avoided. Visual `o` is a rare
+ * command, so that price is the honest one for a direction-preserving write
+ * the contract can actually see. */
+export function swappedSelection(snap: Snapshot): VisualSelection {
+    const { anchor, head } = snap.selection
+    return { anchor: head, head: anchor }
+}
+
+/** The range a quote/paren/bracket text object selects over a snapshot: the
+ * found pair, narrowed to its contents or widened to its delimiters.
+ * Shared by both substrates - the DOM surface's `text()` is the same
+ * `editorText` concatenation the rich lane read directly. */
+export function textObjectSelection(
+    snap: Snapshot,
+    find: (text: string, caret: number) => TextPair | null,
+    around: boolean,
+): VisualSelection | null {
+    const pair = find(snap.text(), snap.selection.head)
+    if (!pair) return null
+    return around
+        ? { anchor: pair[0], head: pair[1] + 1 }
+        : { anchor: pair[0] + 1, head: pair[1] }
 }
 
 /** The flat visual motion target over a snapshot, or null when the motion
@@ -175,6 +201,12 @@ function moveMirrorSelectionTo(
 export function visual_motion(e: HTMLElement, motion?: string): boolean {
     if (!e || !motion || !vimMotions.has(motion)) return false
     if (e.isContentEditable) {
+        // Recorded deferral (EDITING_SURFACE_TARGET §5.1): the block-local
+        // motion family stays on its native BlockPoint channel. Its target
+        // is computed over the caret's block (`blockMotionTarget`), and
+        // routing the range through `setSelection` would price every press
+        // at a whole-editor `editorText` pass - the C2 regression. The
+        // surface contract's block-scoped write is a caret, not a range.
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
@@ -214,6 +246,10 @@ export function visual_motion(e: HTMLElement, motion?: string): boolean {
 function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "character" | "line"): boolean {
     if (!e) return false
     if (e.isContentEditable) {
+        // Recorded deferral (§5.1): the browser's own `selection.modify` is
+        // the visual-line channel (`l`/`h`/`j`/`k` over wrapped rendering and
+        // pills). A snapshot's logical lines cannot reproduce it, and the
+        // block-model fallback is already the native BlockPoint lane.
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !e.contains(selection.anchorNode)) return false
         const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
@@ -278,18 +314,28 @@ export function visual_swap_ends(e: HTMLElement): boolean {
     if (!e) return false
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
+        // Both ends must already belong to the editor: the surface maps a
+        // selection whose anchor sits outside it to the caret, which would
+        // turn this swap into a collapse. Keep the lane's decline.
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
-        selection.setBaseAndExtent(
-            selection.focusNode, selection.focusOffset,
-            selection.anchorNode, selection.anchorOffset,
-        )
-        return true
+        const surface = surfaceFor(e)
+        if (!surface) {
+            // A contenteditable whose block model cannot read the caret keeps
+            // the pre-surface node swap.
+            selection.setBaseAndExtent(
+                selection.focusNode, selection.focusOffset,
+                selection.anchorNode, selection.anchorOffset,
+            )
+            return true
+        }
+        const { anchor, head } = swappedSelection(surface.snapshot())
+        return surface.setSelection(anchor, head)
     }
     const surface = surfaceFor(e)
     if (!surface) return false
-    const { anchor, head } = surface.snapshot().selection
-    return surface.setSelection(head, anchor)
+    const { anchor, head } = swappedSelection(surface.snapshot())
+    return surface.setSelection(anchor, head)
 }
 
 export function visualTextObject(
@@ -297,30 +343,26 @@ export function visualTextObject(
     find: (text: string, caret: number) => TextPair | null,
     around: boolean,
 ): boolean {
-    if (e?.isContentEditable) {
-        // Quote and paren pairs can span blocks: search the whole-editor
-        // raw text, then map both endpoints back to their blocks.
+    if (!e) return false
+    if (e.isContentEditable) {
+        // Quote and paren pairs can span blocks. The DOM surface's `text()`
+        // is the same whole-editor `editorText` concatenation this lane used
+        // directly, so the pair is found once and `setSelection` maps both
+        // endpoints back - the one whole-document case in the visual file.
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.focusNode)) return false
-        const model = blockCaret(e)
-        if (!model) return false
-        const global = editorTextModel(e, model)
-        if (!global) return false
-        const pair = find(global.text, global.caret)
-        if (!pair) return false
-        const bounds: TextPair = around ? [pair[0], pair[1] + 1] : [pair[0] + 1, pair[1]]
-        const [startNode, startOffset] = globalPointToDom(global, bounds[0])
-        const [endNode, endOffset] = globalPointToDom(global, bounds[1])
-        if (!startNode || !endNode || !e.contains(startNode) || !e.contains(endNode))
-            return false
-        selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
-        return true
+        const surface = surfaceFor(e)
+        if (!surface) return false
+        const range = textObjectSelection(surface.snapshot(), find, around)
+        if (!range) return false
+        return surface.setSelection(range.anchor, range.head)
     }
-    return visualTextRange(e, (text, caret) => {
-        const pair = find(text, caret)
-        return pair ? around ? [pair[0], pair[1] + 1] : [pair[0] + 1, pair[1]] : null
-    })
+    const surface = surfaceFor(e)
+    if (!surface) return false
+    const range = textObjectSelection(surface.snapshot(), find, around)
+    if (!range) return false
+    return surface.setSelection(range.anchor, range.head)
 }
 
 function visualTextRange(
@@ -329,6 +371,11 @@ function visualTextRange(
 ): boolean {
     if (!e) return false
     if (e.isContentEditable) {
+        // Recorded deferral (§5.1): word objects stay block-local. The range
+        // is computed over one block's raw text and written with
+        // `blockPointToDom` on that block; the surface's block-scoped write
+        // is a collapsed caret, and `setSelection` would buy the whole-editor
+        // pass per keystroke that C2 forbids.
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.focusNode)) return false
@@ -464,6 +511,10 @@ function selectCodeSpan(e: HTMLElement, span: HTMLElement, around: boolean): boo
  * pair, or a code span further along. */
 export function visualBackticks(e: HTMLElement, around: boolean): boolean {
     if (e?.isContentEditable) {
+        // Recorded deferral (§5.1): a code span is a DOM node with no
+        // offset range - `caretCodeSpan`/`selectCodeSpan` resolve the live
+        // element and select its node contents. The literal backtick pair
+        // below does flow through the migrated `visualTextObject`.
         const span = caretCodeSpan(e)
         if (span) return selectCodeSpan(e, span, around)
         // A literal pair, if the line has one, wins over a code span
@@ -497,7 +548,14 @@ export const visual_around_big_word = (e: HTMLElement) =>
     visualTextRange(e, (text, caret, selected) => wordTextBounds(text, caret, true, true, selected))
 
 /** The lines ip/ap select in a rich editor. Block boundaries and blank
- * lines both delimit paragraphs; a hard break only makes another line. */
+ * lines both delimit paragraphs; a hard break only makes another line.
+ *
+ * Recorded deferral (§5.1): the paragraph objects stay module-side. Their
+ * range is structural - `selectParagraphBlocks` selects between child
+ * blocks on the parent element, and `editorParagraphs` treats a block
+ * boundary as a paragraph delimiter, which the snapshot's newline-joined
+ * text cannot express (there it is an ordinary line break). Both are node
+ * shapes, not whole-editor offsets, so `setSelection` would change them. */
 interface ParagraphLineSpan {
     first: EditorLine
     last: EditorLine
@@ -723,6 +781,13 @@ function renderLineSelection(e: HTMLElement): boolean {
     const backward = state.focus < state.anchor ||
         (state.focus === state.anchor && state.reversed)
     if (editor.isContentEditable) {
+        // Recorded deferral (§5.1): linewise rendering is structural. Whole
+        // blocks are selected between their parent's children
+        // (`setBaseAndExtent(parent, start, parent, end + 1)`), hard breaks
+        // need the after-the-break point, multi-root Notion leaves and the
+        // Docs key-only mirror switch endpoint families. None of those are
+        // whole-editor offsets, and the e2e matrix asserts the element-level
+        // range shape. The line anchor/focus state above stays module-side.
         const lines = state.lines || editorLines(editor)
         const selection = editor.ownerDocument.getSelection()
         if (!selection || !lines.length) return false
@@ -890,6 +955,9 @@ export function visual_line_to_char(e: HTMLElement): boolean {
     const backward = state.focus < state.anchor ||
         (state.focus === state.anchor && state.reversed)
     if (editor.isContentEditable) {
+        // Recorded deferral (§5.1): the characterwise conversion keeps the
+        // captured line structure and the key-only text-level endpoints; a
+        // whole-document span would not reproduce hard-break or Docs shapes.
         const lines = state.lines || editorLines(editor)
         const bounds = lineSelectionBounds(state, lines.length)
         const first = lines[bounds.first]
@@ -1108,6 +1176,18 @@ export function visual_yank(e: HTMLElement): string | null {
 export function visual_deselect(e: HTMLElement): boolean {
     if (!e) return false
     if (e.isContentEditable) {
+        const surface = surfaceFor(e)
+        if (surface) {
+            // The caret's block is the snapshot's eager O(block) read, and
+            // `setCaretInBlock` writes it back without a whole-editor pass -
+            // the same channel find's DOM move uses. `caretBlock.caret` is
+            // exactly the focus point, the end the lane has always collapsed
+            // to.
+            const block = surface.snapshot().caretBlock
+            if (surface.setCaretInBlock?.(block.id, block.caret)) return true
+        }
+        // A contenteditable whose block model cannot read the caret keeps the
+        // pre-surface collapse at the focus point.
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
         selection.collapse(selection.focusNode, selection.focusOffset)
@@ -1128,6 +1208,12 @@ export function visual_line_deselect(e: HTMLElement): boolean {
     const editor = state?.root || caretEditor(e)
     if (!state) return visual_deselect(editor)
     if (editor.isContentEditable) {
+        // Recorded deferral (§5.1): the focus line's start needs the
+        // module-side line structure. A line after a hard break starts
+        // *after* the break, which `blockPointToDom`/`setCaretInBlock` cannot
+        // name (they map the break offset to the point before it), and the
+        // Docs key-only mirror requires text-level endpoints. The state
+        // itself stays module-side; only the landing is structural.
         const lines = state.lines || editorLines(editor)
         const line = lines[lineSelectionBounds(state, lines.length).focus]
         if (!line) return false

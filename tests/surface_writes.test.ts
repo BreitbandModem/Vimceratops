@@ -10,10 +10,13 @@ import { lineChangeRange, lineDeleteRange } from "../src/vim/edit"
 import { openLinePlan, putPlan } from "../src/vim/put"
 import { changeWordRange } from "../src/vim/operator"
 import { replaceCharPlan } from "../src/vim/find"
+import { parenPair, quotePair } from "../src/vim/text"
 import {
     extendSelection,
     lineSelectionFocusStart,
     lineSelectionSpan,
+    swappedSelection,
+    textObjectSelection,
     visualMoveTarget,
     visualPutRange,
 } from "../src/vim/visual"
@@ -194,6 +197,71 @@ describe("visual flat selection transforms", () => {
             .toBe(5)
         expect(visualMoveTarget(snap(text, { anchor: 10 }), "backward", "line"))
             .toBe(6)
+    })
+})
+
+describe("visual DOM selection transforms", () => {
+    // The DOM surface's text() is editorText's block-per-line form: every
+    // block contributes `text + "\n"`, including the last.
+    const dom = "begin (first\nsecond) end\n"
+
+    test("paren objects find a pair that spans blocks", () => {
+        const caret = dom.indexOf("second") + 2
+        const snap = new FakeSurface({
+            text: dom,
+            selection: { anchor: caret },
+        }).snapshot()
+
+        expect(textObjectSelection(snap, parenPair, false)).toEqual({
+            anchor: dom.indexOf("(") + 1,
+            head: dom.indexOf(")"),
+        })
+        expect(textObjectSelection(snap, parenPair, true)).toEqual({
+            anchor: dom.indexOf("("),
+            head: dom.indexOf(")") + 1,
+        })
+    })
+
+    test("a missing pair has no text-object range", () => {
+        const snap = new FakeSurface({
+            text: "no pairs here\n",
+            selection: { anchor: 4 },
+        }).snapshot()
+
+        expect(textObjectSelection(snap, quotePair, false)).toBeNull()
+        expect(textObjectSelection(snap, quotePair, true)).toBeNull()
+    })
+
+    test("line spans tolerate editorText's trailing block separator", () => {
+        const text = "one\ntwo\nthree\n"
+        const snap = new FakeSurface({
+            text,
+            selection: { anchor: 4 },
+        }).snapshot()
+
+        // The real lines are 0..2; the last "\n" is only the separator the
+        // DOM text form adds after its final block. A selection over lines
+        // 1-2 ends at the following line start, as the rich lane's span did.
+        expect(lineSelectionSpan(snap, { anchor: 1, focus: 2 }))
+            .toEqual({ from: 4, to: 14, backward: false })
+    })
+
+    test("swap-ends keeps the direction through a snapshot round-trip", () => {
+        const surface = new FakeSurface({
+            text: "abcdef",
+            selection: { anchor: 1, head: 4 },
+        })
+
+        expect(swappedSelection(surface.snapshot()))
+            .toEqual({ anchor: 4, head: 1 })
+        expect(surface.setSelection(4, 1)).toBe(true)
+        expect(swappedSelection(surface.snapshot()))
+            .toEqual({ anchor: 1, head: 4 })
+
+        // A collapsed selection stays collapsed whichever end is active.
+        expect(surface.setSelection(3, 3)).toBe(true)
+        expect(swappedSelection(surface.snapshot()))
+            .toEqual({ anchor: 3, head: 3 })
     })
 })
 
