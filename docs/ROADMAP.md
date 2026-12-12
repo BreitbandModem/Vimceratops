@@ -17,14 +17,16 @@ through `apply`. The design, decisions and boundary are in
 
 ## Next up
 
-- **M4 — formalize the boundary.** The settle signal at the write-channel
-  convergence points; `SitePolicy` edit hooks re-homed as surface profiles;
-  the router's `siteKeyOnly` fallback becomes Docs' key-recipe profile.
-  Scope and rationale in
-  [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
-- **CI.** A GitHub Actions workflow for `typecheck`, unit tests and the
-  headless e2e suite. The migration built exactly the test pyramid this
-  would enforce.
+- **First CI run.** The workflow is in `.github/workflows/ci.yml` and every
+  command is locally proven; the first real run happens on the next push.
+  Watch the two preflights on run one: the runner's Firefox (needs 142+)
+  and Selenium Manager's geckodriver download — one-line fallbacks for both
+  are in the workflow comments.
+- **Vim feature parity.** The roadmap's feature list (`:` ex command line,
+  marks, macros, dot-repeat) now lands on the surface-clean engine;
+  dot-repeat in particular deserves a fresh design (see the M3d-ii removal
+  note in
+  [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md)).
 
 ## Parked — Notion, may come back around
 
