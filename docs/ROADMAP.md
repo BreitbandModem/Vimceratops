@@ -7,6 +7,24 @@ for the build and test workflow.
 
 ## Next up
 
+- **Editing surface, phases M0–M2.** The contract, `FakeSurface` and
+  capability conformance in the unit tier, then the flat driver and the Ace
+  model driver. The design, the review that produced it and the recorded
+  decisions (2026-12-12: Notion deprioritised, high redesign appetite, no
+  upstreaming) are in
+  [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
+- **CI.** A GitHub Actions workflow for `typecheck`, unit tests and the
+  headless e2e suite.
+
+## Parked — Notion, may come back around
+
+Deprioritised 2026-12-12. The surface design has checked the possible
+outcomes of this work and reserved slots for all of them (settle signal,
+`windowed` profiles, boundary-key channels, an async-capable contract), so
+the dependency runs one way: picking this back up gets easier after the
+surface lands. See decision D1 in
+[docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
+
 - **Notion measurement gate.** Run the long-page protocol against a hostile
   Notion page (virtualised blocks, tables, code blocks, side peek) with real
   key repeat. Only if it reproduces lost keys during async `dd`/`o`/`O`/put,
@@ -14,9 +32,8 @@ for the build and test workflow.
   guard.
 - **Notion `beforeinput` safety net.** A cheap guard against a leaked key
   typing into the document outside insert mode. It is independent of the
-  measurement gate and worth doing either way.
-- **CI.** A GitHub Actions workflow for `typecheck`, unit tests and the
-  headless e2e suite.
+  measurement gate and worth doing either way; it stays parked with the rest
+  of the Notion work for now.
 
 ## Editor coverage
 

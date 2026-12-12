@@ -95,6 +95,10 @@ pgrep -af '^/usr/lib/firefox/firefox --marionette --headless'
 
 ## Architecture
 
+A diagram-first walkthrough of the runtime, the build and all three test
+tiers lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The compact
+module map:
+
 `src/content.ts` is the entry point in every frame. It waits for settings,
 resolves the focused editor through `src/target.ts`, tokenises keys in
 `src/keys.ts`, matches them in `src/keymap.ts`/`src/keymaps.ts`, and dispatches
@@ -166,6 +170,9 @@ in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
 | File | Audience |
 | --- | --- |
 | [README.md](README.md) | Users: install, quick start, settings, theming |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contributors: full runtime and test architecture |
+| [docs/EDITOR_MODEL_ADAPTERS.md](docs/EDITOR_MODEL_ADAPTERS.md) | Contributors: proposal for an editor-model lane |
+| [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md) | Contributors: review of that proposal and the target surface design |
 | `DEVELOPMENT.md` | Contributors: build, test, architecture, release |
 | [COMMANDS.md](COMMANDS.md) | Users: keymap command and motion reference |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors: open work and deferred items |
