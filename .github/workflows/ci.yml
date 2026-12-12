@@ -61,8 +61,12 @@ jobs:
           firefox --version
           node -e "console.log('selenium-webdriver', require('selenium-webdriver/package.json').version)"
 
-      # Defaults are tuned for this matrix: E2E_WORKERS is half the CPUs
-      # (max 4), E2E_SHARDS is 5. Set E2E_OVERLAP=0 if runner CPU/memory
-      # pressure causes timeouts; lower E2E_WORKERS/E2E_SHARDS for first-run
-      # flake tuning. Leave unset otherwise.
+      # A standard runner has 4 cores, so the default overlap would run 5
+      # matrix shards and 2 Jest workers at once: seven headless Firefoxes.
+      # The first run showed two load-sensitive suites under that peak, so
+      # run the matrix and the remaining suites sequentially. Wall time is
+      # about the same on a saturated runner. Lower E2E_SHARDS/E2E_WORKERS
+      # further if a run still times out.
       - run: npm run test:e2e
+        env:
+          E2E_OVERLAP: "0"
