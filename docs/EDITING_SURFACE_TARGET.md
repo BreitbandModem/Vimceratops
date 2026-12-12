@@ -604,6 +604,34 @@ Two notes on ordering:
   carries most of the correctness in the fast unit tier; each landing is
   still individually gated by the full e2e matrix.
 
+### 5.1 Stage re-cut (2026-12-12, after M2)
+
+M1 and M2 landed reads on the flat and model substrates without touching a
+single DOM lane. That makes the remaining work separable, and the original
+one-block M3 ("DOM driver + all consumers") is re-cut into gated landings
+that keep each diff reviewable — same design, same gates, sharper
+boundaries:
+
+- **M3a — writes on the proven substrates.** Every remaining *flat* write
+  lane (edit, put, operator, yank, history, and the flat selection/write
+  lanes of `visual.ts`) goes through `surface.apply`, which the conformance
+  suite already specifies. Ace's writes then run on its model surface, so
+  `keyOnly` finally flips off: `aceDeleteLine`, the Ace key recipes and the
+  whole Ace `SitePolicy` retire, and the remaining ace matrix rows close.
+  No DOM lane is touched.
+- **M3b — the DOM driver, reads.** `DomSurface` wraps `dom.ts`'s block
+  model behind the lazy-snapshot contract (caret block eager — the C2
+  invariant — whole-editor projections memoised); motion/find/search's
+  contentEditable lanes re-base on it.
+- **M3c — DOM writes and visual.** The rich write cascade
+  (`deleteRichSelection`, the insert channels) moves behind `apply`;
+  `visual.ts`'s DOM lanes; `keepChangeCaret` and friends become
+  driver-internal.
+- **M4 — profiles and settle.** The remaining `SitePolicy` edit hooks move
+  into surface profiles; the mutation-based settle signal replaces
+  `settleMs`; the router drops `siteKeyOnly` (Docs alone keeps a key-recipe
+  profile).
+
 The proposal's guardrails all carry over: suites green with the lane
 disabled; no command regresses from "works" to "needs an adapter"; insert,
 IME, undo and clipboard tests unchanged; the DOM-force switch keeps
