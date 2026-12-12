@@ -33,6 +33,8 @@ Feel free to submit issues or pull requests (although I can't promise anything).
 To change behaviour, styling, per-site rules, custom keymaps or CSS, open the options page:  
 `about:addons` → Vimceratops → Preferences (`…` menu)  
 
+See [COMMANDS.md](COMMANDS.md) for the full keymap command and motion reference.
+
 ## Features and limitations
 
 | Feature | Status | Notes |
@@ -44,7 +46,7 @@ To change behaviour, styling, per-site rules, custom keymaps or CSS, open the op
 | Registers | ✅ Works | Deletes and changes fill the unnamed register; explicit yanks also copy to the system clipboard. |
 | Search | ✅ Works | `/` and `?` open a prompt in the top frame; `n` and `N` repeat. |
 | UI and theming | ✅ Works | Mode badge, keycast overlay, mode-coloured ring, custom CSS and per-site settings. |
-| Rich editors | ❔ Best Effort | Special support for Notion and Jira, editors inside iframes and shadow roots. |
+| Rich editors | ❔ Best effort | Special support for Notion and Jira, editors inside iframes and shadow roots. |
 | Google Docs | ⚠️ Accessibility mode only | The default canvas editor is not supported. |
 | Platform | ⚠️ Firefox desktop only | Firefox 142 or newer. |
 | `:` ex command line, macros, dot-repeat, marks | ❌ Not supported | Planned as future feature work. |
@@ -53,7 +55,7 @@ To change behaviour, styling, per-site rules, custom keymaps or CSS, open the op
 
 ## Running next to Tridactyl
 
-Vimceratops is explicitly designed to complement [Tridactyl](https://github.com/tridactyl/tridactyl) to extend keyboard control to text areas.  
+Vimceratops is explicitly designed to complement [Tridactyl](https://github.com/tridactyl/tridactyl) to extend keyboard control to textareas.  
 They can be installed alongside each other in Firefox, but need a small config change to not conflict.  
 (Both intercept some keys in editable fields.)  
 
@@ -77,7 +79,7 @@ Alternatively: remap the Insert-mode escape key in the Vimceratops settings.
    releases the editor and gets you back to Tridactyl normal mode.  
 4. Keep `<C-o>`, `<S-Escape>` or `<Alt-Escape>` bound as escape hatches.
 
-The two `modeindicatormodes` settings hide Tridactyl's insert/input indicator to make place for the Vimceratops insert/normal/visual badge.
+The two `modeindicatormodes` settings hide Tridactyl's insert/input indicator to make room for the Vimceratops insert/normal/visual badge.
 
 ## Google Docs (accessibility mode)
 
@@ -102,10 +104,10 @@ The badge uses inline styles, so custom rules usually need `!important`.
 
 A stylesheet can change:
 
-- the badge layout, mode colours and label text;
-- the keycast overlay's background, accent and layout;
-- the caret and other field styling through;
-- the badge position and text height with;
+- the badge layout, mode colours and label text
+- the keycast overlay's background, accent and layout
+- the caret and other field styling through
+- the badge position and text height with
 
 A minimal override looks like this:
 
