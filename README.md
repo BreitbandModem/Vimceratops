@@ -13,7 +13,7 @@ The extension is inspired by [Tridactyl ↓](#running-next-to-tridactyl), and ca
 It has the same prehistoric spirit, but is a different beast.
 
 The implementation is ongoing and far from "vim-complete".  
-It is based on best effort, and may be opinionated in parts.  
+It is based on best effort, and opinionated in parts.  
 Your mileage may vary - expect inconsistencies across different sites.  
 Feel free to submit issues or pull requests (although I can't promise anything).
 
