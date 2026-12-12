@@ -52,6 +52,15 @@ hostile fixtures and the commandline.
 a fresh headless profile, serves `tests/fixture.html`, and drives real
 WebDriver keys.
 
+**Known timing flakes.** The full matrix runs up to nine headless Firefoxes
+at once, and one suite occasionally flakes under that load (observed once:
+`editor_open_lines_page`'s nested-list case under full overlap). If a single
+suite fails on an otherwise green run, re-run it in isolation before
+investigating: `npx jest --config jest.config.e2e.cjs --runInBand <suite>`.
+The mode-wait budget is already load-proofed (15 s, `waitForMode`); the
+`E2E_OVERLAP=0` / `E2E_WORKERS` / `E2E_SHARDS` knobs in the CI workflow
+lower the pressure if a runner is slower than the dev machine.
+
 ### End-to-end suite
 
 `npm run test:e2e` builds a test-only extension (a harness page plus a
