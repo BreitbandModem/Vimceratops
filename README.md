@@ -118,87 +118,38 @@ insert/input `Escape` does not steal the key.
 
 ## Theming
 
-Open **Settings → Custom CSS (advanced)** to import a `.css` file or paste a
-stylesheet.
-The file is read once with the browser's file picker and stored in
-`browser.storage.local`; nothing is uploaded.
-Re-import it after editing the file on disk.
+The **Appearance** settings cover the common cases: badge visibility, corner
+and per-mode colours, the mode-coloured focus ring and the optional keycast
+overlay.
 
-The stylesheet is injected into every frame where Vimceratops is enabled.
-It is layered after the badge settings, so the structured controls remain the
-defaults.
-The badge uses inline styles, so use `!important` to override the properties
-it sets.
+For everything else, import a stylesheet from the options page
+(`about:addons` → Vimceratops → **Preferences** → **Custom CSS (advanced)**).
+The sheet is stored locally, injected into every enabled frame, and layered
+after the built-in appearance settings.
+The badge uses inline styles, so custom rules usually need `!important`.
+
+A stylesheet can change:
+
+- the badge layout, mode colours and label text;
+- the keycast overlay's background, accent and layout;
+- the caret and other field styling through
+  `html[data-vimceratops-field-mode]` and `--vimceratops-mode-colour`;
+- the badge position and text height with `--vimceratops-badge-inset` and
+  `--vimceratops-badge-line-height`.
+
+A minimal override looks like this:
 
 ```css
-:root {
-    /* Badge corner gap and line height. */
-    --vimceratops-badge-inset: 2px;
-    --vimceratops-badge-line-height: normal;
-}
-
-/* Badge shape, colours and label. */
-#vimceratops-mode.vimceratops-badge {
-    font-size: 13px !important;
-    border-radius: 5px !important;
-}
-
 #vimceratops-mode[data-mode="normal"] {
     background: #313244 !important;
     color: #cdd6f4 !important;
 }
-
-#vimceratops-mode .vimceratops-badge-label {
-    letter-spacing: .08em !important;
-}
-
-/* Optional: hide the badge in insert mode. */
-#vimceratops-mode[data-mode="insert"] {
-    display: none !important;
-}
-
-/* Match the caret to the active mode. */
-html[data-vimceratops-field-mode]
-    :is(input, textarea, [contenteditable]:not([contenteditable="false"])):focus {
-    caret-color: var(--vimceratops-mode-colour) !important;
-}
 ```
 
-**Badge.**
-The badge has `#vimceratops-mode`, `.vimceratops-badge`, a per-mode class such
-as `.vimceratops-mode-normal`, and a `data-mode` attribute.
-Its text is split into `.vimceratops-badge-prefix`,
-`.vimceratops-badge-label` and `.vimceratops-badge-suffix`.
-The corner gap is `--vimceratops-badge-inset` (default `2px`) and the line
-height is `--vimceratops-badge-line-height` (default `normal`).
-
-**Keycast.**
-The optional keycast overlay has `#vimceratops-keycast`,
-`.vimceratops-keycast-keys`, `.vimceratops-keycast-key` and
-`.vimceratops-keycast-action`, plus a `data-mode` attribute.
-Its background and accent can be themed with `--vimceratops-keycast-bg` and
-`--vimceratops-keycast-accent`; the accent defaults to the active mode colour.
-
-**Focus ring and field hook.**
-**Appearance → Show a mode-coloured ring on the focused field** draws the
-focused editor's outline in the active mode colour.
-Operator and char states use a dashed outline so a pending key is visible.
-The ring is independent of custom CSS and uses the same mode colours as the
-badge.
-
-While an editor is active, the extension sets
-`<html data-vimceratops-field-mode="insert|normal|visual|visualline|operator|char">`
-in the document that owns the editor, and publishes the active colour as
-`--vimceratops-mode-colour`.
-The caret rule in the example above uses those two hooks.
-The attribute and colour variable are published regardless of whether the ring
-is on, so custom CSS and external user stylesheets can rely on them.
-Content scripts run in every frame, so an editor inside an iframe publishes the
-attribute in its own document.
-
-`contrib/vimceratops.css` is a ready-to-import example adapted from a
-Tridactyl status theme: badge layout and colours, a mode-coloured caret and an
-optional label replacement.
+Start from [contrib/vimceratops.css](contrib/vimceratops.css) for a
+ready-to-import example.
+Its inline comments document the badge, keycast and field-hook selectors and
+variables, including a mode-coloured caret and an optional label replacement.
 
 ## Troubleshooting
 

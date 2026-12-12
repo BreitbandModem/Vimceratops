@@ -1,28 +1,36 @@
 /* Vimceratops theme example.
  *
- * Import this file from Settings -> Custom CSS (advanced). The built-in
- * mode-coloured ring is a normal appearance setting, so this file only shows
- * the extras a stylesheet is good at: badge styling, a caret colour and
- * label text.
+ * Import this file from the options page: about:addons -> Vimceratops ->
+ * Preferences -> Custom CSS (advanced). The file is read once and stored
+ * locally; re-import it after editing. It is injected into every enabled
+ * frame, after the built-in appearance settings.
  *
- * The badge's layout and colours are set inline by the extension, so visual
- * overrides need !important. The gap to the viewport edge and the line height
- * are the exceptions: they are driven by the variables below, which a
- * stylesheet sets directly. The custom stylesheet is layered after those
- * defaults (and after the built-in ring).
+ * The Appearance settings already cover badge visibility, corner, per-mode
+ * colours, the mode-coloured focus ring and the keycast overlay. A stylesheet
+ * is for the rest: exact badge layout, label text, extra mode colours,
+ * keycast colours and the caret.
+ *
+ * The badge is styled inline by the extension, so visual overrides need
+ * !important. The two badge variables below are the exception: set them
+ * directly. The focus ring is independent of this file; it follows the same
+ * mode colours.
  */
 
 :root {
     --vc-status-font-size: 13px;
     --vc-status-border-radius: 5px;
     --vc-status-border: 1px solid #0006;
+
     /* Corner gap and text height. These two need no !important. The defaults
        match Tridactyl's status indicator; raise the inset for a floating badge. */
     --vimceratops-badge-inset: 2px;
     --vimceratops-badge-line-height: normal;
 }
 
-/* Badge layout. */
+/* Badge layout. The badge has #vimceratops-mode, .vimceratops-badge, a
+   per-mode class such as .vimceratops-mode-normal, and a data-mode attribute.
+   Its text is split into .vimceratops-badge-prefix, .vimceratops-badge-label
+   and .vimceratops-badge-suffix, so a theme can restyle or replace the label. */
 #vimceratops-mode.vimceratops-badge {
     min-width: 62px !important;
     padding: 4px 10px !important;
@@ -35,7 +43,8 @@
     box-shadow: 0 1px 5px #0006 !important;
 }
 
-/* Per-mode colours. Delete the insert block to keep the insert badge. */
+/* Per-mode colours. data-mode is insert, normal, visual, visualline, operator
+   or char. Delete the insert block to keep the insert badge visible. */
 #vimceratops-mode[data-mode="normal"] {
     background: #313244 !important;
     color: #cdd6f4 !important;
@@ -58,8 +67,11 @@
     color: #111111 !important;
 }
 
-/* The caret takes the active mode colour. The ring already uses it, so the
-   caret and the ring agree at a glance. */
+/* The caret takes the active mode colour. While an editor is active,
+   Vimceratops sets html[data-vimceratops-field-mode="<mode>"] in the document
+   that owns the editor and publishes --vimceratops-mode-colour there.
+   The attribute and variable are available even when the built-in ring is off,
+   and an editor inside an iframe publishes them in its own document. */
 html[data-vimceratops-field-mode]
     :is(
         textarea,
@@ -77,6 +89,22 @@ html[data-vimceratops-field-mode]
     ):focus {
     caret-color: var(--vimceratops-mode-colour) !important;
 }
+
+/* Optional keycast overlay. It has #vimceratops-keycast,
+   .vimceratops-keycast-keys, .vimceratops-keycast-key and
+   .vimceratops-keycast-action, plus a data-mode attribute.
+   The background can be set on :root. The accent is set inline per mode, so
+   override it on the element with !important. Uncomment to try it. */
+/*
+:root {
+    --vimceratops-keycast-bg: #1e1e2e;
+}
+
+#vimceratops-keycast {
+    --vimceratops-keycast-accent: #89b4fa !important;
+    border-radius: 6px;
+}
+*/
 
 /* Optional label replacement. The mode label is a span, so hiding its text
    and adding ::before keeps the prefix/suffix untouched. */
