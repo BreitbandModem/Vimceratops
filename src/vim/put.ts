@@ -91,7 +91,11 @@ function insertText(e: HTMLElement, text: string): boolean | Promise<boolean> {
  * to anchor on - the only line, the whole editor selected, or a page
  * that re-rendered the surroundings - the first unit itself becomes
  * the register's first line and the rest each open a line below it,
- * so the register is never dropped after the deletion. */
+ * so the register is never dropped after the deletion.
+ *
+ * Recorded deferral (§5.1): a unit recipe built on openLine's native key
+ * channel, shared with visual mode's linewise put. Not the generic insert
+ * cascade. */
 export async function putOverUnits(
     e: HTMLElement,
     text: string,
@@ -218,6 +222,11 @@ export async function waitForEdit(
     return e.innerHTML !== html
 }
 
+/** o/O. A recorded deferral (EDITING_SURFACE_TARGET §5.1): this is a
+ * page-native key recipe (site hook, boundary placement, page turns, the
+ * page's own Enter/Shift+Enter, waitForEdit), not a selection-then-edit
+ * cascade. `apply({text: "\\n"})` would be a different channel and would
+ * break Notion/list semantics. Left byte-identical on purpose. */
 function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
     if (!e) return false
     if (e.isContentEditable) {
@@ -384,6 +393,10 @@ export const open_below = (e: HTMLElement) => openLine(e, false)
 /** Open a new logical line above the current line and enter insert mode. */
 export const open_above = (e: HTMLElement) => openLine(e, true)
 
+/** Linewise put over a rich editor: delete the units page-first, then paste
+ * each register line through openLine + insertText. A recorded deferral
+ * (§5.1): the open-line channel above is a page-native key recipe, so this is
+ * a unit recipe rather than the generic apply cascade. */
 async function putRichLinewise(e: HTMLElement, text: string, before: boolean): Promise<boolean> {
     const lines = text.replace(/\n$/, "").split("\n")
     if (!await openLine(e, before)) return false
@@ -401,11 +414,32 @@ async function putRichLinewise(e: HTMLElement, text: string, before: boolean): P
 function put(e: HTMLElement, text?: string, linewise = false, before = false): boolean | Promise<boolean> {
     if (!e || text === undefined) return false
     if (e.isContentEditable) {
+        // Linewise put is a page-native key recipe (openLine's Enter/soft
+        // break per line), not the selection-then-insert cascade. Recorded
+        // deferral (EDITING_SURFACE_TARGET §5.1); stays module-side.
         if (linewise) return putRichLinewise(e, text, before)
-        const selection = e.ownerDocument.getSelection()
-        if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
-        selection.collapse(selection.focusNode, selection.focusOffset)
-        return insertText(e, text)
+        const surface = surfaceFor(e)
+        if (!surface) {
+            // A contenteditable whose block model cannot read the caret keeps
+            // the pre-surface channel: collapse at the focus and insert.
+            const selection = e.ownerDocument.getSelection()
+            if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
+            selection.collapse(selection.focusNode, selection.focusOffset)
+            return insertText(e, text)
+        }
+        // Charwise p/P is the insert cascade: p and P both insert at the
+        // caret (a browser caret is an insertion point, not Vim's block
+        // caret), with the caret after the pasted text.
+        const caret = surface.snapshot().selection.head
+        const result = surface.apply({
+            from: caret,
+            to: caret,
+            text,
+            select: { anchor: caret + text.length },
+            label: "p",
+        })
+        if (!result.applied) return false
+        return result.settled ? result.settled.then(() => true) : true
     }
     const surface = surfaceFor(e)
     if (siteKeyOnly(e) && !surface) {

@@ -3,32 +3,40 @@
 
 import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
 import type { Register } from "../state"
-import { Snapshot } from "./surface/contract"
+import { ApplyResult, Snapshot } from "./surface/contract"
 import { surfaceFor } from "./surface/resolver"
 import { inputCaret } from "./caret"
 import { lineBounds } from "./text"
 import {
     blockBoundary,
-    blockCaret,
     blockIsEmpty,
-    blockPointToDom,
     caretLine,
     clearEmptyInlineMarks,
     deleteRichSelection,
     deletionOutcome,
     editorBlocks,
     firstEditorBlock,
-    isPlaceholderText,
     lastEditorBlock,
     lineContentEnd,
     lineContentStart,
     lineUnitFor,
-    lineWiseEnd,
-    lineWiseStart,
     unitContentEnd,
 } from "./dom"
 import { siteDeleteLine, siteKeyOnly } from "./sites"
-import { keepChangeCaret } from "./visual"
+
+/** Turn a driver result into the lane's register shape: a synchronous
+ * register when the cascade was synchronous, the settled promise chained to
+ * the register when it was not. The old DOM lanes used `deletionOutcome` for
+ * exactly this sync-or-promise wrapping. */
+function applyRegister(
+    result: ApplyResult,
+    text: string,
+    linewise: boolean,
+): Register | false | Promise<Register | false> {
+    if (!result.applied) return false
+    const register = { text, linewise }
+    return result.settled ? result.settled.then(() => register) : register
+}
 
 /** The range `dd` removes over a snapshot, plus the linewise register text
  * computed from the pre-edit text. The caret's line and its newline go
@@ -78,35 +86,26 @@ export function delete_under_caret(
     if (!e) return false
     const repeat = Math.max(1, Math.min(count || 1, 1000))
     if (e.isContentEditable) {
-        const selection = e.ownerDocument.getSelection()
-        if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
-        const model = blockCaret(e)
-        if (!model) return false
-        const [, lineEnd] = lineBounds(model.text, model.textOffset)
-        if (model.textOffset >= lineEnd) return false
-        const end = Math.min(model.textOffset + repeat, lineEnd)
-        const [endNode, endOffset] = blockPointToDom(model.block, end)
-        if (!endNode || !e.contains(endNode)) return false
-        selection.setBaseAndExtent(
-            model.focusNode, model.focusOffset, endNode, endOffset)
-        if (selection.isCollapsed) return false
-        if (repeat === 1 && isPlaceholderText(selection.focusNode as Text) &&
-            selection.toString() === selection.focusNode.textContent) {
-            selection.collapse(selection.anchorNode, selection.anchorOffset)
-            return false
-        }
-        const point = { block: model.block, offset: model.textOffset }
-        const preferred = selection.anchorNode
-            ? { node: selection.anchorNode, offset: selection.anchorOffset }
-            : undefined
-        const text = model.text.slice(model.textOffset, end)
-        // Page-first like every other rich deletion: Slate only follows
-        // beforeinput, ProseMirror usually handles the Backspace, and the
-        // native execCommand remains the final fallback.
-        const deletion = deleteRichSelection(e,
-            () => e.ownerDocument.execCommand("insertText", false, ""))
-        keepChangeCaret(e, point, deletion, preferred)
-        return deletionOutcome(text, false, deletion)
+        // The rich cascade behind the contract: the line's block-local text
+        // gives the register and the range, mapped to whole-editor offsets.
+        // The block model already declines a caret at the line end (including
+        // an editor placeholder line), so no selection-shape guard is needed.
+        const surface = surfaceFor(e)
+        if (!surface) return false
+        const block = surface.snapshot().caretBlock
+        const [, lineEnd] = lineBounds(block.text, block.caret)
+        if (block.caret >= lineEnd) return false
+        const end = Math.min(block.caret + repeat, lineEnd)
+        const text = block.text.slice(block.caret, end)
+        const from = block.from + block.caret
+        const result = surface.apply({
+            from,
+            to: block.from + end,
+            text: "",
+            select: { anchor: from },
+            label: "x",
+        })
+        return applyRegister(result, text, false)
     }
     const surface = surfaceFor(e)
     if (siteKeyOnly(e) && !surface) {
@@ -143,21 +142,21 @@ export function delete_under_caret(
 export function delete_to_line_end(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
-        const selection = e.ownerDocument.getSelection()
-        if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
-        const model = blockCaret(e)
-        if (!model) return false
-        const [, lineEnd] = lineBounds(model.text, model.textOffset)
-        if (model.textOffset >= lineEnd) return false
-        const [node, offset] = blockPointToDom(model.block, lineEnd)
-        if (!node || !e.contains(node)) return false
-        selection.setBaseAndExtent(model.focusNode, model.focusOffset, node, offset)
-        const point = { block: model.block, offset: model.textOffset }
-        const text = model.text.slice(model.textOffset, lineEnd)
-        const deletion = deleteRichSelection(e,
-            () => e.ownerDocument.execCommand("insertText", false, ""))
-        keepChangeCaret(e, point, deletion)
-        return deletionOutcome(text, false, deletion)
+        const surface = surfaceFor(e)
+        if (!surface) return false
+        const block = surface.snapshot().caretBlock
+        const [, lineEnd] = lineBounds(block.text, block.caret)
+        if (block.caret >= lineEnd) return false
+        const text = block.text.slice(block.caret, lineEnd)
+        const from = block.from + block.caret
+        const result = surface.apply({
+            from,
+            to: block.from + lineEnd,
+            text: "",
+            select: { anchor: from },
+            label: "D",
+        })
+        return applyRegister(result, text, false)
     }
     const surface = surfaceFor(e)
     if (siteKeyOnly(e) && !surface) {
@@ -192,29 +191,40 @@ export function delete_to_line_end(e: HTMLElement): Register | false | Promise<R
 export function delete_line(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
+        const surface = surfaceFor(e)
+        if (!surface) return false
+        const caretBlock = surface.snapshot().caretBlock
+        const caret = caretBlock.caret
+        const lineStart = caretBlock.text.lastIndexOf("\n", caret - 1) + 1
+        const newline = caretBlock.text.indexOf("\n", caret)
+        const lineEnd = newline < 0 ? caretBlock.text.length : newline
+        const firstInBlock = lineStart === 0
+        const lastInBlock = lineEnd === caretBlock.text.length
+        // A line inside a block is deleted on its own, including the hard
+        // break that belongs to it. Only a whole block keeps the page's
+        // block-level delete channel and the structural range below.
+        if (!(firstInBlock && lastInBlock)) {
+            const text = caretBlock.text.slice(lineStart, lineEnd) + "\n"
+            const from = caretBlock.from +
+                (lastInBlock ? lineStart - 1 : lineStart)
+            const to = lastInBlock
+                ? caretBlock.from + lineEnd
+                : caretBlock.from + lineEnd + 1
+            const result = surface.apply({
+                from,
+                to,
+                text: "",
+                select: { anchor: from },
+                kind: "linewise",
+                label: "dd",
+            })
+            return applyRegister(result, text, true)
+        }
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
         const line = caretLine(e)
         if (!line) return false
         const text = line.text + "\n"
-        // A line inside a block is deleted on its own, including the hard
-        // break that belongs to it. Only a whole block keeps the page's
-        // block-level delete channel.
-        if (!line.wholeBlock) {
-            const [startNode, startOffset] = lineWiseStart(line)
-            const [endNode, endOffset] = lineWiseEnd(line)
-            if (!startNode || !endNode ||
-                !e.contains(startNode) || !e.contains(endNode)) return false
-            selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
-            const point = {
-                block: line.block,
-                offset: line.firstInBlock ? line.start : line.start - 1,
-            }
-            const deletion = deleteRichSelection(e,
-                () => e.ownerDocument.execCommand("delete"))
-            keepChangeCaret(e, point, deletion)
-            return deletionOutcome(text, true, deletion)
-        }
         // Block editors delete the whole unit with their own Backspace after
         // it has been cleared; a plain DOM deletion would leave an empty block.
         const siteDeletion = siteDeleteLine(e)
@@ -359,18 +369,35 @@ export function change_line(e: HTMLElement): Register | false {
         // editable block; selecting the block's children is how their own
         // delete channel removes a whole token.
         selection.selectAllChildren(line.block)
-    } else if (line.wholeBlock) {
-        // Select the block's text, not the block element: model-owned
-        // editors can turn an element-level selection into an extra empty
-        // paragraph, leaving two blank lines where cc should leave one.
-        const [startNode, startOffset] = lineContentStart(line)
-        const [endNode, endOffset] = lineContentEnd(line)
-        if (!startNode || !endNode ||
-            !e.contains(startNode) || !e.contains(endNode)) return false
-        selection.setBaseAndExtent(startNode, startOffset, endNode, endOffset)
     } else {
-        // Keep the hard break that ends the line: cc leaves an empty line
-        // for the replacement text, not a merged neighbour.
+        // Generic content clear. Land it through the surface when the
+        // surface's caret block is this line's block: the global offsets
+        // reproduce the lane's text-level selection exactly (the line's
+        // content only, keeping the block and the hard break that ends it).
+        // `kind: "block"` keeps the direct native clear synchronous, because
+        // insert mode starts on cc's result.
+        const surface = surfaceFor(e)
+        const snap = surface?.snapshot()
+        if (surface && snap && snap.caretBlock.id === line.block) {
+            const from = snap.caretBlock.from + line.start
+            const to = snap.caretBlock.from + line.end
+            const result = surface.apply({
+                from,
+                to,
+                text: "",
+                select: { anchor: from },
+                kind: "block",
+                label: "cc",
+            })
+            if (!result.applied) return false
+            clearEmptyInlineMarks(line.block, selection)
+            return { text, linewise: true }
+        }
+        // Selection-shape fallback (no surface, or a caret block the surface
+        // did not resolve). Selecting the block's text, not the block
+        // element, keeps model-owned editors from adding an empty paragraph;
+        // a soft line keeps the hard break that ends it so the replacement
+        // text stays on its own line.
         const [startNode, startOffset] = lineContentStart(line)
         const [endNode, endOffset] = lineContentEnd(line)
         if (!startNode || !endNode ||

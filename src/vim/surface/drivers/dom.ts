@@ -24,15 +24,33 @@
  * consulting the surface, so outside-selection behaviour stays byte-
  * identical. The surface never pretends an unmappable end is a real position.
  *
- * Writes are deliberately not implemented here. `apply` reports
- * `unsupported` and `transaction` is a pass-through. `undo`/`redo` delegate
- * to the page's native command solely because the untouched history lane
- * still resolves a contenteditable through this surface; that is exactly the
- * `execCommand` fallback it used before the driver existed, so the lane stays
- * byte-identical. M3c moves the rich write cascade behind these methods and
- * the write conformance suite. This is an honest temporary stance, not a
- * silent no-op: the harness split keeps DomSurface out of the write tier
- * until then.
+ * `apply` is the rich write cascade, unchanged from the DOM lanes it
+ * replaces: deletes select the plan range and run `deleteRichSelection`'s
+ * page-first channels (synthetic Backspace -> `beforeinput` -> the native
+ * command), inserts run `siteInsertText` -> `execCommand("insertText")` ->
+ * the accessibility `beforeinput`+DataTransfer channel. A cascade that
+ * returns a promise is reported as `settled`, so the engine awaits it exactly
+ * as the lanes did through `deletionOutcome`'s sync-or-promise wrapping.
+ * `keepChangeCaret`'s post-edit caret shaping is internal here: after an
+ * asynchronous delete the range start is restored only when the page left the
+ * caret elsewhere, preferring the text node the range started in.
+ *
+ * `plan.kind` is the per-lane native fallback hint. `linewise` (dd's
+ * hard-break line delete) falls back to `execCommand("delete")`; the default
+ * replace channel (x, D) falls back to `execCommand("insertText", "", false)`.
+ * `block` is the change-line (cc) channel: the lane's own direct native
+ * content clear, kept synchronous so the insert-mode handoff after `cc` does
+ * not race an asynchronous cascade. dd's whole-block branch stays module-side
+ * because its range is a DOM-structural selection shape (block boundaries,
+ * unit content end, placeholder handling), not a plain offset range.
+ *
+ * `undo`/`redo` stay the honest terminal passthrough: the driver owns no undo
+ * ledger or grouping, so `history` remains `"none"`. `transaction` is a
+ * pass-through for the same reason (each native cascade edit is one undo step
+ * under the browser).
+ *
+ * The write conformance suite gates `apply`; its history group is skipped
+ * because this driver delegates history to the page (`history: "none"`).
  *
  * The block-local motion lanes (`vim_motion`, `moveWordStart`, find's
  * operator range) stay on their native BlockPoint channels by the M3b
@@ -59,10 +77,13 @@ import {
     EditorText,
     blockCaret,
     blockPointToDom,
+    deleteRichSelection,
+    dispatchSyntheticInsert,
     editorText,
     globalOffset,
     globalPointToDom,
 } from "../../dom"
+import { siteInsertText, siteSettleMs } from "../../sites"
 import { revealRange } from "../../reveal"
 import { lineSpans } from "../textspans"
 
@@ -84,8 +105,11 @@ const domCapabilities: SurfaceCapabilities = {
     // Virtualisation is profile knowledge (M4): the driver cannot tell a
     // complete block set from a window the page chose to render.
     windowed: false,
-    // Until M3c the rich write cascade still runs in the modules; this
-    // driver neither writes nor owns undo.
+    // `apply` now writes through the page's native editing commands, but the
+    // browser still owns the undo stack: the driver keeps no ledger and
+    // `undo`/`redo` remain the terminal passthrough. So no execCommand
+    // *history* channel is declared (flat owns one because it records and
+    // replays a ledger).
     history: "none",
     selectionDirection: true,
     units: true,
@@ -107,6 +131,31 @@ function safeEditorText(e: HTMLElement): EditorText | null {
     } catch (_) {
         return null
     }
+}
+
+function isThenable(value: unknown): value is Promise<unknown> {
+    return !!value && typeof (value as { then?: unknown }).then === "function"
+}
+
+/** The insert cascade the DOM lanes used, driver-internal: a site hook first,
+ * then the browser's own command, then the accessibility DataTransfer path
+ * for editors that only follow `beforeinput`. Returns a promise when either
+ * async channel is involved. */
+function insertCascade(e: HTMLElement, text: string): boolean | Promise<boolean> {
+    const site = siteInsertText(e, text)
+    if (site !== null) return site
+    try {
+        if (e.ownerDocument.execCommand("insertText", false, text)) return true
+    } catch (_) {
+        // Fall through to the accessibility channel.
+    }
+    if (e.isContentEditable && text) return dispatchSyntheticInsert(e, text)
+    return false
+}
+
+interface DomPoint {
+    node: Node
+    offset: number
 }
 
 class DomSnapshot implements Snapshot {
@@ -271,6 +320,7 @@ export class DomSurface implements EditingSurface {
     private versionValue = 0
     private focusedValue = false
     private readonly revealLog: Offset[] = []
+    private readonly applyLabelLog: string[] = []
     private readonly computeCounts: ComputeCounts = {
         text: 0,
         lines: 0,
@@ -299,10 +349,206 @@ export class DomSurface implements EditingSurface {
         )
     }
 
-    /** Reads and writes land through the block model; the rich cascade is
-     * M3c. Declining here is the honest answer, not a silent no-op. */
-    apply(_plan: EditPlan, _expect?: number): ApplyResult {
-        return { applied: false, reason: "unsupported" }
+    /** One engine edit through the page's own channels. The plan range is
+     * mapped over the memoised whole-editor projection, then:
+     * - `text === ""` deletes through `deleteRichSelection` (page-first
+     *   Backspace -> beforeinput -> native), with the native fallback chosen
+     *   by `plan.kind`;
+     * - `kind === "block"` clears the selected content with the lane's
+     *   direct native command, synchronously (cc's insert-mode handoff);
+     * - otherwise the insert cascade runs over the selected range.
+     * The `select` from the plan lands after the edit, carrying
+     * `keepChangeCaret`'s rules for an asynchronous delete. */
+    apply(plan: EditPlan, expect?: number): ApplyResult {
+        if (expect !== undefined && expect !== this.versionValue) {
+            return { applied: false, reason: "stale" }
+        }
+        const global = safeEditorText(this.element)
+        if (!global) return { applied: false, reason: "unsupported" }
+        const length = global.text.length
+        if (!(plan.from >= 0 && plan.from <= plan.to && plan.to <= length)) {
+            return { applied: false, reason: "rejected" }
+        }
+        const select = plan.select ?? { anchor: plan.from }
+        const head = select.head ?? select.anchor
+        const newLength = length - (plan.to - plan.from) + plan.text.length
+        if (
+            !(
+                select.anchor >= 0 &&
+                select.anchor <= newLength &&
+                head >= 0 &&
+                head <= newLength
+            )
+        ) {
+            return { applied: false, reason: "rejected" }
+        }
+
+        let start: [Node, number]
+        let end: [Node, number]
+        try {
+            start = globalPointToDom(global, plan.from)
+            end = globalPointToDom(global, plan.to)
+        } catch (_) {
+            return { applied: false, reason: "rejected" }
+        }
+        const [startNode, startOffset] = start
+        const [endNode, endOffset] = end
+        if (
+            !startNode ||
+            !endNode ||
+            !this.element.contains(startNode) ||
+            !this.element.contains(endNode)
+        )
+            return { applied: false, reason: "rejected" }
+        const selection = this.element.ownerDocument.getSelection()
+        if (!selection) return { applied: false, reason: "rejected" }
+        try {
+            selection.setBaseAndExtent(
+                startNode,
+                startOffset,
+                endNode,
+                endOffset,
+            )
+        } catch (_) {
+            return { applied: false, reason: "rejected" }
+        }
+
+        // The text node the change starts in: keepChangeCaret prefers it when
+        // it restores the caret, because a block offset can be ambiguous at
+        // an inline boundary.
+        const preferred: DomPoint = { node: startNode, offset: startOffset }
+
+        if (plan.text === "") {
+            if (plan.kind === "block") {
+                // cc clears the line's content with the lane's own direct
+                // native command. It stays synchronous: insert mode starts on
+                // the command's result, and an async cascade would race the
+                // replacement text (operator's cc path is M3d).
+                let done = false
+                try {
+                    done = this.element.ownerDocument.execCommand(
+                        "insertText",
+                        false,
+                        "",
+                    )
+                } catch (_) {
+                    done = false
+                }
+                if (!done) return { applied: false, reason: "rejected" }
+                this.versionValue++
+                this.applyLabelLog.push(plan.label ?? "")
+                this.setSelection(select.anchor, head)
+                return { applied: true, version: this.versionValue }
+            }
+            const deletion = deleteRichSelection(
+                this.element,
+                () => this.nativeDelete(plan.kind),
+                siteSettleMs(this.element),
+            )
+            const settled = deletion.then(() => new Promise<void>((resolve) => {
+                // keepChangeCaret waited one task for the page to re-render,
+                // then restored only if the page left the caret elsewhere.
+                // The wait is part of `settled`, so the engine and tests see
+                // the final caret and no timer outlives the cascade.
+                setTimeout(() => {
+                    this.restoreSelection(select, preferred)
+                    resolve()
+                }, 0)
+            }))
+            this.versionValue++
+            this.applyLabelLog.push(plan.label ?? "")
+            return { applied: true, version: this.versionValue, settled }
+        }
+
+        let insertion: boolean | Promise<boolean>
+        try {
+            insertion = insertCascade(this.element, plan.text)
+        } catch (_) {
+            return { applied: false, reason: "rejected" }
+        }
+        if (isThenable(insertion)) {
+            this.versionValue++
+            this.applyLabelLog.push(plan.label ?? "")
+            const settled = insertion.then(() => {
+                this.setSelection(select.anchor, head)
+            })
+            return { applied: true, version: this.versionValue, settled }
+        }
+        if (!insertion) return { applied: false, reason: "rejected" }
+        this.versionValue++
+        this.applyLabelLog.push(plan.label ?? "")
+        this.setSelection(select.anchor, head)
+        return { applied: true, version: this.versionValue }
+    }
+
+    /** The native fallback for a rich delete. `linewise` is dd's hard-break
+     * line: its lane fell back to the browser's delete command, not to an
+     * empty insert. Every other offset-range delete uses the empty insert the
+     * x/D lanes used. */
+    private nativeDelete(kind: EditPlan["kind"]): boolean {
+        try {
+            if (kind === "linewise")
+                return this.element.ownerDocument.execCommand("delete")
+            return this.element.ownerDocument.execCommand("insertText", false, "")
+        } catch (_) {
+            return false
+        }
+    }
+
+    /** keepChangeCaret, driver-internal: put a collapsed caret back at the
+     * change start only when the page left it elsewhere. A non-collapsed
+     * select is always written. The preferred text node wins while it is
+     * still connected, exactly as the visual lane's helper did - it is
+     * checked before the "already at this block offset" shortcut because the
+     * page may have landed on a different node at the same offset. */
+    private restoreSelection(
+        select: { anchor: Offset; head?: Offset },
+        preferred?: DomPoint,
+    ): void {
+        if (!this.element.isConnected) return
+        const head = select.head ?? select.anchor
+        const global = safeEditorText(this.element)
+        if (!global) return
+        if (head !== select.anchor) {
+            this.setSelection(select.anchor, head)
+            return
+        }
+        if (
+            preferred &&
+            preferred.node.isConnected &&
+            preferred.node.nodeType === Node.TEXT_NODE &&
+            this.element.contains(preferred.node)
+        ) {
+            const node = preferred.node as Text
+            const offset = Math.max(
+                0,
+                Math.min(preferred.offset, node.length),
+            )
+            const selection = this.element.ownerDocument.getSelection()
+            selection?.setBaseAndExtent(node, offset, node, offset)
+            return
+        }
+        let caret: BlockCaretModel | null = null
+        try {
+            caret = blockCaret(this.element)
+        } catch (_) {
+            caret = null
+        }
+        if (caret) {
+            let mapped: number | null = null
+            try {
+                mapped = globalOffset(
+                    this.element,
+                    global,
+                    caret.focusNode,
+                    caret.focusOffset,
+                )
+            } catch (_) {
+                mapped = null
+            }
+            if (mapped === select.anchor) return
+        }
+        this.setSelection(select.anchor, head)
     }
 
     setSelection(anchor: Offset, head?: Offset): boolean {
@@ -382,12 +628,9 @@ export class DomSurface implements EditingSurface {
     }
 
     undo(): boolean {
-        // M3c owns the rich write cascade. Until it lands, the untouched
-        // history lane still resolves a contenteditable through this surface
-        // (the resolver now serves the DOM substrate), so the terminal step
-        // is the browser's own command - byte-identical to the execCommand
-        // call that lane made directly before this driver existed. The driver
-        // still owns no history semantics and reports `history: "none"`.
+        // The browser owns the undo stack. The driver keeps no ledger and
+        // declares `history: "none"`; the terminal step is the native command
+        // the untouched history lane used before this driver existed.
         try {
             return this.element.ownerDocument.execCommand("undo")
         } catch (_) {
@@ -403,8 +646,9 @@ export class DomSurface implements EditingSurface {
         }
     }
 
-    /** Pass-through until M3c: no grouping can be honest before `apply`
-     * implements the cascade. */
+    /** No grouping: each native cascade edit is one browser undo step, as on
+     * the flat substrate. The migrated lanes use no grouping mechanism today
+     * (counted `dd`/`3p` still go through the visual/multi-line machinery). */
     transaction<T>(_label: string, fn: () => T): T {
         return fn()
     }
@@ -443,8 +687,8 @@ export function domSurfaceFor(
 }
 
 /** Test-only instrumentation for DomSurface, shaped like the other probes.
- * Writes are only "external mutation": the driver has no apply channel until
- * M3c. */
+ * The driver owns no undo ledger, so `undoSteps` stays zero; apply labels are
+ * recorded for the write conformance's label check. */
 export class DomSurfaceProbe {
     constructor(private readonly surface: DomSurface) {}
 
@@ -488,7 +732,7 @@ export class DomSurfaceProbe {
     }
 
     applyLabels(): string[] {
-        return []
+        return [...this.state().applyLabelLog]
     }
 
     computeCounts(): ComputeCounts {
@@ -507,5 +751,6 @@ interface DomSurfaceState {
     versionValue: number
     focusedValue: boolean
     revealLog: Offset[]
+    applyLabelLog: string[]
     computeCounts: ComputeCounts
 }
