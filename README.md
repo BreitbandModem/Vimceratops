@@ -11,8 +11,9 @@ to inputs, textareas and rich editable fields. Press `Escape` in a field to
 enter normal mode, then use Vim motions, operators, visual selections and
 search without leaving the page.
 
-It is a nod to Tridactyl: Tridactyl is named after a pterosaur, Vimceratops is
-a horned dinosaur. Same prehistoric spirit, different beast.
+It is a nod to [Tridactyl](https://github.com/tridactyl/tridactyl): Tridactyl is
+named after a pterosaur, Vimceratops is a horned dinosaur. Same prehistoric
+spirit, different beast.
 
 **Install from [addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/vimceratops).**
 Firefox for desktop 142 or newer is required.
@@ -32,38 +33,25 @@ The badge shows the current mode and any pending keys. Optional keycast shows
 the keys you press and the action they run. Both are controlled from the
 options page.
 
-## What works
+## Features and limitations
 
-- Insert and normal modes in inputs, textareas and `contenteditable` fields.
-- Motions, counts, `f`/`t` find-char, paragraphs, brackets, `gg`/`G` and
-  line/document bounds.
-- Operators (`d`, `c`, `y`), text objects, `x`, `D`, `dd`, `o`/`O`, `p`/`P`,
-  undo and redo.
-- Visual and visual-line modes, including mouse selections and extending a
-  selection with `Shift` and arrow/Home/End/PageUp/PageDown.
-- Vim-style registers: deletes and changes fill the unnamed register, and
-  explicit yanks also copy to the system clipboard.
-- The Notion site policy, the Jira policy and Google Docs in accessibility
-  mode. Editors inside iframes and shadow roots are supported.
-- `/` and `?` open a prompt in the top frame even when the editor is in a
-  hidden or cross-origin iframe.
-- A mode badge, an optional keycast overlay, a mode-coloured focus ring, a
-  custom stylesheet and per-site settings.
-- `<html data-vimceratops-field-mode="…">` and a `--vimceratops-mode-colour`
-  variable in the frame that owns the editor, for custom CSS.
-
-## Known limitations
-
-- There is no `:` ex command line, macro recording, dot-repeat or marks.
-- Google Docs' default canvas editor is not supported; use the accessibility
-  editor described below.
-- The extension is Firefox for desktop only.
-- Settings are stored locally and are not synced between profiles. There is
-  no import/export UI yet.
-- The unnamed register is the source of truth for `p`/`P`; there is no system
-  clipboard read.
-- Password boxes and payment-card fields are left alone by default. You can
-  opt in on the options page.
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Insert and normal modes | ✅ Works | Inputs, textareas and `contenteditable` fields. |
+| Motions and counts | ✅ Works | `h`/`j`/`k`/`l`, `w`/`b`, `0`/`^`/`$`, `gg`/`G`, `f`/`t`, paragraphs, brackets and counts. |
+| Operators and edits | ✅ Works | `d`/`c`/`y`, text objects, `x`, `D`, `dd`, `o`/`O`, `p`/`P`, undo and redo. |
+| Visual modes | ✅ Works | Visual and visual-line modes, mouse selections and `Shift`-extended selections. |
+| Registers | ✅ Works | Deletes and changes fill the unnamed register; explicit yanks also copy to the system clipboard. |
+| Rich editors | ✅ Works | Notion and Jira policies; editors inside iframes and shadow roots. |
+| Search | ✅ Works | `/` and `?` open a prompt in the top frame; `n` and `N` repeat. |
+| UI and theming | ✅ Works | Mode badge, keycast overlay, mode-coloured ring, custom CSS and per-site settings. |
+| CSS hooks | ✅ Works | `data-vimceratops-field-mode` and `--vimceratops-mode-colour` are exposed while editing. |
+| Google Docs | ⚠️ Accessibility mode only | The default canvas editor is not supported. |
+| Password and payment fields | ⚠️ Opt-in | Excluded by default; enable them on the options page. |
+| Platform | ⚠️ Firefox desktop only | Firefox 142 or newer. |
+| `:` ex command line, macros, dot-repeat, marks | ❌ Not supported | Planned as future feature work. |
+| System clipboard read | ❌ Not supported | The unnamed register is the source of truth for `p`/`P`. |
+| Settings sync and import/export | ❌ Not available | Settings are stored locally; there is no sync or import/export UI yet. |
 
 ## Running next to Tridactyl
 
