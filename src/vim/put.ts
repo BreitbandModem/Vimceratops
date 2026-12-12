@@ -22,6 +22,7 @@ import {
     lineContentStart,
     previousLineBlock,
     unitContentEnd,
+    waitForEditorChange,
 } from "./dom"
 import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteKeyOnly, siteOpenLine, siteSettleMs } from "./sites"
 
@@ -202,8 +203,9 @@ function openedLine(caret: EditorLineCaret, before: boolean): boolean {
 
 /** Wait for the page to render the effect of a synthetic edit. A canceling
  * handler may commit on a later task; a site with a settle window (Notion)
- * gets that long to mutate the DOM. Other pages keep the original one- or
- * two-page-turn check so plain contenteditables never wait. */
+ * resolves on the page's first DOM mutation, with that window as the
+ * timeout guard. Other pages keep the original one- or two-page-turn check
+ * so plain contenteditables never wait or arm an observer. */
 export async function waitForEdit(
     e: HTMLElement,
     html: string,
@@ -212,9 +214,9 @@ export async function waitForEdit(
 ): Promise<boolean> {
     const pageTurn = () => new Promise<void>(resolve => setTimeout(resolve, 0))
     if (cancelled && settleMs > 0) {
-        const deadline = Date.now() + settleMs
-        while (e.innerHTML === html && Date.now() < deadline)
-            await new Promise<void>(resolve => setTimeout(resolve, 4))
+        // The settle window is a signal now. The verdict below is still the
+        // state check the polling loop ended with.
+        await waitForEditorChange(e, html, settleMs)
         return e.innerHTML !== html
     }
     await pageTurn()

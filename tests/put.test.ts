@@ -5,6 +5,7 @@ import {
     put_before,
     putOverUnits,
     selectUnitContent,
+    waitForEdit,
 } from "../src/vim/put"
 import {
     caretAt,
@@ -279,5 +280,97 @@ describe("rich editors", () => {
             putOverUnits(editor, "X\n", paragraph, paragraph),
         ).resolves.toBe(true)
         expect(paragraph.textContent).toBe("X")
+    })
+})
+
+describe("waitForEdit settle signal", () => {
+    test("resolves on the page's first mutation, inside the guard", async () => {
+        const editor = rich("<p>one</p>")
+        const html = editor.innerHTML
+        setTimeout(() => {
+            editor.innerHTML = "<p>done</p>"
+        }, 15)
+        const started = Date.now()
+        await expect(waitForEdit(editor, html, true, 1000)).resolves.toBe(true)
+        expect(Date.now() - started).toBeLessThan(500)
+        expect(editor.innerHTML).toBe("<p>done</p>")
+    })
+
+    test("an unchanged page resolves at the deadline with the polling verdict", async () => {
+        const editor = rich("<p>one</p>")
+        const html = editor.innerHTML
+        const started = Date.now()
+        await expect(waitForEdit(editor, html, true, 40)).resolves.toBe(false)
+        expect(Date.now() - started).toBeGreaterThanOrEqual(30)
+        expect(editor.innerHTML).toBe(html)
+    })
+
+    test("a descendant decorator change is an innerHTML change, as polling saw it", async () => {
+        const editor = rich("<p><strong>one</strong></p>")
+        const html = editor.innerHTML
+        setTimeout(() => {
+            editor.querySelector("strong").setAttribute("data-decorator", "on")
+        }, 10)
+        const started = Date.now()
+        await expect(waitForEdit(editor, html, true, 1000)).resolves.toBe(true)
+        expect(Date.now() - started).toBeLessThan(500)
+        expect(editor.innerHTML).toContain('data-decorator="on"')
+    })
+
+    test("a mutation that reverts fires the signal but keeps the unchanged verdict", async () => {
+        const editor = rich("<p>one</p>")
+        const html = editor.innerHTML
+        setTimeout(() => {
+            editor.innerHTML = "<p>reverted</p>"
+            editor.innerHTML = html
+        }, 10)
+        const started = Date.now()
+        // Recorded divergence: polling would have waited out the guard for a
+        // difference that survived; the signal ends the wait on the handler's
+        // mutation, and the state check keeps the verdict false.
+        await expect(waitForEdit(editor, html, true, 500)).resolves.toBe(false)
+        expect(Date.now() - started).toBeLessThan(200)
+        expect(editor.innerHTML).toBe(html)
+    })
+
+    test("settleMs 0 keeps the page-turn check and arms no observer", async () => {
+        const editor = rich("<p>one</p>")
+        const html = editor.innerHTML
+        const Original = globalThis.MutationObserver
+        const observer = jest.fn(() => {
+            throw new Error("settleMs 0 must not arm an observer")
+        })
+        Object.defineProperty(globalThis, "MutationObserver", {
+            configurable: true,
+            writable: true,
+            value: observer,
+        })
+        let late = false
+        const timer = setTimeout(() => {
+            late = true
+            editor.innerHTML = "<p>late</p>"
+        }, 200)
+        try {
+            // Cancelled with no mutation: the original two page turns, then
+            // false. The late commit is outside that window and not awaited.
+            await expect(waitForEdit(editor, html, true, 0)).resolves.toBe(false)
+            expect(late).toBe(false)
+            expect(observer).not.toHaveBeenCalled()
+            expect(editor.innerHTML).toBe(html)
+        } finally {
+            clearTimeout(timer)
+            Object.defineProperty(globalThis, "MutationObserver", {
+                configurable: true,
+                writable: true,
+                value: Original,
+            })
+        }
+    })
+
+    test("settleMs 0 accepts a mutation on the first page turn", async () => {
+        const editor = rich("<p>one</p>")
+        const html = editor.innerHTML
+        editor.innerHTML = "<p>changed</p>"
+        await expect(waitForEdit(editor, html, true, 0)).resolves.toBe(true)
     })
 })

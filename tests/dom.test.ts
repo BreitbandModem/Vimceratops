@@ -215,6 +215,81 @@ describe("beforeinput delegation", () => {
     })
 })
 
+describe("settle signal at deleteRichSelection", () => {
+    /** A page that consumes the delete key and then commits itself. */
+    function consumingPage(e: HTMLElement, commit: () => void): void {
+        e.addEventListener("keydown", event => {
+            if ((event as KeyboardEvent).key !== "Backspace") return
+            event.preventDefault()
+            commit()
+        })
+    }
+
+    test("an async commit ends the wait on its mutation, inside the guard", async () => {
+        if (typeof InputEvent === "undefined") return
+        const e = editor("<p>alpha</p>")
+        caretAt(e.querySelector("p").firstChild, 1)
+        consumingPage(e, () => {
+            setTimeout(() => {
+                e.innerHTML = "<p>lpha</p>"
+            }, 15)
+        })
+        const native = jest.fn(() => false)
+        const started = Date.now()
+        await expect(deleteRichSelection(e, native, 1000)).resolves.toBe(true)
+        expect(Date.now() - started).toBeLessThan(500)
+        expect(native).not.toHaveBeenCalled()
+        expect(e.innerHTML).toBe("<p>lpha</p>")
+    })
+
+    test("an unchanged page resolves at the deadline with the polling verdict", async () => {
+        if (typeof InputEvent === "undefined") return
+        const e = editor("<p>alpha</p>")
+        caretAt(e.querySelector("p").firstChild, 1)
+        consumingPage(e, () => {})
+        const native = jest.fn(() => false)
+        const started = Date.now()
+        await expect(deleteRichSelection(e, native, 40)).resolves.toBe(false)
+        expect(Date.now() - started).toBeGreaterThanOrEqual(30)
+        expect(native).toHaveBeenCalledTimes(1)
+        expect(e.innerHTML).toBe("<p>alpha</p>")
+    })
+
+    test("a descendant decorator change is an innerHTML change, as polling saw it", async () => {
+        if (typeof InputEvent === "undefined") return
+        const e = editor("<p><strong>alpha</strong></p>")
+        caretAt(e.querySelector("strong").firstChild, 1)
+        consumingPage(e, () => {
+            setTimeout(() => {
+                e.querySelector("strong").setAttribute("data-decorator", "on")
+            }, 10)
+        })
+        const native = jest.fn(() => false)
+        const started = Date.now()
+        await expect(deleteRichSelection(e, native, 1000)).resolves.toBe(true)
+        expect(Date.now() - started).toBeLessThan(500)
+        expect(native).not.toHaveBeenCalled()
+        expect(e.innerHTML).toContain('data-decorator="on"')
+    })
+
+    test("a host-only attribute change is not a commit", async () => {
+        if (typeof InputEvent === "undefined") return
+        const e = editor("<p>alpha</p>")
+        caretAt(e.querySelector("p").firstChild, 1)
+        consumingPage(e, () => {
+            setTimeout(() => e.setAttribute("data-decorator", "on"), 5)
+        })
+        const native = jest.fn(() => false)
+        const started = Date.now()
+        // e.innerHTML never serialises the host's own attributes, so the
+        // polling loop could not see this either: the wait runs to the guard.
+        await expect(deleteRichSelection(e, native, 40)).resolves.toBe(false)
+        expect(Date.now() - started).toBeGreaterThanOrEqual(30)
+        expect(native).toHaveBeenCalledTimes(1)
+        expect(e.getAttribute("data-decorator")).toBe("on")
+    })
+})
+
 
 describe("dispatchSyntheticKey", () => {
     test("sends a paired, fully-shaped key event", () => {

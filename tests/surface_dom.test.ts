@@ -405,7 +405,8 @@ describe("DomSurface specifics", () => {
         const text = editor.querySelector("p")!.firstChild as Text
         caretAt(text, 0)
         // The Notion policy's settle window is what the driver passes to
-        // deleteRichSelection.
+        // deleteRichSelection, where it is the timeout guard for the
+        // mutation-observed wait.
         expect(siteSettleMs(editor)).toBe(80)
 
         let committed = false
@@ -433,6 +434,7 @@ describe("DomSurface specifics", () => {
         if (!result.applied) throw new Error(result.reason)
         expect(result.settled).toBeInstanceOf(Promise)
         await result.settled
+        expect(committed).toBe(true)
         expect(Date.now() - started).toBeGreaterThanOrEqual(20)
         await new Promise<void>((resolve) => setTimeout(resolve, 5))
         expect(editor.textContent).toBe("bc")

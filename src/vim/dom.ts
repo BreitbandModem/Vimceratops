@@ -1391,6 +1391,90 @@ export async function dispatchSyntheticInsert(
 }
 
 /**
+ * The async-commit settle signal: resolve on the editor's first mutation
+ * after an edit, or at the settle deadline, whichever comes first.
+ *
+ * This is the instrument the parked Notion outcomes wanted (D1): a uniform
+ * "the page has committed" trigger for a future typeahead queue and caret
+ * guard. Its value beyond parity is unmeasurable until Notion resumes, so
+ * parity with the fixed-window `innerHTML` polling it replaces is the bar -
+ * a faster exit is expected, not claimed.
+ *
+ * The wait is a signal; the verdict stays a state check. Callers keep their
+ * existing `e.innerHTML !== html` (or equivalent) result after this promise
+ * settles. That is deliberate: timing changes, verdicts do not.
+ *
+ * Observation is scoped to the editor: `childList`, `characterData` and
+ * `subtree`, plus `attributes` because a descendant attribute change is
+ * visible through `innerHTML` exactly as a child or text change is. The
+ * host's own attributes are not: `e.innerHTML` never serialises them, so a
+ * batch that only decorates the root is ignored. A spurious mutation ends
+ * the wait exactly as a spurious `innerHTML` difference ended the polling
+ * loop - the same failure mode, with a faster exit.
+ *
+ * Recorded divergence: a mutation that reverts the DOM fires the signal now,
+ * where polling would have kept waiting for a difference that survived. The
+ * signal is right that the page's handler ran (which is what D1's queue
+ * needs), so this is kept rather than special-cased; waiting for a stable
+ * state would reintroduce the fixed window this replaces.
+ *
+ * `settleMs === 0` never arms an observer: synchronous pages keep their own
+ * page-turn checks (see `waitForEdit`). `settleMs` remains the budget from
+ * `siteSettleMs`, so the worst case waits exactly as long as before.
+ */
+export function waitForEditorChange(
+    e: HTMLElement,
+    html: string,
+    settleMs: number,
+): Promise<void> {
+    return new Promise<void>(resolve => {
+        if (settleMs <= 0 || e.innerHTML !== html) {
+            resolve()
+            return
+        }
+        const Observer = typeof MutationObserver !== "undefined"
+            ? MutationObserver
+            : e.ownerDocument.defaultView?.MutationObserver
+        let finished = false
+        let observer: MutationObserver | null = null
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const finish = () => {
+            if (finished) return
+            finished = true
+            observer?.disconnect()
+            if (timer !== null) clearTimeout(timer)
+            resolve()
+        }
+        if (!Observer) {
+            // No observer in this realm: fall back to the timeout guard and
+            // let the caller's state check decide, exactly as polling did.
+            timer = setTimeout(finish, settleMs)
+            return
+        }
+        observer = new Observer(records => {
+            // `e.innerHTML` serialises descendants, not the host's own
+            // attributes: a root-only decoration is not a page commit.
+            if (records.every(record =>
+                record.type === "attributes" && record.target === e)) return
+            finish()
+        })
+        try {
+            observer.observe(e, {
+                childList: true,
+                characterData: true,
+                subtree: true,
+                attributes: true,
+            })
+        } catch (_) {
+            observer = null
+            timer = setTimeout(finish, settleMs)
+            return
+        }
+        timer = setTimeout(finish, settleMs)
+    })
+}
+
+/**
  * Delete a rich-editor selection that the caller has just applied. Pages
  * such as Jira keep their own selection state, updated from selectionchange,
  * and rebase raw DOM deletions flakily; yield one page turn and give them
@@ -1416,16 +1500,23 @@ export function deleteRichSelection(
         // that case (the page said it handled the key) wait for a change and
         // fall through to the next channel if none arrives. Unconsumed keys
         // keep the original one-turn path, where the native command works.
-        // A page with a settle window (Notion) commits on a later task, so
-        // keep waiting for it before trying the next channel.
+        // A page with a settle window (Notion) commits on a later task: the
+        // mutation signal resolves the wait as soon as it commits, with the
+        // settle budget as the timeout guard.
         const waitForChange = async (): Promise<boolean> => {
             if (e.innerHTML !== html) return true
-            const deadline = Date.now() + settleMs
-            for (let attempt = 0; attempt < 5 || Date.now() < deadline; attempt++) {
-                await new Promise<void>(resolve => setTimeout(resolve, 2))
-                if (e.innerHTML !== html) return true
+            if (settleMs > 0) {
+                await waitForEditorChange(e, html, settleMs)
+            } else {
+                // No settle window: the pre-signal probe, unchanged. Five
+                // 2 ms checks cover a token editor that commits on a later
+                // task without declaring a budget.
+                for (let attempt = 0; attempt < 5; attempt++) {
+                    await new Promise<void>(resolve => setTimeout(resolve, 2))
+                    if (e.innerHTML !== html) return true
+                }
             }
-            return false
+            return e.innerHTML !== html
         }
         await pageTurn()
         const consumed = dispatchSyntheticKey(e, "Backspace")
