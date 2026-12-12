@@ -21,6 +21,7 @@ import {
     SurfaceCapabilities,
     UnitSpan,
 } from "../contract"
+import { blockAt, lineSpans } from "../textspans"
 
 interface FakeSelection {
     anchor: Offset
@@ -70,30 +71,7 @@ const defaultCapabilities: SurfaceCapabilities = {
 }
 
 /** The logical line containing `offset`. A block is one logical line on the
- * fake; `to` excludes the hard break, as in LineSpan. */
-function blockAt(text: string, offset: Offset): BlockView {
-    const head = Math.max(0, Math.min(offset, text.length))
-    const from = head === 0 ? 0 : text.lastIndexOf("\n", head - 1) + 1
-    const newline = text.indexOf("\n", head)
-    const to = newline < 0 ? text.length : newline
-    return { text: text.slice(from, to), caret: head - from, from, to }
-}
-
-/** Split on "\n" exactly. `next` is the offset just after the line's break,
- * so adjacent lines meet there and the final line ends at the text length. */
-function lineSpans(text: string): LineSpan[] {
-    const spans: LineSpan[] = []
-    let from = 0
-    for (;;) {
-        const newline = text.indexOf("\n", from)
-        if (newline < 0) {
-            spans.push({ from, to: text.length, next: text.length })
-            return spans
-        }
-        spans.push({ from, to: newline, next: newline + 1 })
-        from = newline + 1
-    }
-}
+ * fake; the shared span math is the same one the flat driver reads. */
 
 class FakeSnapshot implements Snapshot {
     readonly version: number

@@ -2,6 +2,8 @@
  * and the dfx/ctx operator forms via the editorchar capture mode. */
 
 import { applyToElem, isTextInput } from "../editor_utils"
+import { Snapshot } from "./surface/contract"
+import { flatSurfaceFor } from "./surface/drivers/flat"
 import { inputCaret } from "./caret"
 import { vimFindTarget } from "./text"
 import {
@@ -54,12 +56,28 @@ export const vim_till_backward = (e: HTMLElement) => armChar(e, "T")
 /** Vim r: wait for the character to replace the one under the caret. */
 export const vim_replace = (e: HTMLElement) => armChar(e, "r")
 
+/** One f/t/F/T move over a snapshot. `repeat` is ; / , semantics. */
+export function findOffset(
+    snap: Snapshot,
+    char: string,
+    kind: "f" | "t" | "F" | "T",
+    repeat = false,
+): number | null {
+    return vimFindTarget(
+        snap.text(),
+        snap.selection.head,
+        char,
+        kind,
+        repeat,
+    )
+}
+
 /** The range an operator applies to for an f/t/F/T target. Vim's f/F
  * include the found character, t/T stop before it; in this insertion
  * point model that means the target's neighbouring offset on the far
  * side. A target equal to the caret is a zero-width motion, which Vim
  * aborts. */
-function findOperatorRange(
+export function findOperatorRange(
     caret: number,
     target: number,
     kind: "f" | "t" | "F" | "T",
@@ -118,22 +136,38 @@ export function vim_char_apply(
         return applyOperatorSelection(e, operator, () =>
             setBlockCaret(e, { block: model.block, offset: model.textOffset }))
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const caret = inputCaret(input)
-        const target = move(input.value, caret, false)
-        if (target === null) return abort()
-        if (!operator) {
-            if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
-            input.setSelectionRange(target, target)
-            return true
-        }
-        const range = findOperatorRange(caret, target, kind4)
-        if (!range) return abort()
-        input.setSelectionRange(range[0], range[1])
-        return applyOperatorSelection(e, operator, () =>
-            input.setSelectionRange(caret, caret))
+    if (siteKeyOnly(e)) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null) return false
+            const caret = inputCaret(input)
+            const target = move(input.value, caret, false)
+            if (target === null) return abort()
+            if (!operator) return moveMirrorTo(e, input, target)
+            const range = findOperatorRange(caret, target, kind4)
+            if (!range) return abort()
+            input.setSelectionRange(range[0], range[1])
+            return applyOperatorSelection(e, operator, () =>
+                input.setSelectionRange(caret, caret))
+        })
+    }
+    const surface = flatSurfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const caret = snap.selection.head
+    const target = findOffset(snap, char, kind4)
+    if (target === null) return abort()
+    lastFind.set(e, { char, kind: kind4 })
+    if (!operator) {
+        surface.setSelection(target, target)
+        return true
+    }
+    const range = findOperatorRange(caret, target, kind4)
+    if (!range) return abort()
+    if (!surface.setSelection(range[0], Math.min(range[1], snap.text().length)))
+        return abort()
+    return applyOperatorSelection(e, operator, () => {
+        surface.setSelection(caret, caret)
     })
 }
 
@@ -174,16 +208,22 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
         revealCaret(e)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null) return false
-        const caret = inputCaret(input)
-        const target = vimFindTarget(input.value, caret, find.char, kind, true)
-        if (target === null) return false
-        if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
-        input.setSelectionRange(target, target)
-        return true
-    })
+    if (siteKeyOnly(e)) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null) return false
+            const caret = inputCaret(input)
+            const target = vimFindTarget(input.value, caret, find.char, kind, true)
+            if (target === null) return false
+            return moveMirrorTo(e, input, target)
+        })
+    }
+    const surface = flatSurfaceFor(e)
+    if (!surface) return false
+    const target = findOffset(surface.snapshot(), find.char, kind, true)
+    if (target === null) return false
+    surface.setSelection(target, target)
+    return true
 }
 
 /** Vim r: replace the character under the caret, keeping surrounding

@@ -3,6 +3,8 @@
  * motions shared with visual mode. Re-exported by `editor.ts`. */
 
 import { applyToElem, isTextInput } from "../editor_utils"
+import { EditingSurface, Snapshot } from "./surface/contract"
+import { flatSurfaceFor } from "./surface/drivers/flat"
 import { inputCaret } from "./caret"
 import { lineBounds, motionTarget, vimMotions, vimWordTarget } from "./text"
 import {
@@ -44,6 +46,72 @@ export function moveMirrorTo(
     return true
 }
 
+/** The target offset of a motion over a snapshot, or null when the motion
+ * has no answer (unknown motion, unmatched bracket). Single-step: counts are
+ * the router's business. */
+export function motionOffset(snap: Snapshot, motion: string): number | null {
+    return motionTarget(snap.text(), snap.selection.head, motion)
+}
+
+/** The start of the next/previous Vim word over a snapshot. */
+export function wordStartOffset(
+    snap: Snapshot,
+    direction: "forward" | "backward",
+): number {
+    return vimWordTarget(snap.text(), snap.selection.head, direction)
+}
+
+/** One character to the right or left, clamped to the text edges. */
+export function charOffset(
+    snap: Snapshot,
+    direction: "forward" | "backward",
+): number {
+    const caret = snap.selection.head
+    return direction === "forward"
+        ? Math.min(caret + 1, snap.text().length)
+        : Math.max(caret - 1, 0)
+}
+
+/** Next/previous logical line at the caret's column, with the same
+ * arithmetic as the old per-line caret moves. */
+export function lineOffset(
+    snap: Snapshot,
+    direction: "forward" | "backward",
+): number {
+    return direction === "forward" ? nextLineOffset(snap) : previousLineOffset(snap)
+}
+
+function previousLineOffset(snap: Snapshot): number {
+    const text = snap.text()
+    const caret = snap.selection.head
+    const leftNewLinePos = text.slice(0, caret).lastIndexOf("\n")
+    if (leftNewLinePos === -1) return caret
+    const width = caret - leftNewLinePos
+    const previousLeftNewLinePos = text.slice(0, leftNewLinePos).lastIndexOf("\n")
+    return previousLeftNewLinePos + width < leftNewLinePos
+        ? previousLeftNewLinePos + width
+        : leftNewLinePos
+}
+
+function nextLineOffset(snap: Snapshot): number {
+    const text = snap.text()
+    const caret = snap.selection.head
+    const leftNewLinePos = text.slice(0, caret).lastIndexOf("\n")
+    const width = leftNewLinePos !== -1 ? caret - leftNewLinePos : caret + 1
+    const rightNewLinePos = text.indexOf("\n", caret)
+    let position: number
+    if (rightNewLinePos === -1) {
+        position = caret
+    } else {
+        const nextRightNewLinePos = text.indexOf("\n", rightNewLinePos + 1)
+        position = nextRightNewLinePos === -1 ||
+            rightNewLinePos + width < nextRightNewLinePos
+            ? rightNewLinePos + width
+            : nextRightNewLinePos
+    }
+    return Math.min(position, text.length)
+}
+
 export function vim_motion(e: HTMLElement, motion?: string): boolean {
     if (!e || !motion || !vimMotions.has(motion)) return false
     if (e.isContentEditable) {
@@ -73,16 +141,22 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
     // moving their mirrored selection. Move their real caret by arrows
     // while the target is on the mirrored line; otherwise let the router
     // send the page's own semantic key.
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        const target = motionTarget(input.value, caret, motion)
-        if (target === null || target === caret) return false
-        if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
-        input.setSelectionRange(target, target)
-        return true
-    })
+    if (siteKeyOnly(e)) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const caret = inputCaret(input)
+            const target = motionTarget(input.value, caret, motion)
+            if (target === null || target === caret) return false
+            return moveMirrorTo(e, input, target)
+        })
+    }
+    const surface = flatSurfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const target = motionOffset(snap, motion)
+    if (target === null || target === snap.selection.head) return false
+    return surface.setSelection(target, target)
 }
 
 // Vim's lowercase word: letters/digits/underscore or a punctuation run.
@@ -96,16 +170,22 @@ function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boole
         revealCaret(e)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        const target = vimWordTarget(input.value, caret, direction)
-        if (target === caret) return false
-        if (siteKeyOnly(e)) return moveMirrorTo(e, input, target)
-        input.setSelectionRange(target, target)
-        return true
-    })
+    if (siteKeyOnly(e)) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const caret = inputCaret(input)
+            const target = vimWordTarget(input.value, caret, direction)
+            if (target === caret) return false
+            return moveMirrorTo(e, input, target)
+        })
+    }
+    const surface = flatSurfaceFor(e)
+    if (!surface) return false
+    const snap = surface.snapshot()
+    const target = wordStartOffset(snap, direction)
+    if (target === snap.selection.head) return false
+    return surface.setSelection(target, target)
 }
 
 /** Move to the start of the next word, as in Vim's `w`. */
@@ -157,14 +237,14 @@ function moveCaret(
     e: HTMLElement,
     direction: "forward" | "backward",
     granularity: "character" | "line",
-    plain: (input: HTMLInputElement | HTMLTextAreaElement) => boolean,
+    plain: (surface: EditingSurface) => boolean,
 ): boolean {
     if (!e?.isContentEditable) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input))
-                return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            if (siteKeyOnly(e)) {
+        if (siteKeyOnly(e)) {
+            return applyToElem(e, input => {
+                if (!isTextInput(input))
+                    return false
+                if (input.selectionStart === null || input.selectionEnd === null) return false
                 // The mirrored value cannot represent a line move, so let
                 // the page's own ArrowDown/ArrowUp keep the column.
                 if (granularity === "line")
@@ -173,9 +253,11 @@ function moveCaret(
                 return moveMirrorTo(e, input,
                     Math.max(0, Math.min(input.value.length,
                         inputCaret(input) + (direction === "forward" ? 1 : -1))))
-            }
-            return plain(input)
-        })
+            })
+        }
+        const surface = flatSurfaceFor(e)
+        if (!surface) return false
+        return plain(surface)
     }
     const selection = e.ownerDocument.getSelection()
     if (!selection?.anchorNode || !e.contains(selection.anchorNode)) return false
@@ -240,61 +322,27 @@ function moveCaret(
     return true
 }
 
-const forwardChar = (
-    input: HTMLInputElement | HTMLTextAreaElement,
-): boolean => {
-    const target = Math.min(inputCaret(input) + 1, input.value.length)
-    input.setSelectionRange(target, target)
+const forwardChar = (surface: EditingSurface): boolean => {
+    const target = charOffset(surface.snapshot(), "forward")
+    surface.setSelection(target, target)
     return true
 }
 
-const backwardChar = (
-    input: HTMLInputElement | HTMLTextAreaElement,
-): boolean => {
-    const target = Math.max(inputCaret(input) - 1, 0)
-    input.setSelectionRange(target, target)
+const backwardChar = (surface: EditingSurface): boolean => {
+    const target = charOffset(surface.snapshot(), "backward")
+    surface.setSelection(target, target)
     return true
 }
 
-const previousLine = (
-    input: HTMLInputElement | HTMLTextAreaElement,
-): boolean => {
-    const text = input.value
-    const caret = inputCaret(input)
-    const leftNewLinePos = text.slice(0, caret).lastIndexOf("\n")
-    let position: number
-    if (leftNewLinePos === -1) {
-        position = caret
-    } else {
-        const width = caret - leftNewLinePos
-        const previousLeftNewLinePos = text.slice(0, leftNewLinePos).lastIndexOf("\n")
-        position = previousLeftNewLinePos + width < leftNewLinePos
-            ? previousLeftNewLinePos + width
-            : leftNewLinePos
-    }
-    input.setSelectionRange(position, position)
+const previousLine = (surface: EditingSurface): boolean => {
+    const target = lineOffset(surface.snapshot(), "backward")
+    surface.setSelection(target, target)
     return true
 }
 
-const nextLine = (
-    input: HTMLInputElement | HTMLTextAreaElement,
-): boolean => {
-    const text = input.value
-    const caret = inputCaret(input)
-    const leftNewLinePos = text.slice(0, caret).lastIndexOf("\n")
-    const width = leftNewLinePos !== -1 ? caret - leftNewLinePos : caret + 1
-    const rightNewLinePos = text.indexOf("\n", caret)
-    let position: number
-    if (rightNewLinePos === -1) {
-        position = caret
-    } else {
-        const nextRightNewLinePos = text.indexOf("\n", rightNewLinePos + 1)
-        position = nextRightNewLinePos === -1 || rightNewLinePos + width < nextRightNewLinePos
-            ? rightNewLinePos + width
-            : nextRightNewLinePos
-    }
-    position = Math.min(position, text.length)
-    input.setSelectionRange(position, position)
+const nextLine = (surface: EditingSurface): boolean => {
+    const target = lineOffset(surface.snapshot(), "forward")
+    surface.setSelection(target, target)
     return true
 }
 

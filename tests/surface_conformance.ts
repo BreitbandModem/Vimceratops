@@ -1,8 +1,14 @@
 /**
  * Driver-agnostic conformance suite for the EditingSurface contract. The same
  * file is reused verbatim for FakeSurface in the unit tier (M0) and for real
- * drivers such as Ace (M2): every assertion goes through EditingSurface plus
- * SurfaceProbe, so fake-specific details stay in the concrete test file.
+ * drivers such as flat (M1) and Ace (M2): every assertion goes through
+ * EditingSurface plus SurfaceProbe, so fake-specific details stay in the
+ * concrete test file.
+ *
+ * runSurfaceConformance() is the core: snapshot, selection, apply validation,
+ * history, lines, capabilities and UTF-16. runInjectionConformance() is the
+ * optional half - failure injection and async settle - and only a probe that
+ * can honestly provide those runs it.
  *
  * `create` must return a fresh surface (with a fresh probe) per call. Content
  * is always seeded through the contract, never assumed from the substrate.
@@ -14,19 +20,14 @@ import {
     Offset,
 } from "../src/vim/surface/contract"
 
-/** Test-only instrumentation a driver exposes next to its surface. Nothing
- * here is part of the engine-facing contract. */
+/** Test-only instrumentation every driver must provide. Nothing here is
+ * part of the engine-facing contract. */
 export interface SurfaceProbe {
     /** Current document version. Changes on every applied edit, undo, redo
      * and external mutation. */
     version(): number
     /** Number of undo steps currently on the undo stack. */
     undoSteps(): number
-    /** Make the next apply fail with `reason` and change nothing. */
-    failNextApply(reason: ApplyFailureReason): void
-    /** Turn async settle on or off. While on, successful applies carry a
-     * `settled` promise that resolves after the substrate has committed. */
-    setAsyncSettle(enabled: boolean): void
     /** Replace the whole text without an EditPlan, simulating a page
      * mutation; bumps the version and invalidates outstanding snapshots. */
     externalMutate(text: string): void
@@ -43,6 +44,16 @@ export interface SurfaceProbe {
      * memoisation test asserts that text(), lines() and units() each run at
      * most once per snapshot. */
     computeCounts?(): { text: number; lines: number; units: number }
+}
+
+/** Extra instrumentation only a driver that can inject failures and model
+ * async settle may offer. Such a driver opts into runInjectionConformance(). */
+export interface SurfaceInjectionProbe extends SurfaceProbe {
+    /** Make the next apply fail with `reason` and change nothing. */
+    failNextApply(reason: ApplyFailureReason): void
+    /** Turn async settle on or off. While on, successful applies carry a
+     * `settled` promise that resolves after the substrate has committed. */
+    setAsyncSettle(enabled: boolean): void
 }
 
 interface EditorCheckpoint {
@@ -455,30 +466,6 @@ export function runSurfaceConformance(
                     head: 0,
                 })
             })
-
-            test("an injected failure changes nothing", () => {
-                const reasons: ApplyFailureReason[] = [
-                    "stale",
-                    "rejected",
-                    "unsupported",
-                ]
-                for (const reason of reasons) {
-                    const { surface, probe } = create()
-                    seed(surface, "abc")
-                    const before = checkpoint(surface, probe)
-                    probe.failNextApply(reason)
-
-                    const result = surface.apply({
-                        from: 0,
-                        to: 1,
-                        text: "X",
-                        select: { anchor: 1 },
-                    })
-
-                    expect(result).toEqual({ applied: false, reason })
-                    expectCheckpoint(surface, probe, before)
-                }
-            })
         })
 
         describe("history", () => {
@@ -680,37 +667,6 @@ export function runSurfaceConformance(
             })
         })
 
-        describe("settled", () => {
-            test("async apply resolves its settled promise and stays usable", async () => {
-                const { surface, probe } = create()
-                probe.setAsyncSettle(true)
-
-                const initial = surface.snapshot().text()
-                const result = surface.apply({
-                    from: 0,
-                    to: initial.length,
-                    text: "async",
-                    select: { anchor: 0 },
-                })
-                if (!result.applied) throw new Error(result.reason)
-
-                expect(result.settled).toBeInstanceOf(Promise)
-                await result.settled
-                expect(surface.snapshot().text()).toBe("async")
-
-                expect(surface.setSelection(1, 2)).toBe(true)
-                const second = surface.apply({
-                    from: 0,
-                    to: 1,
-                    text: "A",
-                    select: { anchor: 1 },
-                })
-                if (!second.applied) throw new Error(second.reason)
-                if (second.settled) await second.settled
-                expect(surface.snapshot().text()).toBe("Async")
-            })
-        })
-
         describe("UTF-16", () => {
             test("offsets count code units around astral characters", () => {
                 const { surface } = create()
@@ -757,6 +713,73 @@ export function runSurfaceConformance(
                     { from: 0, to: 2, next: 3 },
                     { from: 3, to: 5, next: 5 },
                 ])
+            })
+        })
+    })
+}
+
+/** The optional half of the conformance suite: failure injection and async
+ * settle. Only a driver whose probe can honestly inject a failed apply or
+ * carry a settle promise runs this, so no driver silently skips it. */
+export function runInjectionConformance(
+    displayName: string,
+    create: () => { surface: EditingSurface; probe: SurfaceInjectionProbe },
+): void {
+    describe(`${displayName} (injection)`, () => {
+        describe("apply failure", () => {
+            test("an injected failure changes nothing", () => {
+                const reasons: ApplyFailureReason[] = [
+                    "stale",
+                    "rejected",
+                    "unsupported",
+                ]
+                for (const reason of reasons) {
+                    const { surface, probe } = create()
+                    seed(surface, "abc")
+                    const before = checkpoint(surface, probe)
+                    probe.failNextApply(reason)
+
+                    const result = surface.apply({
+                        from: 0,
+                        to: 1,
+                        text: "X",
+                        select: { anchor: 1 },
+                    })
+
+                    expect(result).toEqual({ applied: false, reason })
+                    expectCheckpoint(surface, probe, before)
+                }
+            })
+        })
+
+        describe("settled", () => {
+            test("async apply resolves its settled promise and stays usable", async () => {
+                const { surface, probe } = create()
+                probe.setAsyncSettle(true)
+
+                const initial = surface.snapshot().text()
+                const result = surface.apply({
+                    from: 0,
+                    to: initial.length,
+                    text: "async",
+                    select: { anchor: 0 },
+                })
+                if (!result.applied) throw new Error(result.reason)
+
+                expect(result.settled).toBeInstanceOf(Promise)
+                await result.settled
+                expect(surface.snapshot().text()).toBe("async")
+
+                expect(surface.setSelection(1, 2)).toBe(true)
+                const second = surface.apply({
+                    from: 0,
+                    to: 1,
+                    text: "A",
+                    select: { anchor: 1 },
+                })
+                if (!second.applied) throw new Error(second.reason)
+                if (second.settled) await second.settled
+                expect(surface.snapshot().text()).toBe("Async")
             })
         })
     })

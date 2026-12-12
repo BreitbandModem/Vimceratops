@@ -3,7 +3,10 @@
  * unchanged. */
 
 import { applyToElem, isTextInput } from "../editor_utils"
+import { Snapshot } from "./surface/contract"
+import { flatSurfaceFor } from "./surface/drivers/flat"
 import { searchWrapIndex, wordTextBounds } from "./text"
+import { siteKeyOnly } from "./sites"
 import {
     blockCaret,
     editorText,
@@ -129,6 +132,33 @@ function pinPromptMatch(
     cancelPin = stop
 }
 
+/** The next match's index for a flat snapshot, wrapping like Vim's
+ * wrapscan. Forward starts just past a collapsed caret (or at the active
+ * end of a selection); backward starts at the lower end. */
+export function searchMatch(
+    snap: Snapshot,
+    query: string,
+    backward: boolean,
+): number | null {
+    const start = Math.min(snap.selection.anchor, snap.selection.head)
+    const end = Math.max(snap.selection.anchor, snap.selection.head)
+    const collapsed = start === end
+    const from = backward ? start : collapsed ? end + 1 : end
+    return searchWrapIndex(snap.text(), query, from, backward)
+}
+
+/** The word under the caret for * and #, read from the selection start as
+ * the flat lanes always have. */
+export function wordUnderCaretText(snap: Snapshot): string | null {
+    const text = snap.text()
+    const bounds = wordTextBounds(
+        text,
+        Math.min(snap.selection.anchor, snap.selection.head),
+        false,
+    )
+    return bounds ? text.slice(bounds[0], bounds[1]) : null
+}
+
 /** Select the next occurrence of a query, wrapping around like Vim's
  * wrapscan: forward from just past the caret, or backward from the
  * last match that ends at or before it, so the match the caret is
@@ -165,18 +195,26 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
         revealSelection(e)
         return true
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const value = input.value
-        const collapsed = input.selectionStart === input.selectionEnd
-        const from = backward ? input.selectionStart
-            : collapsed ? input.selectionEnd + 1 : input.selectionEnd
-        const index = searchWrapIndex(value, query, from, backward)
-        if (index === null) return false
-        input.setSelectionRange(index, index + query.length)
-        return true
-    })
+    if (siteKeyOnly(e)) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            const value = input.value
+            const collapsed = input.selectionStart === input.selectionEnd
+            const from = backward ? input.selectionStart
+                : collapsed ? input.selectionEnd + 1 : input.selectionEnd
+            const index = searchWrapIndex(value, query, from, backward)
+            if (index === null) return false
+            input.setSelectionRange(index, index + query.length)
+            return true
+        })
+    }
+    const surface = flatSurfaceFor(e)
+    if (!surface) return false
+    const index = searchMatch(surface.snapshot(), query, backward)
+    if (index === null) return false
+    surface.setSelection(index, index + query.length)
+    return true
 }
 
 /** A search from a prompt or a word search: remember it on success, so
@@ -195,12 +233,17 @@ function wordUnderCaret(e: HTMLElement): string | null {
         const bounds = wordTextBounds(model.text, model.textOffset, false)
         return bounds ? model.text.slice(bounds[0], bounds[1]) : null
     }
-    return applyToElem(e, input => {
-        if (!isTextInput(input)) return null
-        if (input.selectionStart === null) return null
-        const bounds = wordTextBounds(input.value, input.selectionStart, false)
-        return bounds ? input.value.slice(bounds[0], bounds[1]) : null
-    })
+    if (siteKeyOnly(e)) {
+        return applyToElem(e, input => {
+            if (!isTextInput(input)) return null
+            if (input.selectionStart === null) return null
+            const bounds = wordTextBounds(input.value, input.selectionStart, false)
+            return bounds ? input.value.slice(bounds[0], bounds[1]) : null
+        })
+    }
+    const surface = flatSurfaceFor(e)
+    if (!surface) return null
+    return wordUnderCaretText(surface.snapshot())
 }
 
 /** / : search forward for the words typed after the command, matched

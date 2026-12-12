@@ -3,7 +3,10 @@ import {
     FakeSurfaceOptions,
     FakeSurfaceProbe,
 } from "../src/vim/surface/testing/fake"
-import { runSurfaceConformance } from "./surface_conformance"
+import {
+    runInjectionConformance,
+    runSurfaceConformance,
+} from "./surface_conformance"
 
 function make(options: FakeSurfaceOptions = {}): {
     surface: FakeSurface
@@ -14,6 +17,7 @@ function make(options: FakeSurfaceOptions = {}): {
 }
 
 runSurfaceConformance("FakeSurface", () => make())
+runInjectionConformance("FakeSurface", () => make())
 
 describe("FakeSurface specifics", () => {
     test("starts empty at offset 0 with the flat/fresh defaults", () => {
