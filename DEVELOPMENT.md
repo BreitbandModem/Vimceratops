@@ -43,8 +43,8 @@ npm run e2e              # package smoke test, 16 checks
 npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
 ```
 
-At the time of writing the unit suite has 25 files and 365 tests. The e2e
-suite has 59 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
+At the time of writing the unit suite has 32 files and 572 tests. The e2e
+suite has 58 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
 CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
 hostile fixtures and the commandline.
 
@@ -85,6 +85,16 @@ npm run test:e2e
 npm run e2e
 npm run lint
 ```
+
+### Continuous integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pushes to `main`
+and on pull requests. The `check` lane does `typecheck`, the unit suite, the
+build and `web-ext lint` in that order; the `e2e` lane installs the sandbox
+dependencies (cached on `e2e/sandboxes/package-lock.json`), prints the Firefox
+and `selenium-webdriver` versions, then runs the full headless matrix. The
+workflow comments cover the first-run tuning knobs (`E2E_OVERLAP`,
+`E2E_WORKERS`, `E2E_SHARDS`) for slow or flaky runners.
 
 If a test run is interrupted, check for leaked browsers:
 

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run lint
+
+  e2e:
+    name: Headless e2e matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+
+      # The sandbox install writes e2e/sandboxes/node_modules through
+      # `npm --prefix`; cache that tree directly rather than npm's download
+      # cache. A lockfile change invalidates the key.
+      - uses: actions/cache@v4
+        id: sandbox-modules
+        with:
+          path: e2e/sandboxes/node_modules
+          key: ${{ runner.os }}-sandbox-modules-${{ hashFiles('e2e/sandboxes/package-lock.json') }}
+      - name: Install sandbox dependencies
+        if: steps.sandbox-modules.outputs.cache-hit != 'true'
+        run: npm run sandboxes:install
+
+      # The runner's Firefox must satisfy manifest strict_min_version (142+).
+      # Selenium Manager downloads the matching geckodriver on the first
+      # driver boot. If it cannot reach the Selenium CDN, install geckodriver
+      # explicitly before `npm run test:e2e`.
+      - name: Browser preflight
+        run: |
+          firefox --version
+          node -e "console.log('selenium-webdriver', require('selenium-webdriver/package.json').version)"
+
+      # Defaults are tuned for this matrix: E2E_WORKERS is half the CPUs
+      # (max 4), E2E_SHARDS is 5. Set E2E_OVERLAP=0 if runner CPU/memory
+      # pressure causes timeouts; lower E2E_WORKERS/E2E_SHARDS for first-run
+      # flake tuning. Leave unset otherwise.
+      - run: npm run test:e2e
