@@ -4,7 +4,7 @@
 
 import { applyToElem, isTextInput } from "../editor_utils"
 import { EditingSurface, Snapshot } from "./surface/contract"
-import { flatSurfaceFor } from "./surface/drivers/flat"
+import { surfaceFor } from "./surface/resolver"
 import { inputCaret } from "./caret"
 import { lineBounds, motionTarget, vimMotions, vimWordTarget } from "./text"
 import {
@@ -137,11 +137,13 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
         revealCaret(e)
         return true
     }
-    // Key-only targets (Ace's hidden textarea) cannot answer a motion by
-    // moving their mirrored selection. Move their real caret by arrows
-    // while the target is on the mirrored line; otherwise let the router
-    // send the page's own semantic key.
-    if (siteKeyOnly(e)) {
+    // Key-only targets *without* a model surface (Ace's hidden textarea
+    // today, Docs' mirror) cannot answer a motion by moving their mirrored
+    // selection. Move their real caret by arrows while the target is on the
+    // mirrored line; otherwise let the router send the page's own key. An
+    // Ace model surface takes precedence and answers from the real document.
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
         return applyToElem(e, input => {
             if (!isTextInput(input)) return false
             if (input.selectionStart === null || input.selectionEnd === null) return false
@@ -151,11 +153,13 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
             return moveMirrorTo(e, input, target)
         })
     }
-    const surface = flatSurfaceFor(e)
     if (!surface) return false
     const snap = surface.snapshot()
     const target = motionOffset(snap, motion)
-    if (target === null || target === snap.selection.head) return false
+    if (target === null) return false
+    // A surface that can answer the motion is authoritative even when the
+    // target is the current caret: returning false would let the router send
+    // a key-only native fallback (Home for `^`), which is not the same move.
     return surface.setSelection(target, target)
 }
 
@@ -170,7 +174,8 @@ function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boole
         revealCaret(e)
         return true
     }
-    if (siteKeyOnly(e)) {
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
         return applyToElem(e, input => {
             if (!isTextInput(input)) return false
             if (input.selectionStart === null || input.selectionEnd === null) return false
@@ -180,11 +185,11 @@ function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boole
             return moveMirrorTo(e, input, target)
         })
     }
-    const surface = flatSurfaceFor(e)
     if (!surface) return false
     const snap = surface.snapshot()
     const target = wordStartOffset(snap, direction)
-    if (target === snap.selection.head) return false
+    // As with vim_motion: a real no-op on a surface must not reroute to the
+    // key-only native fallback.
     return surface.setSelection(target, target)
 }
 
@@ -240,7 +245,8 @@ function moveCaret(
     plain: (surface: EditingSurface) => boolean,
 ): boolean {
     if (!e?.isContentEditable) {
-        if (siteKeyOnly(e)) {
+        const surface = surfaceFor(e)
+        if (siteKeyOnly(e) && !surface) {
             return applyToElem(e, input => {
                 if (!isTextInput(input))
                     return false
@@ -255,7 +261,6 @@ function moveCaret(
                         inputCaret(input) + (direction === "forward" ? 1 : -1))))
             })
         }
-        const surface = flatSurfaceFor(e)
         if (!surface) return false
         return plain(surface)
     }

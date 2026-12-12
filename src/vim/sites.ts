@@ -62,7 +62,9 @@ export type SemanticKey =
 
 export interface SitePolicy {
     id: string
-    /** The DOM model is unusable here; native keys are the only channel. */
+    /** Native keys are the only write channel here; reads may still run on a
+     * model surface when one resolves (Ace in M2). M3 retires the flag once
+     * the surface writes land. */
     keyOnly?: boolean
     /** How long the page may take to apply a synthetic edit, in ms. Notion
      * commits its edits on a later task, so its key handlers need a wait. */
@@ -304,8 +306,9 @@ const jira: SitePolicy = {
 }
 
 /** Ace renders the document itself and mirrors only the visible lines into
- * its hidden textarea. The textarea cannot select across the line boundary,
- * so line deletion uses Ace's own remove-line command. */
+ * its hidden textarea. Reads run on Ace's session through the model surface;
+ * writes still reach the page as native keys, so `dd` uses Ace's own
+ * remove-line command until the surface writes land in M3. */
 function isAceEditor(elem: HTMLElement): boolean {
     return elem.nodeName === "TEXTAREA" && !!elem.closest(".ace_editor")
 }
@@ -320,8 +323,10 @@ function aceDeleteLine(e: HTMLElement): Promise<boolean> | null {
 
 const ace: SitePolicy = {
     id: "ace",
-    // Ace keeps its real caret in its own model; the hidden textarea only
-    // mirrors the visible lines. Motions must reach the editor's own keys.
+    // M2: reads run on the Ace model surface (session + selection); the
+    // hidden textarea is only the input mirror, so writes still need native
+    // keys. `keyOnly` therefore now means "writes need keys", not "reads are
+    // impossible"; M3 migrates the writes and retires this flag.
     keyOnly: true,
     match: isAceEditor,
     deleteLine: aceDeleteLine,

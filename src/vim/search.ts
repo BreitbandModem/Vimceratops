@@ -4,7 +4,7 @@
 
 import { applyToElem, isTextInput } from "../editor_utils"
 import { Snapshot } from "./surface/contract"
-import { flatSurfaceFor } from "./surface/drivers/flat"
+import { surfaceFor } from "./surface/resolver"
 import { searchWrapIndex, wordTextBounds } from "./text"
 import { siteKeyOnly } from "./sites"
 import {
@@ -195,7 +195,8 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
         revealSelection(e)
         return true
     }
-    if (siteKeyOnly(e)) {
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
         return applyToElem(e, input => {
             if (!isTextInput(input)) return false
             if (input.selectionStart === null || input.selectionEnd === null) return false
@@ -209,7 +210,6 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
             return true
         })
     }
-    const surface = flatSurfaceFor(e)
     if (!surface) return false
     const index = searchMatch(surface.snapshot(), query, backward)
     if (index === null) return false
@@ -233,7 +233,8 @@ function wordUnderCaret(e: HTMLElement): string | null {
         const bounds = wordTextBounds(model.text, model.textOffset, false)
         return bounds ? model.text.slice(bounds[0], bounds[1]) : null
     }
-    if (siteKeyOnly(e)) {
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
         return applyToElem(e, input => {
             if (!isTextInput(input)) return null
             if (input.selectionStart === null) return null
@@ -241,7 +242,6 @@ function wordUnderCaret(e: HTMLElement): string | null {
             return bounds ? input.value.slice(bounds[0], bounds[1]) : null
         })
     }
-    const surface = flatSurfaceFor(e)
     if (!surface) return null
     return wordUnderCaretText(surface.snapshot())
 }

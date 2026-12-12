@@ -1,7 +1,8 @@
 // An Ace editor. Ace renders its document itself and keeps a hidden
 // textarea as the input surface, mirroring only the visible lines into it.
 // That hidden-textarea model is exactly what the Vim layer meets on real
-// Ace-based sites.
+// Ace-based sites. The Vim engine's read path resolves Ace's own session
+// through the model surface (M2); writes still arrive as native keys.
 import ace from "ace-builds"
 
 const host = document.getElementById("editor")

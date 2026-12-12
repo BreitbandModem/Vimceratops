@@ -176,8 +176,10 @@ chord, not a test-only `R` map.
 - `codemirror-basic.js` — CodeMirror 6 with the standard basic setup. Its
   document lives in state and only the visible lines are rendered into a
   contenteditable.
-- `ace-code.js` — Ace with `useWorker: false`. The document is rendered by
-  Ace and mirrored into a hidden textarea that holds only the visible lines.
+- `ace-code.js` — Ace with `useWorker: false`. The document lives in Ace's
+  session; the hidden textarea is only the input mirror. The Vim layer's
+  read path resolves the Ace model surface and reads the session directly
+  (M2); writes still use the page's own keys.
 - `datadog-pillbar.js` — a Datadog-like Druids rich search bar: one
   `contenteditable` line of inline pill atoms, each with an editable value,
   a word joiner and a non-editable remove control (hover chrome). It is plain
@@ -217,10 +219,11 @@ are out of scope; those need the manual live-site checklist.
   `beforeinput` after the keydown is ignored by the page.
 - ProseMirror's own history keys restore text and leave a collapsed caret.
 - Opening lines and linewise put in a Slack-like composer do not send.
-- Ace's windowed textarea uses the editor's own Ctrl+D remove-line command for
-  `dd`; movements send arrows for the mirrored range and fall back to Ace's
-  own keys across lines; its mouse case is modeled through
-  `window.selectRange`.
+- Ace's read path runs on the editor's own session through the model surface:
+  motions, find and search read the whole document and set Ace's selection.
+  Writes still use Ace's native keys (its windowed textarea uses the editor's
+  own Ctrl+D remove-line command for `dd`), and its mouse case is modeled
+  through `window.selectRange`.
 - Navigation is asserted through `window.caret()`/`window.range()`: character,
   line, word and WORD motions (`w`/`b`/`e`/`ge`, `W`/`B`/`E`/`gE`), counts,
   line/document bounds, find, paragraphs, brackets, visual motions, `o`, and

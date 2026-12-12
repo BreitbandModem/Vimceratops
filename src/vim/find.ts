@@ -3,7 +3,7 @@
 
 import { applyToElem, isTextInput } from "../editor_utils"
 import { Snapshot } from "./surface/contract"
-import { flatSurfaceFor } from "./surface/drivers/flat"
+import { surfaceFor } from "./surface/resolver"
 import { inputCaret } from "./caret"
 import { vimFindTarget } from "./text"
 import {
@@ -136,7 +136,8 @@ export function vim_char_apply(
         return applyOperatorSelection(e, operator, () =>
             setBlockCaret(e, { block: model.block, offset: model.textOffset }))
     }
-    if (siteKeyOnly(e)) {
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
         return applyToElem(e, input => {
             if (!isTextInput(input)) return false
             if (input.selectionStart === null) return false
@@ -151,7 +152,6 @@ export function vim_char_apply(
                 input.setSelectionRange(caret, caret))
         })
     }
-    const surface = flatSurfaceFor(e)
     if (!surface) return false
     const snap = surface.snapshot()
     const caret = snap.selection.head
@@ -208,7 +208,8 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
         revealCaret(e)
         return true
     }
-    if (siteKeyOnly(e)) {
+    const surface = surfaceFor(e)
+    if (siteKeyOnly(e) && !surface) {
         return applyToElem(e, input => {
             if (!isTextInput(input)) return false
             if (input.selectionStart === null) return false
@@ -218,7 +219,6 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
             return moveMirrorTo(e, input, target)
         })
     }
-    const surface = flatSurfaceFor(e)
     if (!surface) return false
     const target = findOffset(surface.snapshot(), find.char, kind, true)
     if (target === null) return false

@@ -115,58 +115,45 @@ export const SANDBOXES: Sandbox[] = [
         editor: "cm-content",
     },
     {
-        // Ace: rendered document behind a hidden textarea that mirrors only
-        // the visible lines, so the engine sees a window onto the document.
+        // Ace: the document lives in Ace's session; the hidden textarea is
+        // only the input mirror. Reads run on the model surface (M2), while
+        // writes still go through the page's own keys until M3.
         id: "ace",
         page: "/ace",
         bundle: "ace-code.js",
         kind: "code",
         editor: "ace-editor",
-        // The hidden textarea mirrors one line, so whole-document paragraph
-        // and linewise state cannot be exposed; the surface itself does not
-        // have them to read. Selection direction still works for character
-        // selections; the visual-line swap case is a tracked gap below.
+        // The migrated read path (motions, find, search) answers from Ace's
+        // session. Writes, visual mode and linewise operators still use the
+        // native-key channel, so they stay excluded until the surface writes
+        // land in M3.
         capabilities: {
             notApplicable: {
-                "motion.paragraph":
-                    "Ace's hidden textarea mirrors only the visible line; paragraph boundaries have no whole-document text to read.",
                 "operator.paragraph":
-                    "Paragraph operators need whole-document paragraph boundaries the hidden textarea does not expose.",
+                    "Paragraph operators are writes; the write path lands with the surface writes (M3).",
                 "visual.linewise":
-                    "Whole-document line selection cannot be represented on the hidden textarea.",
+                    "Visual-line selection still runs on the mirrored textarea; the visual lane is re-based after the surface writes (M3).",
                 "visual.swap":
-                    "The mirrored input does not carry the selection direction a visual swap needs.",
+                    "Visual swap still reads the mirrored textarea's selection; the visual lane is re-based after the surface writes (M3).",
                 "operator.document":
-                    "A linewise dgg/dG needs a whole-document line range the hidden textarea does not expose.",
+                    "A linewise dgg/dG is a write; the write path lands with the surface writes (M3).",
                 "edit.delete-line-count":
-                    "The hidden textarea exposes one visible line, so a counted linewise delete has no range.",
+                    "2dd is a write; the write path lands with the surface writes (M3).",
                 "operator.line-count":
-                    "The hidden textarea exposes one visible line, so a counted linewise operator has no range.",
+                    "A counted linewise operator is a write; the write path lands with the surface writes (M3).",
                 "operator.find":
-                    "The mirrored textarea cannot run backward find/till captures over the full document.",
-                "search.forward":
-                    "Whole-document search needs text the hidden textarea does not mirror.",
-                "search.backward":
-                    "Whole-document search needs text the hidden textarea does not mirror.",
-                "search.next":
-                    "Whole-document search needs text the hidden textarea does not mirror.",
-                "search.word":
-                    "Whole-document search needs text the hidden textarea does not mirror.",
+                    "dfx/ctx are writes through the operator; the write path lands with the surface writes (M3).",
                 "insert.open-line":
-                    "Opening a line through the mirrored textarea leaves extra blank lines Ace owns.",
-                "edge.whitespace":
-                    "The hidden textarea mirror normalizes the leading whitespace this case needs.",
-                "edge.long-document":
-                    "The hidden textarea only exposes the visible window, not the long document.",
+                    "Opening a line is a write; the write path lands with the surface writes (M3).",
             },
         },
         skip: [
             "2dd",
-            "nav-paragraph", "nav-paragraph-blank", "nav-visual-line",
-            "nav-operator-document", "nav-word-boundary",
+            "nav-visual-line",
+            "nav-operator-document",
             "nav-visual-swap", "operator-paragraph", "operator-find",
-            "search-word", "search-prompt", "insert-open-lines",
-            "visual-line-ops", "edge-whitespace", "heavy-long-document",
+            "insert-open-lines",
+            "visual-line-ops",
         ],
     },
     {
