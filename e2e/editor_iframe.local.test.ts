@@ -59,6 +59,17 @@ async function waitForFrame(id: string, innerId = "frame-editor") {
     )
 }
 
+/** The frame's own content script applies its settings and test config
+ * asynchronously; F8 is dropped before that, exactly as in the top frame. */
+async function waitForFrameGuest(id: string) {
+    await session.waitFor(`the ${id} frame guest`, async () =>
+        session.execute<boolean>(`
+            const doc = ${frameDocument(id)}
+            return doc?.documentElement?.dataset.vimceratopsGuestReady === "1"
+        `),
+    )
+}
+
 async function focusInFrame(
     id: string,
     innerId = "frame-editor",
@@ -66,6 +77,7 @@ async function focusInFrame(
     offset = 0,
 ) {
     await waitForFrame(id, innerId)
+    await waitForFrameGuest(id)
     await session.execute(`
         const doc = ${frameDocument(id)}
         const e = doc.getElementById(${JSON.stringify(innerId)})
@@ -178,6 +190,13 @@ test("nested same-origin frames target the innermost editor", async () => {
         e.focus()
         return true
     `)
+    await session.waitFor("the inner frame guest", async () =>
+        session.execute<boolean>(`
+            const doc = ${frameDocument("nested")}
+            return doc.getElementById('inner')?.contentDocument?.documentElement
+                ?.dataset.vimceratopsGuestReady === "1"
+        `),
+    )
     await session.press(Key.F8)
     await session.waitForMode("input")
     await session.press("x")
@@ -208,15 +227,22 @@ test("editing still works after the frame reloads", async () => {
         async () => (await frameText("frame")) === "lpha",
     )
 
+    // Mark the document that is about to go away. The old document stays
+    // "complete" with the editor attached while the reload is in flight, so
+    // readyState and the element alone cannot identify the new one; the
+    // marker, which the fresh document does not carry, can.
     await session.execute(`
-        ${frameDocument("frame")}.location.reload()
+        const doc = ${frameDocument("frame")}
+        doc.documentElement.dataset.reloadMarker = "1"
+        doc.location.reload()
         return true
     `)
     await session.waitFor("the reloaded frame", async () =>
         session.execute<boolean>(`
             const doc = ${frameDocument("frame")}
-            return doc.readyState === 'complete' &&
-                Boolean(doc.getElementById('frame-editor'))
+            return doc?.readyState === 'complete' &&
+                Boolean(doc.getElementById('frame-editor')) &&
+                doc.documentElement.dataset.reloadMarker === undefined
         `),
     )
     await focusInFrame("frame")
@@ -270,6 +296,15 @@ test("a cross-origin frame is handled by its own content script", async () => {
     )
     const field = await session.driver.findElement(By.id("other-editor"))
     await field.click()
+    await session.driver.wait(
+        () =>
+            session.driver.executeScript<boolean>(
+                'return document.documentElement.dataset.vimceratopsGuestReady === "1"',
+            ),
+        10000,
+        "Timed out waiting for the cross-origin guest",
+        25,
+    )
     await session.driver.executeScript(`
         const editor = document.getElementById('other-editor')
         editor.value = 'alpha'

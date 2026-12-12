@@ -5,3 +5,5 @@
  * and no test-only code at all.
  */
 export function recordTestClip(_text: string): void {}
+
+export function markReady(): void {}

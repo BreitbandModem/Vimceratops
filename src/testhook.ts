@@ -29,6 +29,25 @@ export interface TestConfig {
     blockUnmapped: boolean
 }
 
+/** Whether the real content-script boot has finished its first settings
+ * read. Readiness needs both halves: until settings load, `activate()`
+ * refuses keys, and until the test config applies, F8 is not bound. */
+let settingsLoaded = false
+let configApplied = false
+
+function markReadyWhenComplete(): void {
+    if (!settingsLoaded || !configApplied) return
+    document.documentElement.dataset.vimceratopsGuestReady = "1"
+}
+
+/** Called from the guest boot once `settingsReady` resolves. The e2e suite
+ * waits for `vimceratopsGuestReady` before sending F8; both the settings
+ * read and this config apply run asynchronously after document_start. */
+export function markReady(): void {
+    settingsLoaded = true
+    markReadyWhenComplete()
+}
+
 function defaults(): TestConfig {
     return { inputmaps: {}, imaps: {}, blockUnmapped: true }
 }
@@ -50,6 +69,8 @@ function apply(config: TestConfig): void {
         setInsertMap(key, translate(command))
     settings.blockUnmapped = config.blockUnmapped !== false
     document.documentElement.dataset.vimceratopsTestReady = "1"
+    configApplied = true
+    markReadyWhenComplete()
     ui.render()
 }
 

@@ -113,14 +113,7 @@ export class EditorSession {
      * to report input mode for, so only the page load is awaited. */
     async open(url: string, id?: string): Promise<void> {
         await this.driver.get(url)
-        await this.driver.wait(
-            () =>
-                this.driver.executeScript<boolean>(
-                    'return document.documentElement.dataset.vimceratopsTestReady === "1"',
-                ),
-            10000,
-            "Timed out waiting for the test config to apply",
-        )
+        await this.waitForReady()
         if (id) {
             await this.driver.findElement(By.id(id)).click()
             await this.press(Key.F8)
@@ -164,9 +157,25 @@ export class EditorSession {
 
     /** Focus an editor and enter input mode without navigating. */
     async focus(id: string): Promise<void> {
+        await this.waitForReady()
         await this.driver.findElement(By.id(id)).click()
         await this.press(Key.F8)
         await this.waitForMode("input")
+    }
+
+    /** Wait until the guest content script has loaded its settings and the
+     * test config. Both land asynchronously after document_start; a key sent
+     * before then (F8 in particular) is silently dropped by `activate()`. */
+    async waitForReady(timeout = 10000, pollMs = 25): Promise<void> {
+        await this.driver.wait(
+            () =>
+                this.driver.executeScript<boolean>(
+                    'return document.documentElement.dataset.vimceratopsGuestReady === "1"',
+                ),
+            timeout,
+            "Timed out waiting for the guest to be ready",
+            pollMs,
+        )
     }
 
     /** Wait until the mode indicator reports `mode`. This is the

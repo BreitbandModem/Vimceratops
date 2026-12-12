@@ -423,6 +423,7 @@ async function docsState() {
 
 async function openDocs(offset = 0, path = "/docs") {
     await session.driver.get(pages.url(path))
+    await session.waitForReady()
     await session.waitFor("the Docs mirror", async () =>
         session.execute<boolean>(`
             const frame = document.getElementById("eventtarget")
@@ -444,6 +445,7 @@ async function openDocs(offset = 0, path = "/docs") {
 
 async function openBlocks(id = "a", offset = 1) {
     await session.driver.get(pages.url("/blocks"))
+    await session.waitForReady()
     await session.waitFor("the block page", async () =>
         session.execute<boolean>("return Boolean(window.ready)"),
     )

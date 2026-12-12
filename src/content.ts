@@ -50,7 +50,7 @@ import * as keycast from "./keycast"
 import { isCommandlineElement } from "./commandline"
 import { IS_EMBEDDED, IS_OPTIONS, IS_PLAYGROUND } from "./frame"
 import { applyCustomCss, applyRingStyles } from "./style"
-import "./testhook"
+import { markReady } from "./testhook"
 
 const UI_TARGETS =
     'button, [role="button"], a, [role="menu"], [role="menuitem"], ' +
@@ -673,6 +673,7 @@ if (IS_PLAYGROUND) {
 function boot(): void {
     void settingsReady.then(() => {
         ready = true
+        markReady()
         syncStyles()
         activateIfFocused()
         ui.render()
