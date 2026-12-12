@@ -17,15 +17,16 @@ through `apply`. The design, decisions and boundary are in
 
 ## Done — continuous integration
 
-The first GitHub Actions run is green: 317/317 e2e tests, 572 unit tests and
-`web-ext lint`. Both preflights it was meant to watch were fine (the runner's
-Firefox is 161; Selenium Manager fetched the matching geckodriver). The run
-did surface two load-sensitive e2e races under the four-core runner's default
-overlap of seven headless Firefoxes; both tests now wait for the guest's
-readiness signal and for a new document marker, and the e2e lane runs its
-matrix and worker lanes sequentially. The workflow is in
-`.github/workflows/ci.yml`; the known-flakes note is in
-[DEVELOPMENT.md](../DEVELOPMENT.md).
+GitHub Actions is green: 317/317 e2e tests, 572 unit tests and `web-ext lint`
+on every push. Both preflights the first run was meant to watch were fine (the
+runner's Firefox is 161; Selenium Manager fetched the matching geckodriver).
+Getting there took a systemic test fix: under the four-core runner, three
+suites across two runs sent F8 before the content script had applied its test
+config, and the frame-reload test matched the outgoing document. Every F8 now
+waits for the guest's readiness signal, the reload test waits for a new
+document marker, and the e2e lane runs its matrix and worker lanes
+sequentially. The workflow is in `.github/workflows/ci.yml`; the known-flakes
+note is in [DEVELOPMENT.md](../DEVELOPMENT.md).
 
 ## Next up
 

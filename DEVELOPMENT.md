@@ -59,19 +59,21 @@ overlap). If a single suite fails on an otherwise green run, re-run it in
 isolation before investigating:
 `npx jest --config jest.config.e2e.cjs --runInBand <suite>`.
 
-The first CI run proved the point twice over. A standard runner has four
-cores, so the default overlap (five matrix shards plus two Jest workers)
-peaked at seven Firefoxes and surfaced two readiness races, both of which
-pass in isolation: F8 was sent before the content script had finished its
-settings read and test-config apply (silently dropped by `activate()`), and
-the frame-reload test matched the outgoing document while the reload was in
-flight. The test build now publishes `data-vimceratopsGuestReady` once both
-halves are in place, the session and suite helpers wait for it before F8,
-and the reload test marks the old document and waits for a document without
-the marker. CI runs the matrix and worker lanes sequentially
-(`E2E_OVERLAP=0`); wall time is about the same on a saturated runner. The
-mode-wait budget remains load-proofed (15 s, `waitForMode`), and
-`E2E_WORKERS` / `E2E_SHARDS` lower the pressure further if needed.
+The first two CI runs proved the point three times over, in three suites
+that all pass in isolation. A standard runner has four cores, so the default
+overlap (five matrix shards plus two Jest workers) peaked at seven Firefoxes.
+Most failures shared one race: F8 was sent before the content script had
+finished its settings read and test-config apply, so `activate()` silently
+dropped it. The frame-reload test had a second race: its wait matched the
+outgoing document while the reload was in flight. The test build now
+publishes `data-vimceratopsGuestReady` once both halves are in place;
+`EditorSession.press()`, `sendF8()` (used by every old-style suite),
+`openEditorPage()` and the hidden-frame helpers wait for it, and the reload
+test marks the old document and waits for a document without the marker. CI
+runs the matrix and worker lanes sequentially (`E2E_OVERLAP=0`); wall time is
+about the same on a saturated runner. The mode-wait budget remains
+load-proofed (15 s, `waitForMode`), and `E2E_WORKERS` / `E2E_SHARDS` lower the
+pressure further if needed.
 
 ### End-to-end suite
 

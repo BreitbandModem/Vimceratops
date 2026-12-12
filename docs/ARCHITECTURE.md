@@ -767,8 +767,9 @@ applies the keymaps, and sets `data-vimceratopsTestReady="1"` on `<html>`
 once the config is applied. The content-script boot additionally calls
 `testhook.markReady()` after `settingsReady`, and when both halves are done
 the document carries `data-vimceratopsGuestReady="1"`. That is the signal the
-session and the suite helpers wait for before sending F8: before it, a key
-is silently dropped. Every suite binds `<F8>` to `mode input` (Tridactyl-POC
+session and the suite helpers wait for before sending F8 (`sendF8()` in
+`e2e/utils.ts`, or `EditorSession.press()`); before it, a key is silently
+dropped. Every suite binds `<F8>` to `mode input` (Tridactyl-POC
 for the guest's normal mode) and the session's `waitForMode("input")`
 translates it.
 
