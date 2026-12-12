@@ -29,9 +29,10 @@ Firefox for desktop 142 or newer is required.
 6. In normal mode, a second `Escape` releases the field and returns the
    keyboard to the page or to Tridactyl.
 
-The badge shows the current mode and any pending keys. Optional keycast shows
-the keys you press and the action they run. Both are controlled from the
-options page.
+To change badge colours, keycast, per-site rules, custom CSS or keymaps, open
+the options page from `about:addons` → Vimceratops → **Preferences**. Settings
+are stored locally and apply to open tabs without a reload. See
+[COMMANDS.md](COMMANDS.md) for the full keymap command and motion reference.
 
 ## Features and limitations
 
@@ -114,52 +115,6 @@ You do not need to run a screen reader for this. If the badge does not appear,
 check that both settings are still on and reload the document. If you also use
 Tridactyl, source [contrib/tridactylrc](contrib/tridactylrc) so its
 insert/input `Escape` does not steal the key.
-
-## Settings
-
-Open the options page from `about:addons` → Vimceratops → **Preferences**.
-Settings are stored in `browser.storage.local` on this device and apply to
-open tabs without a reload.
-
-- **General** — global enable switch, default policy for unmatched sites,
-  sensitive-field opt-in, unmapped-key blocking, the open-line newline
-  (`o`/`O`), second-Escape release, insert-mode escape key and debug logging.
-  The insert escape key is a single key; remapping it lets Escape reach the
-  page while editing. The open-line newline defaults to a soft line break
-  (Shift+Enter), which never sends a chat message; *New paragraph* sends
-  Enter for editors that split blocks with it.
-- **Sites** — ordered rules; the first match wins. Use `example.com` for one
-  host, `*.example.com` for a domain and its subdomains, or `/regex/` for a
-  regular expression. A rule with *Disabled* excludes a site while the
-  default stays on. Each rule can also override the open-line newline.
-- **Appearance** — show/hide the badge, corner, pending-key suffix, per-mode
-  colours, the built-in mode-coloured ring on the focused field, and the
-  optional keycast overlay.
-- **Playground** — the real Vim layer running in an embedded page. Unsaved
-  settings and custom CSS apply live. The playground always runs, regardless
-  of the global and per-site switches.
-- **Custom CSS (advanced)** — import a `.css` file or paste a stylesheet. It
-  is stored locally and injected into enabled pages.
-- **Keymaps (advanced)** — JSON overrides merged over the defaults:
-
-  ```json
-  {
-    "normal": { "<C-d>": "vim.motion half_page_down", "q": "" }
-  }
-  ```
-
-  Commands are `vim.*`, `mode`, `prompt_search` or `composite`; an empty
-  command removes a mapping. See [COMMANDS.md](COMMANDS.md) for the full
-  command and motion reference.
-
-The save bar stays visible while you scroll and marks unsaved changes until
-you save. **Discard changes** restores the last saved settings without
-reloading the page. Each section also has a **Reset section** button.
-
-The **Custom CSS** and **Keymaps** textareas run the real Vimceratops layer.
-Click into one and press Escape for normal mode, so you can edit the
-configuration with the extension itself. Other inputs on the page keep their
-normal keyboard behaviour.
 
 ## Theming
 
