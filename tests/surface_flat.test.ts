@@ -13,7 +13,7 @@ import {
     FlatSurfaceProbe,
     flatSurfaceFor,
 } from "../src/vim/surface/drivers/flat"
-import { runSurfaceConformance } from "./surface_conformance"
+import { runSurfaceConformance, runWriteConformance } from "./surface_conformance"
 
 interface ResolvedState {
     value: string
@@ -33,6 +33,7 @@ function make(): { surface: FlatSurface; probe: FlatSurfaceProbe } {
 }
 
 runSurfaceConformance("FlatSurface", () => make())
+runWriteConformance("FlatSurface", () => make())
 
 function installFlatExecCommand(doc: Document = document): jest.Mock {
     const undoStack: ResolvedState[] = []

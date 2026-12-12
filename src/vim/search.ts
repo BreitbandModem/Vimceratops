@@ -7,12 +7,7 @@ import { Snapshot } from "./surface/contract"
 import { surfaceFor } from "./surface/resolver"
 import { searchWrapIndex, wordTextBounds } from "./text"
 import { siteKeyOnly } from "./sites"
-import {
-    blockCaret,
-    editorText,
-    globalOffset,
-    globalPointToDom,
-} from "./dom"
+import { blockCaret } from "./dom"
 import { revealSelection } from "./reveal"
 
 /** The last editor search per editor, for n and N. */
@@ -132,9 +127,11 @@ function pinPromptMatch(
     cancelPin = stop
 }
 
-/** The next match's index for a flat snapshot, wrapping like Vim's
- * wrapscan. Forward starts just past a collapsed caret (or at the active
- * end of a selection); backward starts at the lower end. */
+/** The next match's index for a snapshot, wrapping like Vim's wrapscan.
+ * Forward starts just past a collapsed caret (or at the active end of a
+ * selection); backward starts at the lower end. The DOM lane's old
+ * `from` arithmetic was exactly this over whole-editor offsets, so the
+ * migrated contenteditable path shares it with the flat lane. */
 export function searchMatch(
     snap: Snapshot,
     query: string,
@@ -171,27 +168,22 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
     cancelPin?.()
     if (!e || !query) return false
     if (e.isContentEditable) {
+        // The lane-level guard stays module-side, exactly as before: both
+        // selection ends must be inside the editor or the search declines.
+        // The surface maps the ends to whole-editor offsets; its header
+        // documents that an unmappable end collapses to the caret, which
+        // this guard already excludes for points outside the editor.
+        // Recorded M3b nuance: an end inside the root but outside every
+        // block used to hard-decline (`globalOffset === null`); it now
+        // collapses to the caret and the search proceeds from there.
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
-        const global = editorText(e)
-        const focus = globalOffset(e, global, selection.focusNode, selection.focusOffset)
-        if (focus === null) return false
-        const anchor = selection.isCollapsed ? focus
-            : globalOffset(e, global, selection.anchorNode, selection.anchorOffset)
-        if (anchor === null) return false
-        // Forward skips the match the caret is inside, as Vim does;
-        // backward excludes the match whose start the caret is on.
-        const from = backward
-            ? Math.min(anchor, focus)
-            : Math.max(anchor, focus) + (selection.isCollapsed ? 1 : 0)
-        const index = searchWrapIndex(global.text, query, from, backward)
+        const surface = surfaceFor(e)
+        if (!surface) return false
+        const index = searchMatch(surface.snapshot(), query, backward)
         if (index === null) return false
-        const [anchorNode, anchorOffset] = globalPointToDom(global, index)
-        const [focusNode, focusOffset] = globalPointToDom(global, index + query.length)
-        if (!anchorNode || !focusNode || !e.contains(anchorNode) || !e.contains(focusNode))
-            return false
-        selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+        if (!surface.setSelection(index, index + query.length)) return false
         revealSelection(e)
         return true
     }

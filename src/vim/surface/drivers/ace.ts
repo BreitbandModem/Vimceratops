@@ -28,6 +28,7 @@
 import { isTextInput } from "../../../editor_utils"
 import {
     ApplyResult,
+    BlockRef,
     BlockView,
     EditPlan,
     EditingSurface,
@@ -294,6 +295,14 @@ export class AceSurface implements EditingSurface {
     setSelection(anchor: Offset, head?: Offset): boolean {
         const nextHead = head ?? anchor
         return this.call("setSelection", anchor, nextHead) === true
+    }
+
+    /** Ace's offsets are already global: a block id is its line-start offset,
+     * so the block-local write is the same page-realm selection call. */
+    setCaretInBlock(block: BlockRef, offset: Offset): boolean {
+        if (typeof block !== "number") return false
+        if (!(offset >= 0)) return false
+        return this.setSelection(block + offset)
     }
 
     focus(): void {

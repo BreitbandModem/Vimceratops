@@ -115,16 +115,24 @@ export function vim_char_apply(
         return false
     }
     if (e.isContentEditable) {
+        if (!operator) {
+            // The contract-shaped half of this lane: a block-local move writes
+            // back through the surface's `setCaretInBlock`, so it never pays a
+            // whole-editor pass. The operator range below stays on its native
+            // BlockPoint channel by the M3b decision.
+            const surface = surfaceFor(e)
+            if (!surface) return abort()
+            const block = surface.snapshot().caretBlock
+            const target = move(block.text, block.caret, false)
+            if (target === null) return abort()
+            if (!surface.setCaretInBlock?.(block.id, target)) return abort()
+            revealCaret(e)
+            return true
+        }
         const model = blockCaret(e)
         if (!model) return abort()
         const target = move(model.text, model.textOffset, false)
         if (target === null) return abort()
-        if (!operator) {
-            if (!setBlockCaret(e, { block: model.block, offset: target }))
-                return abort()
-            revealCaret(e)
-            return true
-        }
         const range = findOperatorRange(model.textOffset, target, kind4)
         if (!range) return abort()
         const [startNode, startOffset] = blockPointToDom(model.block, range[0])

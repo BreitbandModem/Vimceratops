@@ -9,13 +9,16 @@
 import { BlockView, LineSpan, Offset } from "./contract"
 
 /** The logical line containing `offset`. A block is one logical line on a
- * flat surface; `to` excludes the hard break, as in LineSpan. */
+ * flat surface; `to` excludes the hard break, as in LineSpan. The block id is
+ * the line's start offset: the token every string-backed substrate can pass
+ * back to `setCaretInBlock`. The DOM driver supplies its block element
+ * instead. */
 export function blockAt(text: string, offset: Offset): BlockView {
     const head = Math.max(0, Math.min(offset, text.length))
     const from = head === 0 ? 0 : text.lastIndexOf("\n", head - 1) + 1
     const newline = text.indexOf("\n", head)
     const to = newline < 0 ? text.length : newline
-    return { text: text.slice(from, to), caret: head - from, from, to }
+    return { id: from, text: text.slice(from, to), caret: head - from, from, to }
 }
 
 /** Split on "\n" exactly. `next` is the offset just after the line's break,

@@ -11,6 +11,7 @@
 import {
     ApplyFailureReason,
     ApplyResult,
+    BlockRef,
     BlockView,
     EditPlan,
     EditingSurface,
@@ -261,6 +262,16 @@ export class FakeSurface implements EditingSurface {
         }
         this.selectionValue = { anchor, head: nextHead }
         return true
+    }
+
+    /** A block id is the line's start offset. Validate it against the current
+     * text so a stale id (a line that has since moved) fails closed. */
+    setCaretInBlock(block: BlockRef, offset: Offset): boolean {
+        if (typeof block !== "number") return false
+        if (!(offset >= 0)) return false
+        const line = blockAt(this.textValue, block)
+        if (line.from !== block || offset > line.to - line.from) return false
+        return this.setSelection(block + offset)
     }
 
     focus(): void {

@@ -25,6 +25,15 @@ export interface EditingSurface {
     apply(plan: EditPlan, expect?: number): ApplyResult
 
     setSelection(anchor: Offset, head?: Offset): boolean
+    /** Cheap block-local caret write for engines that already hold
+     * block-local coordinates. `block` is a `caretBlock.id` from this
+     * surface's snapshot and is opaque to the engine: only this surface
+     * interprets it.
+     *
+     * This exists for C2: the DOM hot path must never pay a whole-editor
+     * TreeWalker pass for a block-local move. Substrates whose offsets are
+     * already global implement it as a `setSelection` delegation. */
+    setCaretInBlock?(block: BlockRef, offset: number): boolean
     focus(): void
     reveal(offset: Offset): void
     undo(): boolean
@@ -41,7 +50,11 @@ export interface Snapshot {
     /** The caret's block - the O(block) hot path. Pre-materialised. */
     readonly caretBlock: BlockView
     /** Whole-document plain text. Memoised; the engine reads it only for
-     * cross-block semantics (search, matching %, quote/paren objects). */
+     * cross-block semantics (search, matching %, quote/paren objects).
+     * Substrates define their own whole-editor text: flat and model surfaces
+     * report the value/session string; the DOM surface reports `editorText`'s
+     * concatenation, which ends with one block separator per trailing block.
+     * Helpers that split into lines must tolerate the DOM form. */
     text(): string
     /** Logical line spans over text(). Memoised. Hard breaks are \n. */
     lines(): LineSpan[]
@@ -51,7 +64,14 @@ export interface Snapshot {
     units(): UnitSpan[]
 }
 
+/** An opaque, snapshot-stable block identity the driver defines: for flat
+ * and model substrates a line start or equivalent token, for the DOM the
+ * block element. The engine never inspects it; it only passes it back to the
+ * same surface's `setCaretInBlock`. */
+export type BlockRef = unknown
+
 export interface BlockView {
+    readonly id: BlockRef // driver-defined; opaque to the engine
     readonly text: string // block-local, hard breaks as \n
     readonly caret: Offset // caret offset within the block text
     readonly from: Offset // block extent over the whole-editor text()

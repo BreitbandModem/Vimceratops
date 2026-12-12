@@ -6,6 +6,7 @@ import {
 import {
     runInjectionConformance,
     runSurfaceConformance,
+    runWriteConformance,
 } from "./surface_conformance"
 
 function make(options: FakeSurfaceOptions = {}): {
@@ -17,6 +18,7 @@ function make(options: FakeSurfaceOptions = {}): {
 }
 
 runSurfaceConformance("FakeSurface", () => make())
+runWriteConformance("FakeSurface", () => make())
 runInjectionConformance("FakeSurface", () => make())
 
 describe("FakeSurface specifics", () => {
@@ -74,6 +76,7 @@ describe("FakeSurface specifics", () => {
             head: 4,
         })
         expect(surface.snapshot().caretBlock).toEqual({
+            id: 4,
             text: "two",
             caret: 0,
             from: 4,
@@ -140,6 +143,7 @@ describe("FakeSurface specifics", () => {
         expect(before.text()).toBe("one\ntwo")
         expect(before.selection).toEqual({ anchor: 2, head: 2 })
         expect(before.caretBlock).toEqual({
+            id: 0,
             text: "one",
             caret: 2,
             from: 0,

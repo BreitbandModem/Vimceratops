@@ -26,6 +26,7 @@
 import { applyToElem, isTextInput } from "../../../editor_utils"
 import {
     ApplyResult,
+    BlockRef,
     BlockView,
     EditPlan,
     EditingSurface,
@@ -286,6 +287,17 @@ export class FlatSurface implements EditingSurface {
             )
             return true
         })
+    }
+
+    /** A block id is the line's start offset. The flat substrate's offsets are
+     * already global, so this is a `setSelection` delegation after proving
+     * the id still names a line start. */
+    setCaretInBlock(block: BlockRef, offset: Offset): boolean {
+        if (typeof block !== "number") return false
+        if (!(offset >= 0)) return false
+        const line = blockAt(this.element.value, block)
+        if (line.from !== block || offset > line.to - line.from) return false
+        return this.setSelection(block + offset)
     }
 
     focus(): void {

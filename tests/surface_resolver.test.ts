@@ -1,19 +1,32 @@
 /**
- * The surface resolver, driven by stub model drivers. The Ace driver itself
- * needs a page realm and is verified by the sandbox matrix, so these tests
- * pin only the ordering and fail-through rules: a model surface wins, a
- * driver that declines falls through to the flat substrate, and a mirror
- * whose page realm cannot be reached is an ordinary flat field since the
- * key-only Ace policy retired.
+ * The surface resolver, driven by stub model drivers plus the real DOM driver
+ * for the contenteditable fall-through. The Ace driver itself needs a page
+ * realm and is verified by the sandbox matrix, so these tests pin only the
+ * ordering and fail-through rules: a model surface wins, a driver that
+ * declines falls through to the substrate driver, and a mirror whose page
+ * realm cannot be reached is an ordinary flat field since the key-only Ace
+ * policy retired.
  */
 import { EditingSurface } from "../src/vim/surface/contract"
 import { FlatSurface } from "../src/vim/surface/drivers/flat"
+import { DomSurface, domDriver } from "../src/vim/surface/drivers/dom"
 import { SurfaceDriver, surfaceFor } from "../src/vim/surface/resolver"
 import { FakeSurface } from "../src/vim/surface/testing/fake"
+import { caretAt, installContentEditable, removeContentEditable } from "./test_helpers"
 
 function textarea(markup = '<textarea id="editor"></textarea>'): HTMLTextAreaElement {
     document.body.innerHTML = markup
     return document.getElementById("editor") as HTMLTextAreaElement
+}
+
+/** A contenteditable host with a caret inside its first block. */
+function richEditor(markup = "<p>rich</p>"): HTMLElement {
+    document.body.innerHTML =
+        `<div contenteditable="true" id="editor">${markup}</div>`
+    const editor = document.getElementById("editor") as HTMLElement
+    const block = editor.querySelector("p") ?? editor
+    caretAt(block.firstChild ?? block, 0)
+    return editor
 }
 
 /** A model driver with an optional match predicate and probe counter. */
@@ -25,7 +38,13 @@ function driver(
 }
 
 describe("surfaceFor ordering", () => {
+    beforeEach(() => {
+        installContentEditable()
+    })
+
     afterEach(() => {
+        removeContentEditable()
+        document.getSelection()?.removeAllRanges()
         document.body.innerHTML = ""
     })
 
@@ -63,6 +82,28 @@ describe("surfaceFor ordering", () => {
 
         expect(surfaceFor(div, [])).toBeNull()
         expect(surfaceFor(null, [])).toBeNull()
+    })
+
+    test("the default resolver serves a contenteditable host through dom", () => {
+        const editor = richEditor()
+
+        expect(surfaceFor(editor)).toBeInstanceOf(DomSurface)
+    })
+
+    test("a model driver that declines falls through to the dom driver", () => {
+        const editor = richEditor()
+        const modelDriver = driver(() => true, () => null)
+
+        expect(surfaceFor(editor, [modelDriver, domDriver]))
+            .toBeInstanceOf(DomSurface)
+    })
+
+    test("a model surface still wins over the dom driver", () => {
+        const editor = richEditor()
+        const model = new FakeSurface({ id: "model" })
+        const modelDriver = driver(() => true, () => model)
+
+        expect(surfaceFor(editor, [modelDriver, domDriver])).toBe(model)
     })
 
     test("the first matching model driver wins", () => {

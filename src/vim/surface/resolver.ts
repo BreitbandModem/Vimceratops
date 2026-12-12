@@ -1,9 +1,14 @@
 /**
- * The surface resolver: model drivers first, then the flat substrate. A code
- * editor is a textarea or contenteditable whose DOM is a mirror, so a model
- * driver that can prove identity takes precedence over the mirror the page
- * exposes. When no model driver claims the element, the flat driver serves it
- * as it does today.
+ * The surface resolver: model drivers first, then the substrate drivers. A
+ * code editor is a textarea or contenteditable whose DOM is a mirror, so a
+ * model driver that can prove identity takes precedence over the mirror the
+ * page exposes. When no model driver claims the element, the flat driver
+ * serves input/textarea and the DOM driver serves a contenteditable host.
+ *
+ * The DOM driver sits after the flat substrate by construction: flat matches
+ * only input/textarea and contenteditable never matches it, so the two
+ * fall-throughs cannot collide. (The driver list below is tried in order;
+ * `flatSurfaceFor` is the final fallback after every driver declines.)
  *
  * Key-only profiles stay safe by construction: `flatSurfaceFor` refuses them,
  * so a key-only element is served only by a model driver whose identity probe
@@ -18,6 +23,7 @@
 import { EditingSurface } from "./contract"
 import { flatSurfaceFor } from "./drivers/flat"
 import { aceDriver } from "./drivers/ace"
+import { domDriver } from "./drivers/dom"
 
 /** One model driver. `matches` is a cheap structural test; identity is
  * proven in `create`, which returns null on any doubt. */
@@ -28,7 +34,7 @@ export interface SurfaceDriver {
     create(elem: HTMLElement): EditingSurface | null
 }
 
-const defaultDrivers: readonly SurfaceDriver[] = [aceDriver]
+const defaultDrivers: readonly SurfaceDriver[] = [aceDriver, domDriver]
 
 /** The best surface for `elem`, or null when no driver can serve it. A
  * throwing driver declines rather than escaping into the key loop. */
