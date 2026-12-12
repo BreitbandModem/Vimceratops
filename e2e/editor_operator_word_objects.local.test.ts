@@ -1,8 +1,8 @@
 import { createServer } from "http"
 import { AddressInfo } from "net"
-import { By, Key } from "selenium-webdriver"
+import { By } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitDrivers } from "./utils"
+import { getDriver, quitDrivers, sendF8 } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -30,7 +30,7 @@ async function openEditor(driver: Driver, id: string) {
     `)
     await driver.get(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
     await driver.findElement(By.id(id)).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
 }
 const object = (driver: Driver, op: string, scope: string) =>
     driver.actions().sendKeys(op).perform().then(() => driver.actions().sendKeys(scope, "w").perform())
@@ -63,7 +63,7 @@ test("ciw and caw enter insert mode with distinct whitespace ranges", async () =
     await object(driver, "c", "i")
     await driver.actions().sendKeys("NEW").perform()
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("one NEW three")
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await reset()
     await object(driver, "c", "a")
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("one three")

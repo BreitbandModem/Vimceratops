@@ -5,8 +5,9 @@ import { createServer, Server, ServerResponse } from "http"
 import { readFile } from "fs/promises"
 import { AddressInfo } from "net"
 import { extname, resolve, sep } from "path"
-import { By, Key } from "selenium-webdriver"
+import { By } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
+import { sendF8 } from "./utils"
 
 const CONTENT_TYPES: Record<string, string> = {
     ".css": "text/css",
@@ -125,5 +126,5 @@ export async function openEditorPage(
 ): Promise<void> {
     await driver.get(url)
     if (id) await driver.findElement(By.id(id)).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
 }

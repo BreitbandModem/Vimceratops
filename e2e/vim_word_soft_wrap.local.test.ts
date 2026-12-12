@@ -1,8 +1,8 @@
 import { createServer } from "http"
 import { AddressInfo } from "net"
-import { By, Key } from "selenium-webdriver"
+import { By } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitDrivers } from "./utils"
+import { getDriver, quitDrivers, sendF8 } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -23,7 +23,7 @@ test("b crosses a soft-wrapped line boundary, even after h", async () => {
         `)
         await driver.get(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
         await driver.findElement(By.id("editor")).click()
-        await driver.actions().sendKeys(Key.F8).perform()
+        await sendF8(driver)
         const wraps = await driver.executeScript<boolean>(`
             const text = document.getElementById("editor").firstChild
             const range = document.createRange()

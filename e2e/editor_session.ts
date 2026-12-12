@@ -7,7 +7,7 @@
  */
 import { By, Key } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitAllDrivers } from "./utils"
+import { getDriver, quitAllDrivers, waitForGuestReady } from "./utils"
 import { setEditorConfig } from "./editor_fixture"
 
 /** The copied POC suite names field modes in Tridactyl's vocabulary; the
@@ -138,8 +138,11 @@ export class EditorSession {
         )
     }
 
-    /** Send one or more keys/chords in a single WebDriver action. */
+    /** Send one or more keys/chords in a single WebDriver action. An F8
+     * waits for the guest first: it is a test-config imap, and a key that
+     * arrives while the content script is still booting is lost. */
     async press(...keys: string[]): Promise<void> {
+        if (keys.includes(Key.F8)) await this.waitForReady()
         await this.driver.actions().sendKeys(...keys).perform()
     }
 
@@ -147,6 +150,7 @@ export class EditorSession {
      * for multi-key sequences such as `>>` where the prefix must be parsed
      * before the next key arrives. */
     async pressWithPause(keys: string[], pauseMs = 80): Promise<void> {
+        if (keys.includes(Key.F8)) await this.waitForReady()
         const actions = this.driver.actions()
         keys.forEach((key, index) => {
             if (index) actions.pause(pauseMs)
@@ -166,16 +170,8 @@ export class EditorSession {
     /** Wait until the guest content script has loaded its settings and the
      * test config. Both land asynchronously after document_start; a key sent
      * before then (F8 in particular) is silently dropped by `activate()`. */
-    async waitForReady(timeout = 10000, pollMs = 25): Promise<void> {
-        await this.driver.wait(
-            () =>
-                this.driver.executeScript<boolean>(
-                    'return document.documentElement.dataset.vimceratopsGuestReady === "1"',
-                ),
-            timeout,
-            "Timed out waiting for the guest to be ready",
-            pollMs,
-        )
+    async waitForReady(timeout = 10000): Promise<void> {
+        await waitForGuestReady(this.driver, timeout)
     }
 
     /** Wait until the mode indicator reports `mode`. This is the

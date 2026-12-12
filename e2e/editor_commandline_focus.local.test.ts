@@ -4,6 +4,7 @@ import { By, Key } from "selenium-webdriver"
 import { EditorSession } from "./editor_session"
 import { EditorPages } from "./editor_fixture"
 import { bundleFile, SANDBOXES } from "./sandboxes/registry"
+import { waitForFrameGuest } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -167,6 +168,7 @@ test("a child-frame editor cannot steal from the top-frame prompt", async () => 
         await session.execute<boolean>(
             `return Boolean(${frameDocument}?.getElementById("frame-editor"))`,
         ))
+    await waitForFrameGuest(session.driver, "hidden")
     await session.execute(`
         const doc = ${frameDocument}
         const editor = doc.getElementById("frame-editor")

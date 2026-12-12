@@ -2,7 +2,7 @@ import { createServer } from "http"
 import { AddressInfo } from "net"
 import { By, Key } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitDrivers } from "./utils"
+import { getDriver, quitDrivers, sendF8 } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -43,7 +43,7 @@ test("hjkl move in a rich-text field without replacing its markup", async () => 
     const driver = await getDriver()
     await openInput(driver)
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     const html = await driver.executeScript<string>(`
         const editor = document.getElementById("rich")
         const text = editor.querySelector("strong").firstChild
@@ -75,7 +75,7 @@ test("w and b move between word starts, without changing text", async () => {
     const driver = await getDriver()
     await openInput(driver)
     await driver.findElement(By.id("plain")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const editor = document.getElementById("plain")
         editor.value = "one   two\\nthree"
@@ -101,7 +101,7 @@ test("w and b recover from a caret a re-render re-anchored on the host", async (
     const driver = await getDriver()
     await openInput(driver)
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     const html = await driver.executeScript<string>('return document.getElementById("rich").innerHTML')
     const pos = () => driver.executeScript<number>(`
         const editor = document.getElementById("rich")
@@ -148,7 +148,7 @@ test("G, gg and half-page motions keep the caret in view", async () => {
     const driver = await getDriver()
     await openInput(driver)
     await driver.findElement(By.id("tall")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const first = document.getElementById("tall").firstChild.firstChild
         document.getSelection().setBaseAndExtent(first, 0, first, 0)

@@ -1,8 +1,8 @@
 import { createServer } from "http"
 import { AddressInfo } from "net"
-import { By, Key } from "selenium-webdriver"
+import { By } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitDrivers } from "./utils"
+import { getDriver, quitDrivers, sendF8 } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -31,7 +31,7 @@ async function openEditor(driver: Driver) {
     `)
     await driver.get(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
     await driver.findElement(By.id("source")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const editor = document.getElementById("source")
         editor.value = "NEW"

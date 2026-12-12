@@ -2,7 +2,7 @@ import { createServer } from "http"
 import { AddressInfo } from "net"
 import { By, Key } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitDrivers } from "./utils"
+import { getDriver, quitDrivers, sendF8 } from "./utils"
 
 jest.setTimeout(40000)
 
@@ -70,7 +70,7 @@ async function open(driver: Driver, id: string) {
     `)
     await driver.get(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
     await driver.findElement(By.id(id)).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
 }
 
 async function plainCaret(driver: Driver) {
@@ -325,7 +325,7 @@ test("dd removes a line in textareas and rich text", async () => {
     expect(await driver.findElement(By.id("plain")).getAttribute("value")).toBe("one")
 
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelectorAll("#rich p")[2].firstChild
         document.getSelection().setBaseAndExtent(text, 0, text, 0)

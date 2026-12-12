@@ -1,6 +1,7 @@
 import { By, Key } from "selenium-webdriver"
 import { EditorSession } from "./editor_session"
 import { EditorPages } from "./editor_fixture"
+import { waitForFrameGuest } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -40,6 +41,7 @@ async function focusHiddenEditor(offset = 0): Promise<void> {
             `return Boolean(${frameDocument}?.getElementById("frame-editor"))`,
         ),
     )
+    await waitForFrameGuest(session.driver, "hidden")
     await session.execute(`
         const doc = ${frameDocument}
         const editor = doc.getElementById("frame-editor")

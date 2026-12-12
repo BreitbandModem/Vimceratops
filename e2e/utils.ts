@@ -1,7 +1,7 @@
 import { promises as fs } from "fs"
 import * as path from "path"
 import * as process from "process"
-import { Browser, Builder } from "selenium-webdriver"
+import { Browser, Builder, Key } from "selenium-webdriver"
 import { Driver, Options, ServiceBuilder } from "selenium-webdriver/firefox"
 const env = process.env
 const drivers = new Set<Driver>()
@@ -78,6 +78,53 @@ async function resetDriverSession(driver: Driver): Promise<void> {
     // clear("config") resets user bindings and leaves defaults in place;
     // clear("local") would also remove extension state we still need.
     await driver.executeScript('return tri.config.clear("config")')
+}
+
+/** Wait until the guest content script has loaded its settings and the test
+ * config. Both land asynchronously after document_start; a key sent before
+ * then (F8 in particular) is silently dropped by `activate()`. */
+export async function waitForGuestReady(
+    driver: Driver,
+    timeout = 10000,
+): Promise<void> {
+    await driver.wait(
+        () =>
+            driver.executeScript<boolean>(
+                'return document.documentElement.dataset.vimceratopsGuestReady === "1"',
+            ),
+        timeout,
+        "Timed out waiting for the guest to be ready",
+        25,
+    )
+}
+
+/** Send the test build's F8 (enter the guest's normal mode), after the guest
+ * is ready to receive it. Falls through immediately on an already-ready
+ * document, so repeated F8s inside one page cost nothing. */
+export async function sendF8(driver: Driver): Promise<void> {
+    await waitForGuestReady(driver)
+    await driver.actions().sendKeys(Key.F8).perform()
+}
+
+/** Wait until the guest content script inside a same-origin frame is ready.
+ * Key events go to the focused document, so a frame editor needs the frame's
+ * own signal, not the top document's. */
+export async function waitForFrameGuest(
+    driver: Driver,
+    frameId: string,
+    timeout = 10000,
+): Promise<void> {
+    await driver.wait(
+        () =>
+            driver.executeScript<boolean>(`
+                const doc = document.getElementById(${JSON.stringify(frameId)})
+                    ?.contentDocument
+                return doc?.documentElement?.dataset.vimceratopsGuestReady === "1"
+            `),
+        timeout,
+        `Timed out waiting for the guest in #${frameId}`,
+        25,
+    )
 }
 
 export async function getDriver() {

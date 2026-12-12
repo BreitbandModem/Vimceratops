@@ -2,7 +2,7 @@ import { createServer } from "http"
 import { AddressInfo } from "net"
 import { By, Key } from "selenium-webdriver"
 import { Driver } from "selenium-webdriver/firefox"
-import { getDriver, quitDrivers } from "./utils"
+import { getDriver, quitDrivers, sendF8 } from "./utils"
 
 jest.setTimeout(35000)
 
@@ -118,7 +118,7 @@ async function openEditor(
     `)
     await driver.get(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
 }
 
 test("o lets a page's Enter handler open a line in a nested list item", async () => {
@@ -166,7 +166,7 @@ test("O uses the previous line so the page caret lands in the new line", async (
     const driver = await getDriver()
     await openEditor(driver)
     await driver.findElement(By.id("plainRich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelectorAll("#plainRich p")[1].firstChild
         document.getSelection().setBaseAndExtent(text, 1, text, 1)
@@ -181,7 +181,7 @@ test("linewise P pastes into the line opened from the previous line", async () =
     const driver = await getDriver()
     await openEditor(driver)
     await driver.findElement(By.id("source")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const source = document.getElementById("source")
         source.value = "NEW"
@@ -190,7 +190,7 @@ test("linewise P pastes into the line opened from the previous line", async () =
     await driver.actions().sendKeys("y").perform()
     await driver.actions().sendKeys("y").perform()
     await driver.findElement(By.id("plainRich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelectorAll("#plainRich p")[1].firstChild
         document.getSelection().setBaseAndExtent(text, 1, text, 1)
@@ -204,7 +204,7 @@ test("linewise p pastes into a new list-item block", async () => {
     const driver = await getDriver()
     await openEditor(driver)
     await driver.findElement(By.id("source")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const source = document.getElementById("source")
         source.value = "NEW"
@@ -213,7 +213,7 @@ test("linewise p pastes into a new list-item block", async () => {
     await driver.actions().sendKeys("y").perform()
     await driver.actions().sendKeys("y").perform()
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelector("#rich li p").firstChild
         document.getSelection().setBaseAndExtent(text, 2, text, 2)
@@ -227,7 +227,7 @@ test("multiline linewise p pastes one list-item block per line", async () => {
     const driver = await getDriver()
     await openEditor(driver)
     await driver.findElement(By.id("source")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const source = document.getElementById("source")
         source.value = "A\\nB"
@@ -237,7 +237,7 @@ test("multiline linewise p pastes one list-item block per line", async () => {
     await driver.actions().sendKeys("j").perform()
     await driver.actions().sendKeys("y").perform()
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelector("#rich li p").firstChild
         document.getSelection().setBaseAndExtent(text, 2, text, 2)
@@ -251,7 +251,7 @@ test("linewise P pastes into a new list-item block above", async () => {
     const driver = await getDriver()
     await openEditor(driver)
     await driver.findElement(By.id("source")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const source = document.getElementById("source")
         source.value = "NEW"
@@ -260,7 +260,7 @@ test("linewise P pastes into a new list-item block above", async () => {
     await driver.actions().sendKeys("y").perform()
     await driver.actions().sendKeys("y").perform()
     await driver.findElement(By.id("rich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelector("#rich li p").firstChild
         document.getSelection().setBaseAndExtent(text, 2, text, 2)
@@ -274,7 +274,7 @@ test("linewise P above the first list item pastes into the empty item the page o
     const driver = await getDriver()
     await openEditor(driver)
     await driver.findElement(By.id("source")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const source = document.getElementById("source")
         source.value = "NEW"
@@ -283,7 +283,7 @@ test("linewise P above the first list item pastes into the empty item the page o
     await driver.actions().sendKeys("y").perform()
     await driver.actions().sendKeys("y").perform()
     await driver.findElement(By.id("pmRich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelector("#pmRich li p").firstChild
         document.getSelection().setBaseAndExtent(text, 0, text, 0)
@@ -313,7 +313,7 @@ test("O keeps the current block and lands on the soft line above", async () => {
     const driver = await getDriver()
     await openEditor(driver, "soft")
     await driver.findElement(By.id("plainRich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelectorAll("#plainRich p")[1].firstChild
         document.getSelection().setBaseAndExtent(text, 1, text, 1)
@@ -350,7 +350,7 @@ test("Enter on O's leading soft line opens an empty block above", async () => {
     const driver = await getDriver()
     await openEditor(driver, "soft")
     await driver.findElement(By.id("plainRich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelectorAll("#plainRich p")[1].firstChild
         document.getSelection().setBaseAndExtent(text, 0, text, 0)
@@ -376,7 +376,7 @@ test("a site rule overrides the global open-line newline", async () => {
         }],
     })
     await driver.findElement(By.id("plainRich")).click()
-    await driver.actions().sendKeys(Key.F8).perform()
+    await sendF8(driver)
     await driver.executeScript(`
         const text = document.querySelectorAll("#plainRich p")[1].firstChild
         document.getSelection().setBaseAndExtent(text, 1, text, 1)
