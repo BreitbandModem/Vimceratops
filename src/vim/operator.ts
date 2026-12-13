@@ -47,6 +47,7 @@ import {
 import { change_line, delete_line } from "./edit"
 import { yankWholeLine } from "./yank"
 
+import { isDomEditor } from "./native_selection"
 /** Only one editor can be operator-pending at a time: the content
  * state's mode is global, so a single pending operator is enough. */
 let pending: {
@@ -120,7 +121,7 @@ export function applyOperatorSelection(
         cancelOperator(e)
         return null
     }
-    const changePoint = operator === "c" && e.isContentEditable ? rangeStartPoint(e) : null
+    const changePoint = operator === "c" && isDomEditor(e) ? rangeStartPoint(e) : null
     const deletion = visual_delete(e)
     if (!deletion) {
         cancelOperator(e)
@@ -139,7 +140,7 @@ export function operator_start(
     count = 1,
 ): boolean {
     if (!e || (operator !== "d" && operator !== "c" && operator !== "y")) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !e.contains(selection.anchorNode) || !selection.isCollapsed)
             return false
@@ -167,7 +168,7 @@ export function operator_cancel(_e: HTMLElement): boolean {
 }
 
 function selectChangeWord(e: HTMLElement): boolean {
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
         const model = blockCaret(e)
@@ -302,7 +303,7 @@ export function operator_apply(
         cancelOperator(e)
         return null
     }
-    const selection = e.isContentEditable ? e.ownerDocument.getSelection() : null
+    const selection = isDomEditor(e) ? e.ownerDocument.getSelection() : null
     const surface = selection ? null : sessionFor(e).surface
     const originalNode = selection?.anchorNode
     const originalOffset = selection?.anchorOffset
@@ -333,7 +334,7 @@ export function operator_apply(
     // cap in a rich editor keeps the paragraph's block so insert mode has
     // somewhere to type, like cc does for a single line.
     else if (operator === "c" && motion === "around_paragraph")
-        selected = e.isContentEditable
+        selected = isDomEditor(e)
             ? visual_inside_paragraph(e)
             : visual_around_paragraph(e, true)
     else if (motion)

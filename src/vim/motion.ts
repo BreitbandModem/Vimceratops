@@ -116,7 +116,7 @@ function nextLineOffset(snap: Snapshot): number {
 
 export function vim_motion(e: HTMLElement, motion?: string): boolean {
     if (!e || !motion || !vimMotions.has(motion)) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const model = blockCaret(e)
         if (!model) return false
         // A windowed site model cannot answer document-edge motions; let
@@ -167,7 +167,7 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
 // Vim's lowercase word: letters/digits/underscore or a punctuation run.
 function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const model = blockCaret(e)
         if (!model) return false
         const point = blockWordStartTarget(e, model, direction)
@@ -244,7 +244,7 @@ function moveCaret(
     granularity: "character" | "line",
     plain: (surface: EditingSurface) => boolean,
 ): boolean {
-    if (!e?.isContentEditable) {
+    if (!e || sessionFor(e).kind !== "dom") {
         const native = keyOnlyInput(e, input => {
             if (!isTextInput(input))
                 return false

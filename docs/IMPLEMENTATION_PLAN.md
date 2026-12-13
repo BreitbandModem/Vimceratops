@@ -70,7 +70,7 @@ place where substrate and page truth are decided.
 Baseline measured 2026-12-13 (`src/` = 14,866 lines, unit = 32 files / 572
 tests). Targets are review gates, not vanity metrics; the e2e matrix is the
 behavior gate. The current column records the latest landed state (WS3a:
-`src/` = 15,205 lines, unit = 38 files / 593 tests).
+`src/` = 15,246 lines, unit = 38 files / 594 tests).
 
 | Metric | Baseline | Current | Target | Why |
 | --- | ---: | ---: | ---: | --- |
@@ -81,7 +81,7 @@ behavior gate. The current column records the latest landed state (WS3a:
 | Engine modules importing a platform barrel | 12 | 0 | narrow modules only | Narrow dependency |
 | `router.ts` `any` uses in command args/results | several | 0 | 0 | Typed outcomes |
 | Per-call flat/DOM surface lifecycle | yes | yes | decided | Cache or stateless, documented |
-| `npm test` | 572 pass | 593 pass | 593+ pass | No regression |
+| `npm test` | 572 pass | 594 pass | 594+ pass | No regression |
 | e2e matrix | 0 bug, 0 gap | 0 bug, 0 gap | unchanged | Behavior gate |
 
 ## 4. Workstreams
@@ -151,7 +151,7 @@ with `beginEditorSession` / `endEditorSession`; `yank`, `edit` and `motion`
 use `sessionFor`. **Slice B is also landed:** `find`, `search`, `operator`,
 `put`, `history` and the surface-shaped paths in `visual.ts` use the session;
 `surfaceFor` now appears only inside `editor_session.ts`. Unit suite:
-38 files / 593 tests. Focused e2e: `editor_surfaces`, the yank suites,
+38 files / 594 tests. Focused e2e: `editor_surfaces`, the yank suites,
 `vim_motions`, the change suites, `editor_find_*`, `editor_search`, the
 operator suites, the put suites, the visual suites and `editor_native_undo`,
 all green.
@@ -202,7 +202,7 @@ session is the resolution point.
 the router fallback calls `session.nativeKey`; `siteKeyOnly` now appears only
 in `sites/policies.ts` and the flat driver's refusal. Command modules use
 `sessionFor(element).keyOnly` instead of importing the site predicate. Unit
-suite: 38 files / 593 tests. Focused e2e: `editor_sites`, `editor_surfaces`
+suite: 38 files / 594 tests. Focused e2e: `editor_sites`, `editor_surfaces`
 and `editor_native_undo`, green.
 
 **WS2b is landed (2026-12-13).** `src/vim/native_lane.ts` owns
@@ -301,7 +301,7 @@ guard, and the unused surface `nativeKey` is removed. DOM keeps
 - Flat/DOM probes live outside the driver modules.
 - Contract: `nativeKey` gone; `transaction` and `expect` carry explicit
   future/pass-through comments.
-- Capability tests: 38 suites / 593 tests; focused e2e (native undo, surfaces,
+- Capability tests: 38 suites / 594 tests; focused e2e (native undo, surfaces,
   yank, change) green.
 
 **Acceptance**
@@ -460,18 +460,20 @@ Measured on the closed tree (2026-12-13):
 | Direct `surfaceFor(` call sites | 51 | 0 outside `editor_session.ts` |
 | `siteKeyOnly` checks outside the site layer/flat driver | 40 | 0 |
 | `applyToElem` calls in command modules | 32 | 2 (operator flat restore) |
+| `isContentEditable` occurrences | 67 | 9, confined to DOM drivers/model/keys, the session kind check and `native_selection.ts` |
+| Generic command modules inspecting `isContentEditable` | 19 | 0 (they use `session.kind`) |
 | Key-only mirror branch bodies | 29 | 8 selection-shape checks |
 | `router.ts` `any` in command args/results | several | 0 |
 | Platform modules | `dom.ts`, `sites.ts`, `visual.ts` monoliths | `dom/{model,keys}`, `sites/{index,policies,keys}`, `visual/{selection,objects,line,edits,mirror}` |
 | Flat driver | 486 lines with a dead ledger | 329 lines, browser-owned history |
 | Surface probes | in production driver files | `surface/testing/driver_probes.ts` |
-| Unit tests | 32 files / 572 tests | 38 files / 593 tests |
+| Unit tests | 32 files / 572 tests | 38 files / 594 tests |
 | E2E | 317 non-matrix + 710 matrix cases | same, full run green |
 | Production smoke | 16 checks | 16/16 green |
 
-What did **not** change: `isContentEditable` still appears ~67 times in the
-engine, and commands still choose between rich and flat arms. That substrate
-branching is the largest remaining abstraction debt; the surface is now the
-resolution point for every command, but the command bodies are not yet
-substrate-blind. WS1 Slice C (explicit session arguments) is the recorded
-follow-up; feature work is out of scope for this pass.
+What did **not** change: the recorded native boundary still has per-command
+branches (visual edits, operator application, block-local motions), and
+generic commands still choose rich/flat operations by `session.kind`. The
+surface is now the resolution point for every command, but the command bodies
+are not yet substrate-blind. WS1 Slice C (explicit session arguments) is the
+recorded follow-up; feature work is out of scope for this pass.

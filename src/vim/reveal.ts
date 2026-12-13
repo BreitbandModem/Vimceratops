@@ -1,3 +1,4 @@
+import { isDomEditor } from "./native_selection"
 /** Keeping the caret and search matches in view.
  *
  * Programmatically moving a selection never scrolls, so rich editors need an
@@ -33,7 +34,7 @@ function scrollContainer(node: Node, win: Window): HTMLElement | null {
  * scroll offset. The view moves just enough to keep the context visible
  * rather than re-centring on every keystroke. */
 export function revealRange(e: HTMLElement, range: Range): void {
-    if (!e.isContentEditable) return
+    if (!isDomEditor(e)) return
     const win = e.ownerDocument.defaultView
     if (!win) return
     // jsdom has no layout: there is nothing to scroll without the range box.

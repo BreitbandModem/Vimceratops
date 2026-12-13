@@ -52,6 +52,7 @@ import { IS_EMBEDDED, IS_OPTIONS, IS_PLAYGROUND } from "./frame"
 import { applyCustomCss, applyRingStyles } from "./style"
 import { markReady } from "./testhook"
 
+import { isDomEditor } from "./vim/native_selection"
 const UI_TARGETS =
     'button, [role="button"], a, [role="menu"], [role="menuitem"], ' +
     '[role="dialog"], [role="toolbar"], [role="listbox"], input, select, ' +
@@ -150,7 +151,7 @@ function hasEditorSelection(editor: HTMLElement): boolean {
             return false
         }
     }
-    if (!editor.isContentEditable) return false
+    if (!isDomEditor(editor)) return false
     const selection = editor.ownerDocument.getSelection()
     if (!selection || selection.isCollapsed) return false
     const { anchorNode, focusNode } = selection

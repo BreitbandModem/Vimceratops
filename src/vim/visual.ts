@@ -24,6 +24,7 @@ import {
     swappedSelection,
     visualMoveTarget,
 } from "./visual/selection"
+import { isDomEditor } from "./native_selection"
 export * from "./visual/selection"
 export * from "./visual/line"
 import { moveMirrorSelectionTo } from "./visual/mirror"
@@ -33,7 +34,7 @@ export * from "./visual/edits"
 /** Extend the active visual selection to a Vim motion target. */
 export function visual_motion(e: HTMLElement, motion?: string): boolean {
     if (!e || !motion || !vimMotions.has(motion)) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         // Recorded deferral (EDITING_SURFACE_TARGET §5.1): the block-local
         // motion family stays on its native BlockPoint channel. Its target
         // is computed over the caret's block (`blockMotionTarget`), and
@@ -77,7 +78,7 @@ export function visual_motion(e: HTMLElement, motion?: string): boolean {
 
 function visualMove(e: HTMLElement, direction: "forward" | "backward", unit: "character" | "line"): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         // Recorded deferral (§5.1): the browser's own `selection.modify` is
         // the visual-line channel (`l`/`h`/`j`/`k` over wrapped rendering and
         // pills). A snapshot's logical lines cannot reproduce it, and the
@@ -143,7 +144,7 @@ export const visual_previous_line = (e: HTMLElement) => visualMove(e, "backward"
 /** Swap the active and fixed ends of an editor visual selection. */
 export function visual_swap_ends(e: HTMLElement): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         // Both ends must already belong to the editor: the surface maps a
         // selection whose anchor sits outside it to the caret, which would

@@ -40,13 +40,14 @@ import { revealCaret } from "../reveal"
 import { extendSelection, textObjectSelection } from "./selection"
 import { moveMirrorSelectionTo } from "./mirror"
 
+import { isDomEditor } from "../native_selection"
 export function visualTextObject(
     e: HTMLElement,
     find: (text: string, caret: number) => TextPair | null,
     around: boolean,
 ): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         // Quote and paren pairs can span blocks. The DOM surface's `text()`
         // is the same whole-editor `editorText` concatenation this lane used
         // directly, so the pair is found once and `setSelection` maps both
@@ -72,7 +73,7 @@ function visualTextRange(
     bounds: (text: string, caret: number, selected: boolean) => TextPair | null,
 ): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         // Recorded deferral (§5.1): word objects stay block-local. The range
         // is computed over one block's raw text and written with
         // `blockPointToDom` on that block; the surface's block-scoped write
@@ -212,7 +213,7 @@ function selectCodeSpan(e: HTMLElement, span: HTMLElement, around: boolean): boo
  * the line takes the first of the two the line offers: the literal
  * pair, or a code span further along. */
 export function visualBackticks(e: HTMLElement, around: boolean): boolean {
-    if (e?.isContentEditable) {
+    if (isDomEditor(e)) {
         // Recorded deferral (§5.1): a code span is a DOM node with no
         // offset range - `caretCodeSpan`/`selectCodeSpan` resolve the live
         // element and select its node contents. The literal backtick pair
@@ -379,7 +380,7 @@ export function visual_inside_paragraph(
     excludeTrailingNewline = false,
 ): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const span = paragraphLineSpan(e, false)
         return span ? selectParagraphLineSpan(e, span, false) : false
     }
@@ -399,7 +400,7 @@ export function visual_around_paragraph(
     excludeTrailingNewline = false,
 ): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const span = paragraphLineSpan(e, true)
         return span ? selectParagraphLineSpan(e, span, true) : false
     }
@@ -418,7 +419,7 @@ export function visualWord(
     big = false,
 ): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false

@@ -22,6 +22,7 @@ import { lineStarts } from "../text"
 import { siteLineBlocks } from "../sites/policies"
 import { lineSelectionBounds, lineSelectionSpan } from "./selection"
 
+import { isDomEditor } from "../native_selection"
 export interface LineSelection {
     anchor: number
     focus: number
@@ -78,7 +79,7 @@ function renderLineSelection(e: HTMLElement): boolean {
     const editor = state.root || caretEditor(e)
     const backward = state.focus < state.anchor ||
         (state.focus === state.anchor && state.reversed)
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         // Recorded deferral (§5.1): linewise rendering is structural. Whole
         // blocks are selected between their parent's children
         // (`setBaseAndExtent(parent, start, parent, end + 1)`), hard breaks
@@ -162,7 +163,7 @@ export function visual_line_start(e: HTMLElement): boolean {
     let lines: EditorLine[] | undefined
     let multiRoot = false
     const editor = caretEditor(e)
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         const lineCaret = visualLineStructure(e, editor)
         if (!lineCaret) return false
         focus = lineCaret.index
@@ -199,7 +200,7 @@ export function visual_line_start(e: HTMLElement): boolean {
  * lines. */
 function lineCountFor(editor: HTMLElement, state: LineSelection): number {
     if (state.lines) return state.lines.length
-    if (editor.isContentEditable) return editorLines(editor).length
+    if (isDomEditor(editor)) return editorLines(editor).length
     const surface = sessionFor(editor).surface
     return surface ? surface.snapshot().lines().length : 0
 }
@@ -252,7 +253,7 @@ export function visual_line_to_char(e: HTMLElement): boolean {
     const editor = state.root || caretEditor(e)
     const backward = state.focus < state.anchor ||
         (state.focus === state.anchor && state.reversed)
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         // Recorded deferral (§5.1): the characterwise conversion keeps the
         // captured line structure and the key-only text-level endpoints; a
         // whole-document span would not reproduce hard-break or Docs shapes.

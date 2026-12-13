@@ -7,6 +7,7 @@
 
 import { isTextInput } from "./editor_utils"
 
+import { isDomEditor } from "./vim/native_selection"
 export type SelectionDirection = "forward" | "backward" | "none"
 
 export interface TextSelectionSnapshot {
@@ -46,7 +47,7 @@ function snapshotText(
 }
 
 function snapshotRich(editor: HTMLElement): RichSelectionSnapshot | null {
-    if (!editor.isContentEditable) return null
+    if (!isDomEditor(editor)) return null
     const selection = editor.ownerDocument.getSelection()
     const anchorNode = selection?.anchorNode
     const focusNode = selection?.focusNode

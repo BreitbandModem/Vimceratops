@@ -54,4 +54,13 @@ describe("source architecture", () => {
         const barrels = [/from\s+"\.\/sites"/, /from\s+"\.\.\/sites"/, /from\s+"\.\.\/\.\.\/sites"/]
         expect(barrels.flatMap(pattern => hits(pattern))).toEqual([])
     })
+
+    test("isContentEditable is confined to the DOM implementation and its boundary helper", () => {
+        expect(hits(/\bisContentEditable\b/)).toEqual([
+            "vim/dom/keys.ts",
+            "vim/dom/model.ts",
+            "vim/native_selection.ts",
+            "vim/surface/drivers/dom.ts",
+        ])
+    })
 })

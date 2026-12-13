@@ -39,6 +39,7 @@ import {
 import { OpenLineNewline, settings, siteOpenLineNewline } from "../../settings"
 import { SemanticKey, genericKeys } from "./keys"
 
+import { isDomEditor } from "../native_selection"
 export interface SitePolicy {
     id: string
     /** Native keys are the only channel here: the visible DOM is a window,
@@ -111,7 +112,7 @@ function currentUnit(e: HTMLElement, units: HTMLElement[]): HTMLElement | null {
 }
 
 function isJiraEditor(elem: HTMLElement): boolean {
-    if (!elem.isContentEditable || !elem.closest(".ProseMirror")) return false
+    if (!isDomEditor(elem) || !elem.closest(".ProseMirror")) return false
     try {
         const host = elem.ownerDocument.defaultView?.location.hostname ?? ""
         return /(^|\.)atlassian\.net$/i.test(host)
@@ -272,7 +273,7 @@ const notion: SitePolicy = {
         redo: [{ key: "z", ctrlKey: true, shiftKey: true }],
     },
     match(elem) {
-        if (!elem.isContentEditable) return false
+        if (!isDomEditor(elem)) return false
         return !!notionBlock(elem)
     },
     units: notionUnits,

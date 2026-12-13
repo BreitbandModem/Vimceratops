@@ -10,6 +10,7 @@ import { state } from "./state"
 import { isEnabledFor, settings } from "./settings"
 import { IS_EMBEDDED, IS_OPTIONS } from "./frame"
 
+import { isDomEditor } from "./vim/native_selection"
 const TEXT_INPUT_TYPES = new Set([
     "text",
     "search",
@@ -104,7 +105,7 @@ export function editingHost(element: Element | null): HTMLElement | null {
     if (!element || typeof element.closest !== "function") return null
     const host = element.closest<HTMLElement>('[contenteditable="true"]')
     if (host) return host
-    if ((element as HTMLElement).isContentEditable) return element as HTMLElement
+    if (isDomEditor(element as HTMLElement)) return element as HTMLElement
     return null
 }
 

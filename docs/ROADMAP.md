@@ -20,7 +20,7 @@ through `apply`. The design, decisions and boundary are in
 ## Done — continuous integration
 
 GitHub Actions is green: the e2e lane’s 317 non-matrix tests plus 710
-generated matrix cases, 593 unit tests and `web-ext lint` on every push. Both
+generated matrix cases, 594 unit tests and `web-ext lint` on every push. Both
 preflights the first run was meant to watch were fine (the runner's Firefox is
 161; Selenium Manager fetched the matching geckodriver). Getting there took a
 systemic test fix: under the four-core runner, three suites across two runs
@@ -55,6 +55,9 @@ the command registry to avoid churn.
   effects ahead of `:` and macros.
 - **Tests.** Run command-level conformance over `FakeSurface` and add
   offset-mapping property tests.
+- **Substrate choice.** Generic commands use `session.kind`; the recorded
+  native lanes use `isDomEditor`; raw `isContentEditable` checks dropped from
+  67 to 9, confined to the DOM implementation and boundary helper.
 
 ## Parked — Notion, may come back around
 

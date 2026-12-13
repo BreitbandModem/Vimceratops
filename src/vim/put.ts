@@ -85,7 +85,7 @@ function insertText(e: HTMLElement, text: string): boolean | Promise<boolean> {
     const site = siteInsertText(e, text)
     if (site !== null) return site
     if (e.ownerDocument.execCommand("insertText", false, text)) return true
-    if (e.isContentEditable && text) return dispatchSyntheticInsert(e, text)
+    if (sessionFor(e).kind === "dom" && text) return dispatchSyntheticInsert(e, text)
     return false
 }
 
@@ -234,7 +234,7 @@ export async function waitForEdit(
  * break Notion/list semantics. Left byte-identical on purpose. */
 function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         // Sites with their own caret and keys (Docs) open the line themselves.
         const siteOpen = siteOpenLine(e, before)
         if (siteOpen !== null) return siteOpen
@@ -417,7 +417,7 @@ async function putRichLinewise(e: HTMLElement, text: string, before: boolean): P
  * insert where the caret is instead of `p` landing one character right. */
 function put(e: HTMLElement, text?: string, linewise = false, before = false): boolean | Promise<boolean> {
     if (!e || text === undefined) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         // Linewise put is a page-native key recipe (openLine's Enter/soft
         // break per line), not the selection-then-insert cascade. Recorded
         // deferral (EDITING_SURFACE_TARGET §5.1); stays module-side.

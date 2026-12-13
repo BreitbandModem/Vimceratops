@@ -31,7 +31,7 @@ const lastFind = new WeakMap<HTMLElement, { char: string, kind: "f" | "t" | "F" 
 
 function armChar(e: HTMLElement, kind: "f" | "t" | "F" | "T" | "r"): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
     } else if (!isTextInput(e)) {
@@ -114,7 +114,7 @@ export function vim_char_apply(
         cancelOperator(e)
         return false
     }
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         if (!operator) {
             // The contract-shaped half of this lane: a block-local move writes
             // back through the surface's `setCaretInBlock`, so it never pays a
@@ -206,7 +206,7 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
     // one; the stored find is never rewritten, so , keeps walking past
     // the original starting point instead of toggling back.
     const kind = reverse ? flip[find.kind] : find.kind
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const model = blockCaret(e)
         if (!model) return false
         const target = vimFindTarget(model.text, model.textOffset, find.char, kind, true)
@@ -257,7 +257,7 @@ function replaceChar(
     e: HTMLElement,
     char: string,
 ): boolean | Promise<boolean> {
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const model = blockCaret(e)
         if (!model) return false
         const at = model.textOffset

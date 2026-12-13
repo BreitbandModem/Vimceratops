@@ -151,7 +151,7 @@ function insertCascade(e: HTMLElement, text: string): boolean | Promise<boolean>
     } catch (_) {
         // Fall through to the accessibility channel.
     }
-    if (e.isContentEditable && text) return dispatchSyntheticInsert(e, text)
+    if (isContentEditableHost(e) && text) return dispatchSyntheticInsert(e, text)
     return false
 }
 

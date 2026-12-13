@@ -10,6 +10,7 @@ import {
 import { siteHistory } from "./sites/policies"
 import { sessionFor } from "./editor_session"
 
+import { isDomEditor } from "./native_selection"
 /** How long an undo/redo may take to publish its restored selection on a
  * page that owns its own history. A trusted key or click ends the wait
  * earlier: from then on the page's caret belongs to the user, not to us. */
@@ -36,7 +37,7 @@ function collapseRestoredSelection(e: HTMLElement): void {
         }
         return
     }
-    if (!e.isContentEditable) return
+    if (!isDomEditor(e)) return
     const selection = e.ownerDocument.getSelection()
     if (!selection || selection.isCollapsed || !selection.rangeCount) return
     const range = selection.getRangeAt(0)
@@ -150,7 +151,7 @@ function historyCommand(
     // A rich editor that owns its model history often rejects the native
     // command, especially redo after its own undo. Offer the key first;
     // only a page that does not handle it reaches the surface.
-    if (e.isContentEditable && dispatchHistoryKey(e, operation)) {
+    if (isDomEditor(e) && dispatchHistoryKey(e, operation)) {
         guardRestoredSelection(e)
         return true
     }

@@ -551,11 +551,12 @@ not the current state. In the tree today:
   Ace reads are.
 - The DOM's contract-shaped reads and writes are surface-served; the visual
   edit family and operator application remain the recorded native lane.
-- The engine still branches on substrate: `surfaceFor` is confined to the
-  session, `siteKeyOnly` to `sites/policies.ts`/the flat driver, and the
-  key-only mirror plumbing to `native_lane.ts`, but ~67 `isContentEditable`
-  occurrences, two `applyToElem` calls and eight key-only selection-shape
-  checks remain.
+- The engine still branches on substrate, but the choice is explicit:
+  `surfaceFor` is confined to the session, `siteKeyOnly` to
+  `sites/policies.ts`/the flat driver, generic commands use `session.kind`,
+  the recorded native lanes use `isDomEditor`, and `isContentEditable` is
+  down to nine driver/helper occurrences. Two `applyToElem` calls and eight
+  key-only selection-shape checks remain.
 - `router.ts` no longer knows `siteKeyOnly`: its fallback calls
   `session.nativeKey`. `CommandMeta.native` is still router metadata; search
   already uses `snapshot().text()`.

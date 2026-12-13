@@ -12,7 +12,7 @@ import {
 
 /** Copy the logical line containing the caret, including its newline. */
 export function yankWholeLine(e: HTMLElement): string | null {
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const line = caretLine(e)
         return line ? line.text + "\n" : null
     }
@@ -37,7 +37,7 @@ export function yankWholeLine(e: HTMLElement): string | null {
 /** Copy from the caret to the logical line end, without its newline. */
 export function yank_to_line_end(e: HTMLElement): string | null {
     if (!e) return null
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const model = blockCaret(e)
         if (!model) return null
         const [, lineEnd] = lineBounds(model.text, model.textOffset)

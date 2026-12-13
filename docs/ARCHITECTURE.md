@@ -74,7 +74,7 @@ Vocabulary used throughout, matching the code comments:
 | Command surface | 124 registered `vim.*` commands (`src/vim/commands.ts`), 42 with declarative `CommandMeta` |
 | Modes | `insert`, `normal`, `visual`, `visualline`, `operator`, `char` |
 | Settings | `browser.storage.local`, key `"settings"`; per-site rules; live update without reload |
-| Tests | Unit: jsdom, 38 files / 593 tests. E2E: Selenium + headless Firefox, 59 suite files plus a 13-sandbox × 65-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
+| Tests | Unit: jsdom, 38 files / 594 tests. E2E: Selenium + headless Firefox, 59 suite files plus a 13-sandbox × 65-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
 | Lineage | Engine extracted from Tridactyl's `feature/vim-edit` branch; Docs key recipe adapted from Vim-For-Docs; both Apache-2.0 ([NOTICE.md](../NOTICE.md)) |
 | Distribution | AMO listing; reviewer source archive because esbuild bundles the extension |
 
@@ -335,7 +335,7 @@ handles them (`all_frames: true`).
 ### 4.5 The engine
 
 The engine (`src/vim/`, extracted from Tridactyl) is the largest part of the
-codebase: 7,868 lines of commands and DOM algorithms plus a 2,245-line
+codebase: 7,906 lines of commands and DOM algorithms plus a 2,245-line
 editing-surface layer. Its shape:
 
 | Module | Lines | Role |
@@ -836,7 +836,7 @@ browser tier protects exactly what jsdom cannot:
 ```mermaid
 flowchart TB
     subgraph T1["Tier 1 — unit, npm test"]
-        UT["jsdom, 38 files / 593 tests<br/>engine + guest layer + surface conformance,<br/>execCommand and Selection.modify shims"]
+        UT["jsdom, 38 files / 594 tests<br/>engine + guest layer + surface conformance,<br/>execCommand and Selection.modify shims"]
         GATE["tests/matrix_coverage.test.ts<br/>coverage gate, browser-free"]
     end
     subgraph T2["Tier 2 — e2e matrix, npm run test:e2e"]
@@ -1170,12 +1170,15 @@ architectural rationale for it.
   through `sessionFor` (51 direct `surfaceFor` calls before WS1). The key-only
   decision and mirror plumbing are centralized (`session.keyOnly`,
   `native_lane.ts`), and `siteKeyOnly` is confined to `sites/policies.ts` and
-  the flat driver. The engine still branches on substrate: ~67
-  `isContentEditable` occurrences, two `applyToElem` calls and eight key-only
-  selection-shape checks in `src/vim/`. Flat and DOM surfaces are per-call;
-  only Ace is cached. `transaction` is a documented pass-through on flat/DOM,
-  `expect` is a future stale guard, and the unused surface `nativeKey` was
-  removed; the DOM driver declares `history: "none"` because the page owns
+  the flat driver. Substrate choice is now explicit: generic command modules
+  use `session.kind`, the recorded native lanes use `isDomEditor`, and
+  `isContentEditable` is down to nine occurrences in the DOM drivers, block
+  model/key dispatch, the session kind check and the boundary helper. Two
+  `applyToElem` calls and eight key-only selection-shape checks remain. Flat
+  and DOM surfaces are per-call; only Ace is cached. `transaction` is a
+  documented pass-through on flat/DOM, `expect` is a future stale guard, and
+  the unused surface `nativeKey` was removed; the DOM driver declares
+  `history: "none"` because the page owns
   undo, and its `undo()` delegates to `execCommand`. The rich/flat command
   branches are the main abstraction debt; the plan addresses them without
   reopening the deliberately deferred visual/operator boundary.

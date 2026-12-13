@@ -88,7 +88,7 @@ export function delete_under_caret(
 ): Register | false | Promise<Register | false> {
     if (!e) return false
     const repeat = Math.max(1, Math.min(count || 1, 1000))
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         // The rich cascade behind the contract: the line's block-local text
         // gives the register and the range, mapped to whole-editor offsets.
         // The block model already declines a caret at the line end (including
@@ -143,7 +143,7 @@ export function delete_under_caret(
 
 export function delete_to_line_end(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const surface = sessionFor(e).surface
         if (!surface) return false
         const block = surface.snapshot().caretBlock
@@ -191,7 +191,7 @@ export function delete_to_line_end(e: HTMLElement): Register | false | Promise<R
 
 export function delete_line(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const surface = sessionFor(e).surface
         if (!surface) return false
         const caretBlock = surface.snapshot().caretBlock
@@ -318,7 +318,7 @@ export function delete_line(e: HTMLElement): Register | false | Promise<Register
  * so the replacement text stays in it. */
 export function change_line(e: HTMLElement): Register | false {
     if (!e) return false
-    if (!e.isContentEditable) {
+    if (!(sessionFor(e).kind === "dom")) {
         const native = keyOnlyInput(e, input => {
             if (!isTextInput(input)) return false
             if (input.selectionStart === null) return false

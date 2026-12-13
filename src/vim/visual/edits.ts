@@ -35,9 +35,10 @@ import { lineSelectionBounds, lineSelectionFocusStart, lineSelectionSpan, visual
 import { lineStarts } from "../text"
 import { LineSelection, lineSelectionFor } from "./line"
 
+import { isDomEditor } from "../native_selection"
 export function selectedText(e: HTMLElement): string | null {
     if (!e) return null
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode || selection.isCollapsed ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return null
@@ -93,7 +94,7 @@ export function visual_delete(e: HTMLElement): Register | false | Promise<Regist
     if (!e) return false
     const text = selectedText(e)
     if (text === null) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         const range = selection?.rangeCount ? selection.getRangeAt(0) : null
         const atom = range ? selectedAtom(e, range) : null
@@ -142,7 +143,7 @@ export function visual_delete(e: HTMLElement): Register | false | Promise<Regist
 export function visual_yank(e: HTMLElement): string | null {
     const text = selectedText(e)
     if (text === null) return null
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         const range = selection.getRangeAt(0)
         selection.setBaseAndExtent(
@@ -161,7 +162,7 @@ export function visual_yank(e: HTMLElement): string | null {
  * visual mode without a selection. */
 export function visual_deselect(e: HTMLElement): boolean {
     if (!e) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const surface = sessionFor(e).surface
         if (surface) {
             // The caret's block is the snapshot's eager O(block) read, and
@@ -193,7 +194,7 @@ export function visual_line_deselect(e: HTMLElement): boolean {
     const state = lineSelectionFor(e)
     const editor = state?.root || caretEditor(e)
     if (!state) return visual_deselect(editor)
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         // Recorded deferral (§5.1): the focus line's start needs the
         // module-side line structure. A line after a hard break starts
         // *after* the break, which `blockPointToDom`/`setCaretInBlock` cannot
@@ -222,7 +223,7 @@ export function visual_line_deselect(e: HTMLElement): boolean {
  * with the caret where the changed text began, as in Vim. */
 export function visual_change(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
-    const point = e.isContentEditable ? rangeStartPoint(e) : null
+    const point = isDomEditor(e) ? rangeStartPoint(e) : null
     const deletion = visual_delete(e)
     if (point) keepChangeCaret(e, point, deletion)
     return deletion
@@ -287,7 +288,7 @@ function selectedLineText(
     state: LineSelection,
     editor: HTMLElement,
 ): string | null {
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         const lines = state.lines || editorLines(editor)
         const bounds = lineSelectionBounds(state, lines.length)
         const first = lines[bounds.first]
@@ -312,7 +313,7 @@ export function visual_line_change(e: HTMLElement): Register | false | Promise<R
     const editor = state?.root || caretEditor(e)
     const text = state ? selectedLineText(state, editor) : null
     if (text === null) return false
-    if (!editor.isContentEditable)
+    if (!isDomEditor(editor))
         return deletionOutcome(text, true, visual_delete(editor))
     if (!state || state.anchor !== state.focus) return false
     const lines = state.lines || editorLines(editor)
@@ -356,7 +357,7 @@ export function visual_line_delete(e: HTMLElement): Register | false | Promise<R
     const editor = state.root || caretEditor(e)
     const text = selectedLineText(state, editor)
     if (text === null) return false
-    const lines = state.lines || (editor.isContentEditable ? editorLines(editor) : [])
+    const lines = state.lines || (isDomEditor(editor) ? editorLines(editor) : [])
     const bounds = lines.length
         ? lineSelectionBounds(state, lines.length)
         : null
@@ -364,7 +365,7 @@ export function visual_line_delete(e: HTMLElement): Register | false | Promise<R
         ? lines.slice(bounds.first, bounds.last + 1).map(line => line.block)
         : []
     const result = visual_delete(editor)
-    if (!editor.isContentEditable || !selectedBlocks.length)
+    if (!isDomEditor(editor) || !selectedBlocks.length)
         return deletionOutcome(text, true, result)
     return deletionOutcome(text, true, (async () => {
         const settled = await result
@@ -394,7 +395,7 @@ export function visual_line_yank(e: HTMLElement): string | null {
     const editor = state.root || caretEditor(e)
     const text = selectedLineText(state, editor)
     if (text === null) return null
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         const selection = editor.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode) return null
         const lines = state.lines || editorLines(editor)
@@ -425,7 +426,7 @@ export function visual_put(
     linewise?: boolean,
 ): boolean | Promise<boolean> {
     if (!e || text === undefined) return false
-    if (e.isContentEditable) {
+    if (isDomEditor(e)) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode || selection.isCollapsed ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
@@ -467,7 +468,7 @@ export function visual_line_put(
     const state = lineSelectionFor(e)
     if (!state) return false
     const editor = state.root || caretEditor(e)
-    if (editor.isContentEditable) {
+    if (isDomEditor(editor)) {
         const lines = state.lines || editorLines(editor)
         if (Math.min(state.anchor, state.focus) >= lines.length) return false
         const bounds = lineSelectionBounds(state, lines.length)

@@ -71,7 +71,7 @@ function pinPromptMatch(
     previous: SelectionSnapshot | null,
 ): void {
     cancelPin?.()
-    if (!e.isContentEditable || !applied) return
+    if (!(sessionFor(e).kind === "dom") || !applied) return
     const doc = e.ownerDocument
     const win = doc.defaultView
     if (!win) return
@@ -169,7 +169,7 @@ export function wordUnderCaretText(snap: Snapshot): string | null {
 function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean {
     cancelPin?.()
     if (!e || !query) return false
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         // The lane-level guard stays module-side, exactly as before: both
         // selection ends must be inside the editor or the search declines.
         // The surface maps the ends to whole-editor offsets; its header
@@ -220,7 +220,7 @@ function searchAndRemember(e: HTMLElement, query: string, backward: boolean): bo
 
 /** The word under the caret, as Vim's * and # search it. */
 function wordUnderCaret(e: HTMLElement): string | null {
-    if (e.isContentEditable) {
+    if (sessionFor(e).kind === "dom") {
         const model = blockCaret(e)
         if (!model) return null
         const bounds = wordTextBounds(model.text, model.textOffset, false)

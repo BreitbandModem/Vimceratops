@@ -16,6 +16,7 @@ import {
     lineSelectionFor,
 } from "./visual"
 
+import { isDomEditor } from "./native_selection"
 /** >> and << (and visual > and <): change the nesting of the list item
  * under the caret by giving the page its own Tab or Shift-Tab, as Jira's
  * editor does interactively. Outside lists, or for pages that ignore
@@ -40,11 +41,11 @@ function dispatchListKey(e: HTMLElement, shift: boolean): boolean {
 
 /** >> : nest the list item under the caret one level deeper. */
 export const editor_indent = (e: HTMLElement) =>
-    !e || !e.isContentEditable ? false : dispatchListKey(e, false)
+    !e || !isDomEditor(e) ? false : dispatchListKey(e, false)
 
 /** << : lift the list item under the caret one level out. */
 export const editor_outdent = (e: HTMLElement) =>
-    !e || !e.isContentEditable ? false : dispatchListKey(e, true)
+    !e || !isDomEditor(e) ? false : dispatchListKey(e, true)
 
 /** The blocks a visual selection spans, in document order: the selected
  * line range in linewise mode, or every block from the anchor's to the
@@ -84,7 +85,7 @@ function visualIndent(
     e: HTMLElement,
     shift: boolean,
 ): boolean | Promise<boolean> {
-    if (!e || !e.isContentEditable) return false
+    if (!e || !isDomEditor(e)) return false
     const targets = visualSelectionBlocks(e)
     if (!targets.length) return false
     const ordered = shift ? targets : targets.slice().reverse()

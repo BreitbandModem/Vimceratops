@@ -28,9 +28,17 @@ import {
 import { surfaceFor } from "./surface/resolver"
 import { dispatchSiteKey, SitePolicy, sitePolicy } from "./sites/policies"
 import { SemanticKey } from "./sites/keys"
+import { isDomEditor } from "./native_selection"
+
+export type EditorKind = "flat" | "dom" | "model" | "native"
 
 export interface EditorSession {
     readonly element: HTMLElement
+    /** The substrate the session resolved, or `"native"` for a key-only
+     * target with no surface. A contenteditable host that cannot resolve a
+     * block model stays `"dom"` so the generic rich lanes still decline
+     * instead of silently falling into the flat path. */
+    readonly kind: EditorKind
     /** Resolved once per session; null when no driver can serve the element. */
     readonly surface: EditingSurface | null
     /** The first matching site policy, or null. */
@@ -63,6 +71,12 @@ class EditorSessionImpl implements EditorSession {
 
     constructor(element: HTMLElement) {
         this.element = element
+    }
+
+    get kind(): EditorKind {
+        const surface = this.surface
+        if (surface) return surface.capabilities.substrate
+        return isDomEditor(this.element) ? "dom" : "native"
     }
 
     get surface(): EditingSurface | null {
