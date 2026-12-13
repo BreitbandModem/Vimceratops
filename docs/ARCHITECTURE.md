@@ -69,7 +69,7 @@ Vocabulary used throughout, matching the code comments:
 | Manifest | MV2, Firefox desktop only, `strict_min_version` 142. Content script injected at `document_start`, `all_frames`, `match_about_blank`, `<all_urls>` |
 | Runtime surface | Content script in every frame plus an options page. **No background script in production.** |
 | Permissions | `clipboardWrite`, `storage` |
-| Source | TypeScript; ~15.0k lines in `src/` — ~4.8k engine, ~4.9k adapter layer, ~5.3k integration |
+| Source | TypeScript; ~15.0k lines in `src/` — ~4.8k engine, ~5.1k adapter layer, ~5.1k integration |
 | Editor adapter | One `EditorAdapter` contract (`src/editor/contract.ts`) with flat, rich, mirror and Ace adapters, a shared line model and a 31-case conformance suite; the legacy surface/session/key-only layer is gone |
 | Bundler | esbuild → two IIFE bundles: `content.js`, `options.js` |
 | Command surface | 82 registered `vim.*` commands over a typed `CommandContext`/`Outcome` layer (`src/vim/commands.ts`, `src/vim/command.ts`), no native-key fallbacks |
@@ -337,7 +337,7 @@ handles them (`all_frames: true`).
 
 The engine (`src/vim/`, extracted from Tridactyl) holds the Vim algorithms,
 the command layer and the site seam. The adapters live beside it in
-`src/editor/`. The engine is ~4.8k lines; the adapter layer is ~4.9k.
+`src/editor/`. The engine is ~4.8k lines; the adapter layer is ~5.1k.
 
 | Module | Lines | Role |
 | --- | --- | --- |
@@ -371,7 +371,10 @@ The adapter layer:
 | `line_editor.ts` | 665 | Shared Vim semantics over logical lines |
 | `textdoc.ts` | 83 | Offset/line math for the shared model |
 | `flat.ts` | 339 | `input`/`textarea` value + selection |
-| `rich.ts` | 1499 | Contenteditable block model + page-first write cascade |
+| `rich.ts` | 234 | Thin `EditorAdapter` facade over the rich modules |
+| `rich_state.ts` | 359 | Block projection, line state and DOM rendering |
+| `rich_motions.ts` | 378 | Motions, text objects and selection operations |
+| `rich_edits.ts` | 762 | Range edits, line deletes, visual put, open lines, indent |
 | `rich_dom.ts` | 249 | Page-native open-line and linewise-put recipes |
 | `rich_objects.ts` | 278 | Code-span and structural paragraph objects |
 | `rich_soft_line.ts` | 176 | Empty soft-line promotion |
@@ -1133,12 +1136,14 @@ architectural rationale for it.
   hardcoded checkout (`/home/matthias/git/tridactyl/web-ext-artifacts`). The
   16-check base smoke is fully self-contained; the 19-check variant is not
   portable until that path is parameterised.
-- **Adapter weight is concentrated.** The rich adapter and its page recipes
-  (`rich.ts`, `rich_dom.ts`, `rich_objects.ts`, `rich_soft_line.ts`) are the
-  largest part of the adapter layer because they carry the page-first write
-  cascade and site quirks. The shared line model and the pure `text.ts` core
-  are the stable contracts; new substrates implement the adapter verbs rather
-  than adding branches to commands.
+- **Adapter weight is concentrated, but split by concern.** The rich adapter
+  is no longer one large class: `rich.ts` is a thin contract facade over
+  `rich_state` (projection/rendering), `rich_motions`, `rich_edits` and the
+  page recipes (`rich_dom`, `rich_objects`, `rich_soft_line`). It is still the
+  largest adapter because that is where the page-first write cascade and site
+  quirks live. The shared line model and the pure `text.ts` core are the
+  stable contracts; new substrates implement the adapter verbs rather than
+  adding branches to commands.
 - **The old surface/session layer is gone.** `src/vim/surface/**`,
   `editor_session.ts`, `native_lane.ts`, the old visual/operator/find/edit/
   indent/pure-helper modules and their key-only branches are deleted. Every

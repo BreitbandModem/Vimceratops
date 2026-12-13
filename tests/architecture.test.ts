@@ -248,7 +248,7 @@ describe("source architecture", () => {
     test("siteKeyOnly is confined to the policy registry and the adapters", () => {
         expect(hits(/\bsiteKeyOnly\(/)).toEqual([
             "editor/resolve.ts",
-            "editor/rich.ts",
+            "editor/rich_state.ts",
             "vim/sites/policies.ts",
         ])
     })

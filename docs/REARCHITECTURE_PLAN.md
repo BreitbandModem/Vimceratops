@@ -576,7 +576,9 @@ find/change suites (152 tests), the full 58-suite / 317-test e2e tier, the
 through the adapter and keeps prompt-match pinning in the boundary module;
 history uses the rich adapter's site-hook → model-chord → native cascade.
 `src/editor/rich_dom.ts`, `rich_objects.ts` and `rich_soft_line.ts` now own
-the page-native recipes, and `mirror.ts` owns its own mirror helpers.
+the page-native recipes, and `mirror.ts` owns its own mirror helpers. The rich
+adapter itself is split by concern: `rich.ts` is a thin contract facade over
+`rich_state` (projection/rendering), `rich_motions` and `rich_edits`.
 
 The entire legacy layer is deleted: `src/vim/surface/**`,
 `editor_session.ts`, `native_lane.ts`, the old `visual/**`, `operator.ts`,
