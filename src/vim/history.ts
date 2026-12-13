@@ -4,6 +4,7 @@
 import { isTextInput } from "../editor_utils"
 import { state } from "../state"
 import { adapterFor } from "../editor/resolve"
+import type { EditorAdapter } from "../editor/contract"
 import { isDomEditor } from "./native_selection"
 /** How long an undo/redo may take to publish its restored selection on a
  * page that owns its own history. A trusted key or click ends the wait
@@ -89,7 +90,8 @@ function guardRestoredSelection(e: HTMLElement): void {
         stopRestoredSelectionGuard, RESTORED_SELECTION_WINDOW_MS)
 }
 
-async function historyCommand(
+export async function historyWith(
+    adapter: EditorAdapter,
     e: HTMLElement,
     operation: "undo" | "redo",
 ): Promise<boolean> {
@@ -101,13 +103,19 @@ async function historyCommand(
         // active element is its editable ancestor. The edit is still ours.
         !(active && active.contains(e)))
         return false
-    const adapter = adapterFor(e)
-    if (!adapter) return false
     const changed = operation === "undo"
         ? await adapter.undo()
         : await adapter.redo()
     guardRestoredSelection(e)
     return changed
+}
+
+async function historyCommand(
+    e: HTMLElement,
+    operation: "undo" | "redo",
+): Promise<boolean> {
+    const adapter = adapterFor(e)
+    return adapter ? historyWith(adapter, e, operation) : false
 }
 
 /** Use the focused editor's native undo history. */

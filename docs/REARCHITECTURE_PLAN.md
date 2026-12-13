@@ -1,11 +1,11 @@
 # Rearchitecture plan: adapter v2
 
-Status: in progress (Phases 0–2, 3.0–3.6 and 3.7's visual/operator/find migration landed, 2026-12-13). This plan
-supersedes the contract layer described in
+Status: **complete** (Phases 0–3 landed 2026-12-13; Phases 4–5 remain
+optional follow-ups). This plan supersedes the contract layer described in
 [EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md) and the follow-ups
-deferred by the closed [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). The
-as-built runtime remains described in [ARCHITECTURE.md](ARCHITECTURE.md) until
-the migration lands; the last phase rewrites that document.
+deferred by the closed [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) now describes the as-built adapter-v2
+runtime.
 
 ## 1. The problem in one paragraph
 
@@ -522,11 +522,12 @@ page-realm bridge and its caching/drop-on-failure rules.
 Delete `native_lane.ts`, `native_selection.ts`, `KeyOnlyInput`,
 `nativeFallbacks` and the eight remaining key-only selection-shape checks.
 
-**3.7 Resolution and the first command family are in progress (2026-12-13).**
+**3.7 Resolution and the first command family landed next (2026-12-13).**
 `editor/resolve.ts` resolves and caches one adapter per element: Ace (only
 when the page-realm bridge proves it), the Docs mirror, the rich adapter for a
-readable contenteditable caret, then flat. `CommandContext` carries both the
-adapter and the legacy session, so command families migrate one at a time.
+readable contenteditable caret, then flat. During the migration
+`CommandContext` briefly carried both the adapter and a legacy session; the
+session is gone now and commands see only the adapter.
 
 Motions, yank-to-line-end, `x`, `D` and `o/O/p/P` now run on adapter verbs.
 The rich adapter's line motions use `selection.modify` plus the site boundary
@@ -534,15 +535,13 @@ key, and document/paragraph walks try `siteMotionTarget`/`setSiteCaret` before
 the block model, restoring the Notion behaviour. A layout-free realm falls
 back to the shared line model. Open-line and linewise put reuse the existing
 proven page-key recipes (`openLineRich`, `putRichLinewise`) behind the adapter,
-so the soft/paragraph newline and site behaviour stay byte-identical. The
-remaining families (visual, operator, find/search, indent/history) still use
-the session/surface.
+so the soft/paragraph newline and site behaviour stay byte-identical.
 
-Metrics so far: substrate checks in command modules **257 → 241**,
-`sessionFor` **80 → 66**, `keyOnlyInput` **21 → 15**, native fallbacks
-**11 → 2**, `execCommand` outside adapters **31 → 29**, unit suite **770**.
-Full matrix 710/710, all 58 e2e suites / 317 tests and production smoke 16/16
-are green.
+**Final metrics.** Substrate checks in command modules **257 → 0**,
+`sessionFor` **80 → 0**, `surfaceFor` **51 → 0**, `keyOnlyInput` **21 → 0**,
+native fallbacks **11 → 0**, `execCommand` outside adapters **31 → 0**.
+Unit suite **30 files / 448 tests** (12 capability skips); full matrix
+710/710, all 58 e2e suites / 317 tests and production smoke 16/16 green.
 
 **Visual, operator and find are landed on the adapter (2026-12-13).** A first
 port exposed 43 real old-behaviour quirks; the five contract extensions it
@@ -573,17 +572,26 @@ line inside its paragraph. The gate set is now green: all 30 operator/visual/
 find/change suites (152 tests), the full 58-suite / 317-test e2e tier, the
 710-case sandbox matrix and the 16-test production smoke.
 
-The next families are find/search (find already uses the adapter through
-`vim/find_commands.ts`; search remains on its site-pinned prompt path) and
-indent/history. The rich adapter now implements `indent` (list Tab/Shift-Tab,
-bottom-up indent, top-down outdent), so the visual `>`/`<` commands run
-through the adapter too.
+**Search, history and deletion are landed (2026-12-13).** Search selects
+through the adapter and keeps prompt-match pinning in the boundary module;
+history uses the rich adapter's site-hook → model-chord → native cascade.
+`src/editor/rich_dom.ts`, `rich_objects.ts` and `rich_soft_line.ts` now own
+the page-native recipes, and `mirror.ts` owns its own mirror helpers.
 
-**3.7 Resolution + deletion (1–2 PRs).**
-`src/editor/resolve.ts` (`element → adapter`) with the old driver ordering and
-fail-closed behaviour. Delete `src/vim/surface/**`, `src/vim/editor_session.ts`,
-`src/vim/dom.ts` (barrel), and fold `src/vim/dom/model.ts` + `dom/keys.ts` into
-`src/editor/rich/`. Update `tests/architecture.test.ts` to hard gates.
+The entire legacy layer is deleted: `src/vim/surface/**`,
+`editor_session.ts`, `native_lane.ts`, the old `visual/**`, `operator.ts`,
+`find.ts`, `edit.ts`, `indent.ts`, `soft_line.ts`, `put.ts` helpers and
+`yank.ts`. The Ace page-realm bridge moved to `editor/ace_surface.ts`; the
+Snapshot/LineSpan types moved to `vim/snapshot.ts`; text span math moved to
+`vim/textspans.ts`. `vim/search.ts` and `vim/history.ts` remain as explicit
+DOM boundary helpers (prompt pinning and the restored-selection guard).
+`dom.ts` stays a narrow barrel over `dom/model.ts` and `dom/keys.ts`.
+
+`tests/architecture.test.ts` now enforces zero command-module substrate
+checks, zero imports of the retired layer, and the narrowed `siteKeyOnly`
+and `isContentEditable` boundaries. The old unit suites for the deleted
+modules were removed; the adapter conformance suite and the e2e matrix are
+the behaviour spec.
 
 Gate per PR: `npm run typecheck`, `npm test`, focused e2e; matrix shards for
 the affected sandboxes. Phase gate: full matrix, smoke, no metric regressions.
@@ -753,7 +761,7 @@ the lists are a ratchet that may only shrink.
 | 0 Baseline and guardrails | landed | `scripts/architecture-metrics.mjs`, `npm run metrics`, `DEBT` ratchet in `tests/architecture.test.ts`, baseline in §6 |
 | 1 State and outcomes | landed | one `VimState`, `vim/command.ts`, typed command layer, `tests/command_outcomes.test.ts`, 14 focused e2e suites green |
 | 2 Shell and overlay | landed | `shell/parser.ts` + `shell/lifecycle.ts`, `overlay.ts`, `tests/parser.test.ts`, focused e2e green |
-| 3 Adapter v2 | in progress | all five adapters + conformance; resolver cached; motions/yank/x/D/put on adapter verbs; full e2e/smoke green; visual/operator/find next |
+| 3 Adapter v2 | landed | all adapters + conformance; every command family on adapter verbs; legacy surface/session/native lane deleted; 0 command substrate checks; full e2e/matrix/smoke green |
 | 4 Settings schema | proposed | descriptor table, options e2e |
 | 5 Vocabulary cleanup | proposed | registry ≤ 60, generated labels |
-| 6 Docs and cleanup | proposed | rewritten `ARCHITECTURE.md`, plan closed |
+| 6 Docs and cleanup | landed | `ARCHITECTURE.md` rewritten for adapter v2, `DEVELOPMENT.md` counts updated, this plan closed |

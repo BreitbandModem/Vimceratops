@@ -18,7 +18,8 @@ import {
     TextObject,
 } from "./contract"
 import { FlatAdapter } from "./flat"
-import { inputCaret } from "../vim/caret"
+import { inputCaret, inputSelectionEnds } from "../vim/caret"
+import { dispatchSyntheticKey } from "../vim/dom/keys"
 import {
     backwardWordEndTarget,
     bracketPair,
@@ -35,8 +36,7 @@ import {
     wordEndTarget,
     wordTextBounds,
 } from "../vim/text"
-import { moveMirrorTo } from "../vim/motion"
-import { moveMirrorSelectionTo } from "../vim/visual/mirror"
+
 import {
     dispatchSiteKey,
     siteDeleteLine,
@@ -49,6 +49,46 @@ import { SemanticKey, semanticKeyForMotion } from "../vim/sites/keys"
 const OK: EditResult = { ok: true }
 const REJECTED: EditResult = { ok: false, reason: "rejected" }
 const UNSUPPORTED: EditResult = { ok: false, reason: "unsupported" }
+
+/** Move a mirror input's real caret to a text-model offset. Ace keeps its
+ * own selection behind a textarea that only mirrors the visible line, so
+ * setting the textarea selection does nothing. Arrow keys do reach its
+ * model; use one per character while the target stays on the mirrored
+ * line. Off the line (or off the mirror), return false so the caller can
+ * send the page's own semantic key. */
+function moveMirrorTo(
+    e: HTMLElement,
+    input: HTMLInputElement | HTMLTextAreaElement,
+    target: number,
+): boolean {
+    const caret = inputCaret(input)
+    if (target === caret) return false
+    const [lineStart, lineEnd] = lineBounds(input.value, caret)
+    if (target < lineStart || target > lineEnd) return false
+    const key = target > caret ? "ArrowRight" : "ArrowLeft"
+    for (let steps = Math.abs(target - caret); steps > 0; steps--)
+        dispatchSyntheticKey(e, key)
+    return true
+}
+
+/** Extend a key-only mirror input's selection by one arrow per character.
+ * Ace owns the real selection behind its textarea; Shift+Arrow moves it,
+ * while setting the textarea selection directly does not. Off the mirrored
+ * line, return false so the caller can keep its fallback. */
+function moveMirrorSelectionTo(
+    e: HTMLElement,
+    input: HTMLInputElement | HTMLTextAreaElement,
+    target: number,
+): boolean {
+    const { focus } = inputSelectionEnds(input)
+    if (target === focus) return false
+    const [lineStart, lineEnd] = lineBounds(input.value, focus)
+    if (target < lineStart || target > lineEnd) return false
+    const key = target > focus ? "ArrowRight" : "ArrowLeft"
+    for (let steps = Math.abs(target - focus); steps > 0; steps--)
+        dispatchSyntheticKey(e, { key, shiftKey: true })
+    return true
+}
 
 function semanticFor(motion: Motion): SemanticKey | null {
     if (typeof motion === "object") return null

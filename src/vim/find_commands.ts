@@ -7,7 +7,7 @@
 import type { CommandContext, Outcome } from "./command"
 import type { Motion } from "../editor/contract"
 import { state } from "../state"
-import { cancelOperator, pendingOperator } from "./operator"
+import { cancelOperator, pendingOperator } from "./operator_state"
 
 type FindKind = "f" | "t" | "F" | "T"
 

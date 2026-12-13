@@ -2,14 +2,6 @@
 
 import { runHostAction } from "../src/host_action"
 import { textarea } from "./test_helpers"
-import {
-    LineSelection,
-    lineSelections,
-    lineSelectionFor,
-    restoreLineSelection,
-    snapshotLineSelection,
-} from "../src/vim/visual"
-
 beforeEach(() => {
     document.body.innerHTML = ""
 })
@@ -227,16 +219,4 @@ test("restores when focus moves to ordinary page chrome", async () => {
     expect(document.activeElement).toBe(editor)
     expect(editor.selectionStart).toBe(2)
     expect(editor.selectionEnd).toBe(8)
-})
-
-test("snapshots and restores the internal visual-line state", () => {
-    const editor = textarea("one\ntwo\nthree")
-    const seeded: LineSelection = { anchor: 1, focus: 2 }
-    lineSelections.set(editor, seeded)
-    const snapshot = snapshotLineSelection(editor)
-    expect(snapshot).toMatchObject({ anchor: 1, focus: 2 })
-
-    lineSelections.set(editor, { anchor: 0, focus: 0 })
-    expect(restoreLineSelection(editor, snapshot)).toBe(true)
-    expect(lineSelectionFor(editor)).toMatchObject({ anchor: 1, focus: 2 })
 })

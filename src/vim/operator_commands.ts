@@ -7,7 +7,7 @@
 import type { CommandContext, Outcome } from "./command"
 import type { Motion, TextObject } from "../editor/contract"
 import { state } from "../state"
-import { cancelOperator, pendingOperator, startOperator } from "./operator"
+import { cancelOperator, pendingOperator, startOperator } from "./operator_state"
 import { vimMotions } from "./text"
 
 const OPERATOR_MOTIONS: Record<string, Motion> = {

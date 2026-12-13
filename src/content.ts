@@ -21,7 +21,7 @@ import { dispatchExstr, setMode } from "./router"
 import { editorTarget, noteEditor } from "./target"
 import { isEditorBlockableKey } from "./vim/modes"
 import { dispatchSyntheticKey } from "./vim/dom/keys"
-import { canPromoteSoftLine, promoteSoftLine } from "./vim/soft_line"
+import { adapterFor } from "./editor/resolve"
 import {
     applyStored,
     settings,
@@ -170,9 +170,10 @@ function onKeyDown(event: KeyboardEvent): void {
     if (result.action.type === "insert-enter") {
         // An empty soft line (Shift+Enter) is provisional: Enter turns it
         // into a block boundary instead of leaving a blank line behind.
-        if (!canPromoteSoftLine(target)) return
+        const adapter = adapterFor(target)
+        if (!adapter?.promoteSoftLine) return
         swallow(event)
-        void promoteSoftLine(target).then(promoted => {
+        void adapter.promoteSoftLine().then(promoted => {
             // Never lose the key: if the promotion could not act, hand
             // the page a plain Enter instead of swallowing it silently.
             if (!promoted && target.isConnected)

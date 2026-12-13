@@ -7,22 +7,17 @@
  * register, a clipboard copy and a mode transition. Nothing else about a
  * command is declared in a side table.
  *
- * `session` is transitional. The adapter-v2 migration (Phase 3) replaces it
- * with `EditorAdapter`; until then the command wrappers still call the engine
- * functions in `vim/*`, which resolve their substrate through the session.
+ * Commands are substrate-agnostic: they see one `EditorAdapter`, never a
+ * surface, session or key-only branch.
  */
 import type { Mode, Register, VimState } from "../state"
 import type { EditorAdapter } from "../editor/contract"
-import type { EditorSession } from "./editor_session"
 
 export interface CommandContext {
     readonly editor: HTMLElement
     /** The editor adapter for this dispatch. Null when the substrate cannot
      * be served; the command declines instead of guessing. */
     readonly adapter: EditorAdapter | null
-    /** Transitional command-scoped surface/policy resolution for the command
-     * families not yet migrated to `adapter`. */
-    readonly session: EditorSession
     readonly state: VimState
     /** The count typed before the command, at least 1. */
     readonly count: number

@@ -94,16 +94,18 @@ const files = walk(SRC).map(file => {
     return { relative: relativePath, text: stripComments(raw), raw }
 })
 
-const ADAPTER_PREFIXES = ["vim/surface/", "vim/dom/", "editor/"]
+const ADAPTER_PREFIXES = ["vim/dom/", "editor/"]
 const SITE_PREFIX = "vim/sites/"
 const BOUNDARY = new Set([
     "vim/command.ts",
     "vim/dom.ts",
-    "vim/editor_session.ts",
-    "vim/native_lane.ts",
     "vim/native_selection.ts",
     "vim/reveal.ts",
     "vim/caret.ts",
+    // Adapter-facing substrate helpers: prompt pinning and the restored
+    // selection guard still touch the DOM, but commands only see the adapter.
+    "vim/search.ts",
+    "vim/history.ts",
 ])
 const PURE_LIBRARY = new Set(["vim/text.ts"])
 
@@ -230,28 +232,6 @@ const LINE_HELPERS =
     /\bfunction\s+(lineBounds|lineStarts|textLineSpans|lineSpans|blockAt|blockLines|editorLines|lineDeleteRange|lineChangeRange)\b/g
 const lineHelpers = count(LINE_HELPERS)
 
-const CONTRACT_MEMBERS = [
-    { member: "capabilities.freshness", pattern: /\.capabilities\.freshness\b/ },
-    { member: "capabilities.identity", pattern: /\.capabilities\.identity\b/ },
-    { member: "capabilities.windowed", pattern: /\.capabilities\.windowed\b/ },
-    { member: "capabilities.selectionDirection", pattern: /\.capabilities\.selectionDirection\b/ },
-    { member: "capabilities.wrapping", pattern: /\.capabilities\.wrapping\b/ },
-    { member: "capabilities.nativeInput", pattern: /\.capabilities\.nativeInput\b/ },
-    { member: "snapshot.units()", pattern: /\.units\(/g },
-    { member: "surface.transaction()", pattern: /\.transaction\(/g },
-    { member: "surface.apply(plan, expect)", pattern: /\.apply\([^;\n]*\bexpect\b/g },
-    { member: "surface.setCaretInBlock()", pattern: /\.setCaretInBlock\b/g },
-]
-const contractConsumers = CONTRACT_MEMBERS.map(({ member, pattern }) => ({
-    member,
-    consumers: files.filter(file => {
-        if (file.relative.startsWith("vim/surface/")) return false
-        return new RegExp(pattern.source, pattern.flags.replace("g", "")).test(
-            file.text,
-        )
-    }).length,
-}))
-
 const report = {
     commandModules: commandModules.length,
     adapterModules: adapterFiles.length,
@@ -280,7 +260,6 @@ const report = {
     registeredCommands: registry.total,
     visualLineCommands,
     lineHelperFiles: lineHelpers.files,
-    contractConsumers,
 }
 
 if (process.argv.includes("--json")) {
@@ -315,6 +294,3 @@ line("Registered commands", report.registeredCommands)
 line("visual_line_* commands", report.visualLineCommands.length)
 line("Line-model helper files", report.lineHelperFiles.length,
     report.lineHelperFiles.join(", "))
-console.log("Contract members with no consumer outside the surface:")
-for (const entry of report.contractConsumers)
-    console.log(`  ${entry.member.padEnd(34)}${String(entry.consumers).padStart(5)}`)

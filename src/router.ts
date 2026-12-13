@@ -7,11 +7,10 @@
  */
 
 import { Mode, state } from "./state"
-import { nativeFallbacks, vimCommands } from "./vim/commands"
+import { vimCommands } from "./vim/commands"
 import { CommandContext, CommandResult } from "./vim/command"
 import { getCurrentEditor } from "./target"
 import { adapterFor } from "./editor/resolve"
-import { beginEditorSession, endEditorSession } from "./vim/editor_session"
 import * as ui from "./ui"
 import { recordTestClip } from "./testhook"
 import { openCommandline } from "./commandline"
@@ -90,20 +89,14 @@ export async function runCommand(
 ): Promise<CommandResult> {
     const editor = getCurrentEditor()
     if (!editor) return undefined
-    const session = beginEditorSession(editor)
-    try {
-        const ctx: CommandContext = {
-            editor,
-            adapter: adapterFor(editor),
-            session,
-            state,
-            count: Math.max(1, Math.floor(count || 1)),
-            args,
-        }
-        return await runCommandInContext(ctx, command)
-    } finally {
-        endEditorSession(editor, session)
+    const ctx: CommandContext = {
+        editor,
+        adapter: adapterFor(editor),
+        state,
+        count: Math.max(1, Math.floor(count || 1)),
+        args,
     }
+    return await runCommandInContext(ctx, command)
 }
 
 async function runCommandInContext(
@@ -122,26 +115,6 @@ async function runCommandInContext(
     } catch (error) {
         console.error("[vimceratops] command failed: vim." + command, error)
         return undefined
-    }
-
-    // The key-only lane. Docs' accessibility mirror has no DOM path, so a
-    // command that declined falls back to the page's own key recipe. The
-    // session owns the key-only decision; the adapter-v2 mirror takes this
-    // over in Phase 3.
-    if (outcome && outcome.ok === false) {
-        const fallback = nativeFallbacks[command]
-        if (fallback) {
-            const native = typeof fallback === "function"
-                ? fallback(ctx.args)
-                : fallback
-            if (native) {
-                try {
-                    if (ctx.session.nativeKey(native)) outcome = { ok: true }
-                } catch (error) {
-                    console.error("[vimceratops] site fallback failed", error)
-                }
-            }
-        }
     }
 
     applyOutcome(outcome)

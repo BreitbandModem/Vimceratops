@@ -25,7 +25,7 @@
  * and the router's native-key fallback still fires), and the element's cache
  * entry is dropped so the next resolve re-probes or falls back.
  */
-import { isTextInput } from "../../../editor_utils"
+import { isTextInput } from "../editor_utils"
 import {
     ApplyResult,
     BlockRef,
@@ -37,8 +37,8 @@ import {
     Snapshot,
     SurfaceCapabilities,
     UnitSpan,
-} from "../contract"
-import { blockAt, lineSpans } from "../textspans"
+} from "../vim/snapshot"
+import { blockAt, lineSpans } from "../vim/textspans"
 
 interface AceSelection {
     anchor: Offset

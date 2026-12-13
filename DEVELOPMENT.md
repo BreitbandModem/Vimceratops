@@ -44,7 +44,7 @@ npm run e2e              # package smoke test, 16 checks
 npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
 ```
 
-At the time of writing the unit suite has 45 files and 770 tests (12 capability skips in the adapter conformance suite). The e2e
+At the time of writing the unit suite has 30 files and 448 tests (12 capability skips in the adapter conformance suite). The e2e
 suite has 58 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
 CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
 hostile fixtures and the commandline.
@@ -215,7 +215,7 @@ in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contributors: full runtime and test architecture |
 | [docs/EDITOR_MODEL_ADAPTERS.md](docs/EDITOR_MODEL_ADAPTERS.md) | Contributors: historical proposal for an editor-model lane |
 | [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md) | Contributors: design record, migration history and native-channel boundary |
-| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Contributors: ordered plan for the command-facing surface and boundary cleanup |
+| [docs/REARCHITECTURE_PLAN.md](docs/REARCHITECTURE_PLAN.md) | Contributors: the adapter-v2 migration record and final architecture decisions |
 | `DEVELOPMENT.md` | Contributors: build, test, architecture, release |
 | [COMMANDS.md](COMMANDS.md) | Users: keymap command and motion reference |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors: open work and deferred items |

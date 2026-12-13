@@ -3,7 +3,7 @@
  * page-realm session double. */
 import { AceAdapter } from "../src/editor/ace"
 import { lineStarts, offsetAt, pointAt } from "../src/editor/textdoc"
-import { AceSurface } from "../src/vim/surface/drivers/ace"
+import { AceSurface } from "../src/editor/ace_surface"
 import { makeFakeAce } from "./ace_fixture"
 import { runAdapterConformance } from "./adapter_conformance"
 

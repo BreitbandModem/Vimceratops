@@ -13,10 +13,7 @@ import {
     snapshotSelection,
 } from "./selection"
 import { pageTookOver, visibleDialogs } from "./target"
-import {
-    restoreLineSelection,
-    snapshotLineSelection,
-} from "./vim/visual"
+import { adapterFor } from "./editor/resolve"
 
 export interface HostActionContext {
     editor: HTMLElement
@@ -40,7 +37,10 @@ export interface HostActionContext {
 export async function runHostAction(context: HostActionContext): Promise<void> {
     const { editor, mode } = context
     const selection = snapshotSelection(editor)
-    const line = mode === "visualline" ? snapshotLineSelection(editor) : null
+    const adapter = adapterFor(editor)
+    const line = mode === "visualline"
+        ? adapter?.saveSelection() ?? null
+        : null
     const dialogs = visibleDialogs(editor.ownerDocument)
 
     // Set before the first await: the key that started this command is
@@ -64,7 +64,7 @@ export async function runHostAction(context: HostActionContext): Promise<void> {
         } else {
             if (selection) restoreSelection(editor, selection)
             else focusEditor(editor)
-            if (line) restoreLineSelection(editor, line)
+            if (line) adapter?.restoreSelection(line)
             context.setMode(mode)
         }
         context.setSuspended(false)

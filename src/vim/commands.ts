@@ -13,17 +13,14 @@
  */
 
 import type { CommandContext, CommandFn, Outcome } from "./command"
-import { done, repeat, repeatedDelete } from "./command"
-import * as edit from "./edit"
+import { done, repeat, yanked } from "./command"
 import * as find from "./find_commands"
-import * as history from "./history"
+import * as history from "./history_commands"
 import * as motion from "./motion"
 import * as operator from "./operator_commands"
 import * as put from "./put"
-import * as search from "./search"
+import * as search from "./search_commands"
 import * as visual from "./visual_commands"
-import * as yank from "./yank"
-import { SemanticKey } from "./sites/keys"
 
 /** A counted command that was repeatable in the old dispatch. */
 const loop = (
@@ -31,17 +28,6 @@ const loop = (
     step: () => unknown,
 ): Outcome => done(repeat(ctx.count, step))
 
-const loopAsync = async (
-    ctx: CommandContext,
-    step: () => boolean | Promise<boolean>,
-): Promise<Outcome> => {
-    let ok = false
-    for (let index = 0; index < Math.max(1, ctx.count); index++) {
-        if (!await step()) break
-        ok = true
-    }
-    return done(ok)
-}
 
 async function indentShift(
     ctx: CommandContext,
@@ -62,24 +48,12 @@ async function indentShift(
 
 export const vimCommands: Record<string, CommandFn> = {
     // ------------------------------------------------------------ search
-    search: ctx =>
-        done(
-            repeat(ctx.count, () =>
-                search.editor_search(ctx.editor, ...ctx.args)),
-        ),
-    search_backward: ctx =>
-        done(
-            repeat(ctx.count, () =>
-                search.editor_search_backward(ctx.editor, ...ctx.args)),
-        ),
-    search_next: ctx =>
-        loop(ctx, () => search.editor_search_next(ctx.editor)),
-    search_previous: ctx =>
-        loop(ctx, () => search.editor_search_previous(ctx.editor)),
-    search_word_forward: ctx =>
-        loop(ctx, () => search.editor_search_word_forward(ctx.editor)),
-    search_word_backward: ctx =>
-        loop(ctx, () => search.editor_search_word_backward(ctx.editor)),
+    search: ctx => search.search(ctx),
+    search_backward: ctx => search.search_backward(ctx),
+    search_next: ctx => search.search_next(ctx),
+    search_previous: ctx => search.search_previous(ctx),
+    search_word_forward: ctx => search.search_word_forward(ctx),
+    search_word_backward: ctx => search.search_word_backward(ctx),
 
     // ------------------------------------- find, replace, one-key capture
     find: ctx => find.vim_find(ctx),
@@ -158,12 +132,57 @@ export const vimCommands: Record<string, CommandFn> = {
     backward_word: ctx => motion.vim_backward_word(ctx),
 
     // ------------------------------------------------------- delete/change
-    delete_under_caret: ctx => edit.delete_under_caret(ctx),
-    delete_to_line_end: ctx => edit.delete_to_line_end(ctx),
-    delete_line: ctx =>
-        repeatedDelete(ctx.count, () => edit.delete_line(ctx.editor)),
-    change_line: ctx =>
-        repeatedDelete(ctx.count, () => edit.change_line(ctx.editor)),
+    delete_under_caret: ctx => {
+        const adapter = ctx.adapter
+        if (!adapter) return { ok: false, mode: "normal" }
+        return adapter.deleteChars(ctx.count).then(result => result.ok
+            ? {
+                register: { text: result.text ?? "", linewise: false },
+                mode: "normal" as const,
+            }
+            : { ok: false, mode: "normal" as const })
+    },
+    delete_to_line_end: ctx => {
+        const adapter = ctx.adapter
+        if (!adapter) return { ok: false, mode: "normal" }
+        return adapter.deleteToLineEnd().then(result => result.ok
+            ? {
+                register: { text: result.text ?? "", linewise: false },
+                mode: "normal" as const,
+            }
+            : { ok: false, mode: "normal" as const })
+    },
+    delete_line: async ctx => {
+        const adapter = ctx.adapter
+        if (!adapter) return { ok: false, mode: "normal" }
+        let text = ""
+        let ok = false
+        for (let index = 0; index < Math.max(1, ctx.count); index++) {
+            const result = await adapter.deleteLine(1)
+            if (!result.ok) break
+            text += result.text ?? ""
+            ok = true
+        }
+        return ok
+            ? { register: { text, linewise: true }, mode: "normal" }
+            : { ok: false, mode: "normal" }
+    },
+    change_line: async ctx => {
+        const adapter = ctx.adapter
+        if (!adapter) return { ok: false, mode: "insert" }
+        let text = ""
+        let ok = false
+        for (let index = 0; index < Math.max(1, ctx.count); index++) {
+            const line = adapter.caretLineText() + "\n"
+            const result = await adapter.clearLine()
+            if (!result.ok) break
+            text += line
+            ok = true
+        }
+        return ok
+            ? { register: { text, linewise: true }, mode: "insert" }
+            : { ok: false, mode: "insert" }
+    },
 
     // ------------------------------------------------------ open line/put
     // `o`/`O` on a key-only mirror have no surface path: the page's own key
@@ -174,19 +193,16 @@ export const vimCommands: Record<string, CommandFn> = {
     put_before: ctx => put.put_before(ctx),
 
     // ----------------------------------------------------- yank/history
-    yank_to_line_end: ctx => yank.yank_to_line_end(ctx),
-    undo: ctx => loopAsync(ctx, () => history.undo(ctx.editor)),
-    redo: ctx => loopAsync(ctx, () => history.redo(ctx.editor)),
-}
-
-/** Native-key equivalents for key-only targets, used only when the command
- * declined. This is the one survivor of `CommandMeta`: the adapter-v2 mirror
- * owns it in Phase 3. */
-export type NativeFallback =
-    | SemanticKey
-    | ((args: readonly string[]) => SemanticKey | null)
-
-export const nativeFallbacks: Record<string, NativeFallback> = {
-    undo: "undo",
-    redo: "redo",
+    yank_to_line_end: ctx => {
+        const adapter = ctx.adapter
+        if (!adapter) return { ok: false, mode: "normal" }
+        const selected = adapter.move("line_end", 1, true)
+        const text = selected ? adapter.selectionText() : null
+        adapter.collapseSelection("start")
+        return text === null
+            ? { ok: false, mode: "normal" }
+            : yanked(text, false, "normal")
+    },
+    undo: ctx => history.undo(ctx),
+    redo: ctx => history.redo(ctx),
 }

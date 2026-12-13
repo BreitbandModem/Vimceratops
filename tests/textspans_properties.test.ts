@@ -5,7 +5,7 @@
  * are cheap; the generator includes newlines, surrogate pairs and the
  * zero-width sentinels editors use.
  */
-import { blockAt, lineSpans } from "../src/vim/surface/textspans"
+import { blockAt, lineSpans } from "../src/vim/textspans"
 
 function mulberry32(seed: number): () => number {
     let a = seed >>> 0

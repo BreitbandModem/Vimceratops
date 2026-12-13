@@ -74,17 +74,18 @@ import {
     siteSettleMs,
 } from "../vim/sites/policies"
 import { semanticKeyForMotion } from "../vim/sites/keys"
-import { promoteSoftLine as promoteSoftLineHelper } from "../vim/soft_line"
+import { promoteSoftLine as promoteSoftLineHelper } from "./rich_soft_line"
 import {
     openLineRich,
     putRichLinewise,
     selectUnitContent,
-} from "../vim/put"
+} from "./rich_dom"
 import {
     visual_around_paragraph,
     visual_inside_paragraph,
-    visualBackticks,
-} from "../vim/visual/objects"
+    visualBackticksAfterCaret,
+    visualBackticksOnCaret,
+} from "./rich_objects"
 import { revealCaret } from "../vim/reveal"
 import { lineStarts, offsetAt, ordered, pointAt } from "./textdoc"
 
@@ -651,20 +652,30 @@ export class RichAdapter implements EditorAdapter {
             // both delimit them. Reuse the proven rich selection recipe.
             const selected = change
                 ? around
-                    ? visual_inside_paragraph(host, false)
-                    : visual_inside_paragraph(host, true)
+                    ? visual_inside_paragraph(host, false, this.keyOnly)
+                    : visual_inside_paragraph(host, true, this.keyOnly)
                 : around
-                    ? visual_around_paragraph(host, false)
-                    : visual_inside_paragraph(host, false)
+                    ? visual_around_paragraph(host, false, this.keyOnly)
+                    : visual_inside_paragraph(host, false, this.keyOnly)
             if (selected) this.lineSelection = null
             return selected
         }
         if (object === "code_span") {
             // Jira renders `text` as <code> or span.code: the element itself
-            // is the span, so a literal backtick pair cannot find it.
-            const selected = visualBackticks(host, around)
-            if (selected) this.lineSelection = null
-            return selected
+            // is the span. A literal pair on the line wins over a code span
+            // further along, as in the old visual lane.
+            if (visualBackticksOnCaret(host, around)) {
+                this.lineSelection = null
+                return true
+            }
+            if (this.selection(
+                model => model.selectObject("backticks", around)))
+                return true
+            if (visualBackticksAfterCaret(host, around)) {
+                this.lineSelection = null
+                return true
+            }
+            return false
         }
         if (object === "word" || object === "big_word") {
             const fast = this.blockSelectWord(object, around, !!change)

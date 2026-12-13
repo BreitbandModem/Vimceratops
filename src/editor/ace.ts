@@ -17,7 +17,7 @@ import {
     TextObject,
 } from "./contract"
 import { LineEditor, LineEditorState } from "./line_editor"
-import { AceSurface, aceDriver } from "../vim/surface/drivers/ace"
+import { AceSurface, aceDriver } from "./ace_surface"
 import { lineStarts, pointAt } from "./textdoc"
 
 const OK: EditResult = { ok: true }

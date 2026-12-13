@@ -91,16 +91,16 @@ const files = walk(SRC).map(file => ({
     text: stripComments(fs.readFileSync(file, "utf8")),
 }))
 
-const ADAPTER_PREFIXES = ["vim/surface/", "vim/dom/", "editor/"]
+const ADAPTER_PREFIXES = ["vim/dom/", "editor/"]
 const SITE_PREFIX = "vim/sites/"
 const BOUNDARY = new Set([
     "vim/command.ts",
     "vim/dom.ts",
-    "vim/editor_session.ts",
-    "vim/native_lane.ts",
     "vim/native_selection.ts",
     "vim/reveal.ts",
     "vim/caret.ts",
+    "vim/search.ts",
+    "vim/history.ts",
 ])
 const PURE_LIBRARY = new Set(["vim/text.ts"])
 
@@ -245,19 +245,11 @@ function ratchet(rule: keyof typeof DEBT, counts: Record<string, number>): void 
 }
 
 describe("source architecture", () => {
-    test("surfaceFor is confined to the resolver and the session", () => {
-        expect(hits(/\bsurfaceFor\(/)).toEqual([
-            "vim/editor_session.ts",
-            "vim/surface/resolver.ts",
-        ])
-    })
-
     test("siteKeyOnly is confined to the policy registry and the adapters", () => {
         expect(hits(/\bsiteKeyOnly\(/)).toEqual([
             "editor/resolve.ts",
             "editor/rich.ts",
             "vim/sites/policies.ts",
-            "vim/surface/drivers/flat.ts",
         ])
     })
 
@@ -276,7 +268,6 @@ describe("source architecture", () => {
             "vim/dom/keys.ts",
             "vim/dom/model.ts",
             "vim/native_selection.ts",
-            "vim/surface/drivers/dom.ts",
         ])
     })
 
@@ -305,23 +296,9 @@ describe("source architecture", () => {
         )
     })
 
-    test("the surface contract keeps no unread member", () => {
-        // Metrics only: the plan's Phase 3 deletes these. This test keeps the
-        // known-dead list visible instead of silently growing.
-        const dead = [
-            "freshness",
-            "identity",
-            "windowed",
-            "selectionDirection",
-            "wrapping",
-            "nativeInput",
-        ]
-        const live = files.filter(file => {
-            if (file.relative.startsWith("vim/surface/")) return false
-            return dead.some(member =>
-                withoutComments(new RegExp(`\\.capabilities\\.${member}\\b`))
-                    .test(file.text))
-        })
-        expect(live).toEqual([])
+    test("no source module imports the retired session/surface layer", () => {
+        expect(hits(/(?:vim\/)?surface\/|editor_session|native_lane/))
+            .toEqual([])
+    })
     })
 })

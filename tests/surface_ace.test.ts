@@ -6,7 +6,7 @@
  * model substrate too; the real editor and its write channel are covered by
  * the sandbox matrix.
  */
-import { AceSurface } from "../src/vim/surface/drivers/ace"
+import { AceSurface } from "../src/editor/ace_surface"
 import { Offset } from "../src/vim/surface/contract"
 import {
     SurfaceFixture,

@@ -6,7 +6,7 @@
  *
  * Offsets are UTF-16 code units, as everywhere in the surface contract.
  */
-import { BlockView, LineSpan, Offset } from "./contract"
+import { BlockView, LineSpan, Offset } from "./snapshot"
 
 /** The logical line containing `offset`. A block is one logical line on a
  * flat surface; `to` excludes the hard break, as in LineSpan. The block id is

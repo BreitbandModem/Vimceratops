@@ -3,8 +3,9 @@
  * unchanged. */
 
 import { state } from "../state"
-import { Snapshot } from "./surface/contract"
+import { Snapshot } from "./snapshot"
 import { adapterFor } from "../editor/resolve"
+import type { EditorAdapter } from "../editor/contract"
 import { isDomEditor } from "./native_selection"
 import { searchWrapIndex, wordTextBounds } from "./text"
 import { revealSelection } from "./reveal"
@@ -163,15 +164,34 @@ export function wordUnderCaretText(snap: Snapshot): string | null {
  * it again. The last search is left alone: only the prompting commands
  * remember a new one, so n always repeats the original direction and N
  * always the opposite. */
-function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean {
+export function searchEditorWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+    query: string,
+    backward: boolean,
+): boolean {
     cancelPin?.()
     if (!e || !query) return false
-    const adapter = adapterFor(e)
-    if (!adapter) return false
     if (!adapter.search(query, backward ? "backward" : "forward"))
         return false
     adapter.reveal()
     return true
+}
+
+function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean {
+    const adapter = adapterFor(e)
+    return adapter ? searchEditorWith(adapter, e, query, backward) : false
+}
+
+function searchAndRememberWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+    query: string,
+    backward: boolean,
+): boolean {
+    const found = searchEditorWith(adapter, e, query, backward)
+    if (found) state.search = { query, backward }
+    return found
 }
 
 /** A search from a prompt or a word search: remember it on success, so
@@ -185,9 +205,10 @@ function searchAndRemember(e: HTMLElement, query: string, backward: boolean): bo
 /** The word under the caret, as Vim's * and # search it. The adapter
  * selects it, so every substrate reads the same word, then restores the
  * original selection. */
-function wordUnderCaret(e: HTMLElement): string | null {
-    const adapter = adapterFor(e)
-    if (!adapter) return null
+export function wordUnderCaretWith(
+    adapter: EditorAdapter,
+    _e: HTMLElement,
+): string | null {
     const saved = adapter.saveSelection()
     if (!adapter.selectObject("word", false)) {
         adapter.restoreSelection(saved)
@@ -196,6 +217,11 @@ function wordUnderCaret(e: HTMLElement): string | null {
     const text = adapter.selectionText()
     adapter.restoreSelection(saved)
     return text
+}
+
+function wordUnderCaret(e: HTMLElement): string | null {
+    const adapter = adapterFor(e)
+    return adapter ? wordUnderCaretWith(adapter, e) : null
 }
 
 /** / : search forward for the words typed after the command, matched
@@ -255,4 +281,55 @@ export const editor_search_word_backward = (e: HTMLElement) => {
     if (!e) return false
     const query = wordUnderCaret(e)
     return query === null ? false : searchAndRemember(e, query, true)
+}
+
+// ---------------------------------------------------------- adapter entry
+
+/** Prompt search through an adapter the command context already resolved. */
+export function searchWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+    query: string,
+    backward: boolean,
+): boolean {
+    if (!e) return false
+    const previous = selectionSnapshot(e)
+    const found = query
+        ? searchAndRememberWith(adapter, e, query, backward)
+        : state.search
+            ? searchEditorWith(adapter, e, state.search.query, backward)
+            : false
+    if (found) pinPromptMatch(e, selectionSnapshot(e), previous)
+    return found
+}
+
+export function searchNextWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+): boolean {
+    const last = state.search
+    return e && last
+        ? searchEditorWith(adapter, e, last.query, last.backward)
+        : false
+}
+
+export function searchPreviousWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+): boolean {
+    const last = state.search
+    return e && last
+        ? searchEditorWith(adapter, e, last.query, !last.backward)
+        : false
+}
+
+export function searchWordWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+    backward: boolean,
+): boolean {
+    const query = wordUnderCaretWith(adapter, e)
+    return query === null
+        ? false
+        : searchAndRememberWith(adapter, e, query, backward)
 }
