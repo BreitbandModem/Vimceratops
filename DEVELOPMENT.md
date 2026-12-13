@@ -29,6 +29,7 @@ Or load `build/manifest.json` temporarily via
 | `npm run build:dev` | Same, with a source map |
 | `npm run watch` | Rebuild on change |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run metrics` | Print the adapter-v2 architecture metrics (trend report) |
 
 The production bundle resolves `./testhook` to a no-op module, so it has no
 test-hook or `browser.storage` references. Release builds ship no source map.
@@ -43,10 +44,16 @@ npm run e2e              # package smoke test, 16 checks
 npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
 ```
 
-At the time of writing the unit suite has 38 files and 594 tests. The e2e
+At the time of writing the unit suite has 45 files and 770 tests (12 capability skips in the adapter conformance suite). The e2e
 suite has 58 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
 CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
 hostile fixtures and the commandline.
+
+The architecture ratchet in `tests/architecture.test.ts` pins the debt counts
+that [docs/REARCHITECTURE_PLAN.md](docs/REARCHITECTURE_PLAN.md) removes: a new
+file that touches a substrate from a command module, or a larger count in a
+listed file, fails CI. `npm run metrics` prints the live numbers; fixing a file
+means deleting its entry from the `DEBT` tables. The lists may only shrink.
 
 `HEADED=1` watches either suite. The smoke test installs the production zip in
 a fresh headless profile, serves `tests/fixture.html`, and drives real

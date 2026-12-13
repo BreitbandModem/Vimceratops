@@ -16,9 +16,13 @@ import { BADGE_COLOURS, BADGE_LABELS, textColourFor } from "./theme"
 import { IS_TOP } from "./frame"
 import { installHoverHide, refreshHover } from "./badge"
 import * as keycast from "./keycast"
+import {
+    EXTERNAL_TTL,
+    onOverlay,
+    publish as publishOverlay,
+} from "./overlay"
 
 const TOP = IS_TOP
-const EXTERNAL_TTL = 2500
 const HEARTBEAT_MS = 1000
 
 let badge: HTMLDivElement | null = null
@@ -114,19 +118,12 @@ function syncFieldMode(mode: Mode | null): void {
 
 function publish(): void {
     if (TOP) return
-    try {
-        window.top?.postMessage(
-            {
-                __vimceratops: "status",
-                active: active && focused,
-                mode: state.mode,
-                suffix: state.suffix,
-            },
-            "*",
-        )
-    } catch (_) {
-        // A missing top (detached frame) has nothing to publish to.
-    }
+    publishOverlay({
+        topic: "status",
+        active: active && focused,
+        mode: state.mode,
+        suffix: state.suffix,
+    })
 }
 
 function hideBadge(): void {
@@ -253,13 +250,12 @@ export function render(): void {
 }
 
 if (TOP) {
-    window.addEventListener("message", event => {
-        const data = event.data
-        if (!data || data.__vimceratops !== "status") return
-        if (data.active && isMode(data.mode)) {
+    onOverlay(message => {
+        if (message.topic !== "status") return
+        if (message.active && isMode(message.mode)) {
             external = {
-                mode: data.mode,
-                suffix: typeof data.suffix === "string" ? data.suffix : "",
+                mode: message.mode,
+                suffix: typeof message.suffix === "string" ? message.suffix : "",
                 at: Date.now(),
             }
         } else {

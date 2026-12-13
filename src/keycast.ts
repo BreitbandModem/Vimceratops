@@ -13,6 +13,11 @@ import { Mode, state } from "./state"
 import { settings } from "./settings"
 import { BADGE_COLOURS, BADGE_LABELS } from "./theme"
 import { IS_TOP } from "./frame"
+import {
+    EXTERNAL_TTL,
+    onOverlay,
+    publish as publishOverlay,
+} from "./overlay"
 
 const TOP = IS_TOP
 const ELEMENT_ID = "vimceratops-keycast"
@@ -20,7 +25,6 @@ const STYLE_ID = "vimceratops-keycast-style"
 const MAX_KEYS = 8
 const FADE_MS = 1600
 const ACTION_GRACE_MS = 500
-const EXTERNAL_TTL = 2500
 
 interface Rect {
     left: number
@@ -590,28 +594,21 @@ function publish(): void {
         keys.length > 0 &&
         (state.mode !== "insert" || lingering())
     const rect = visible ? editorRect() : null
-    try {
-        window.top?.postMessage(
-            {
-                __vimceratops: "keycast",
-                active: visible,
-                mode: visible ? displayMode() : state.mode,
-                keys: visible ? keys.slice() : [],
-                action: visible ? action : "",
-                rect: rect
-                    ? {
-                          left: rect.left,
-                          top: rect.top,
-                          right: rect.right,
-                          bottom: rect.bottom,
-                      }
-                    : null,
-            },
-            "*",
-        )
-    } catch (_) {
-        // A detached frame has no top to publish to.
-    }
+    publishOverlay({
+        topic: "keycast",
+        active: visible,
+        mode: visible ? displayMode() : state.mode,
+        keys: visible ? keys.slice() : [],
+        action: visible ? action : "",
+        rect: rect
+            ? {
+                  left: rect.left,
+                  top: rect.top,
+                  right: rect.right,
+                  bottom: rect.bottom,
+              }
+            : null,
+    })
 }
 
 export function render(): void {
@@ -690,21 +687,20 @@ window.addEventListener("focus", () => {
 })
 
 if (TOP) {
-    window.addEventListener("message", event => {
-        const data = event.data
-        if (!data || data.__vimceratops !== "keycast") return
+    onOverlay((message, source) => {
+        if (message.topic !== "keycast") return
         if (!settings.keycastEnabled) return
-        if (!data.active) {
+        if (!message.active) {
             external = null
             hide()
             return
         }
-        if (!isMode(data.mode) || data.mode === "insert") {
+        if (!isMode(message.mode) || message.mode === "insert") {
             external = null
             hide()
             return
         }
-        const received = sanitizeKeys(data.keys)
+        const received = sanitizeKeys(message.keys)
         if (!received.length) {
             external = null
             hide()
@@ -713,13 +709,13 @@ if (TOP) {
         external = {
             keys: received,
             action:
-                typeof data.action === "string"
-                    ? data.action.slice(0, 120)
+                typeof message.action === "string"
+                    ? message.action.slice(0, 120)
                     : "",
-            mode: data.mode,
+            mode: message.mode,
             at: Date.now(),
-            rect: sanitizeRect(data.rect),
-            frame: frameForSource(event.source),
+            rect: sanitizeRect(message.rect),
+            frame: frameForSource(source),
         }
         render()
         clearTimeout(externalTimer)

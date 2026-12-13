@@ -2,6 +2,7 @@
  * and the dfx/ctx operator forms via the editorchar capture mode. */
 
 import { isTextInput } from "../editor_utils"
+import { state } from "../state"
 import { Snapshot } from "./surface/contract"
 import { sessionFor } from "./editor_session"
 import { keyOnlyInput } from "./native_lane"
@@ -22,12 +23,9 @@ import {
 } from "./operator"
 import { revealCaret } from "./reveal"
 
-/** The character command armed by f/t/F/T/r, completed by the
- * editorchar capture mode. */
-let pendingCharKind: "f" | "t" | "F" | "T" | "r" | null = null
-
-/** The last f/t/F/T per editor, for ; and ,. */
-const lastFind = new WeakMap<HTMLElement, { char: string, kind: "f" | "t" | "F" | "T" }>()
+/** The character command armed by f/t/F/T/r, completed by the editorchar
+ * capture mode. It lives in `state.charCapture` so a mode transition can
+ * cancel it without importing this module. */
 
 function armChar(e: HTMLElement, kind: "f" | "t" | "F" | "T" | "r"): boolean {
     if (!e) return false
@@ -37,7 +35,7 @@ function armChar(e: HTMLElement, kind: "f" | "t" | "F" | "T" | "r"): boolean {
     } else if (!isTextInput(e)) {
         return false
     }
-    pendingCharKind = kind
+    state.charCapture = kind
     return true
 }
 
@@ -97,8 +95,8 @@ export function vim_char_apply(
     e: HTMLElement,
     code?: string,
 ): boolean | Promise<boolean> | EditorOutcome | null {
-    const kind = pendingCharKind
-    pendingCharKind = null
+    const kind = state.charCapture
+    state.charCapture = null
     if (!e || code === undefined || !kind) return false
     const char = String.fromCodePoint(Number(code))
     if (kind === "r") return replaceChar(e, char)
@@ -107,7 +105,7 @@ export function vim_char_apply(
     const move = (text: string, caret: number, repeat: boolean) => {
         const target = vimFindTarget(text, caret, char, kind4, repeat)
         if (target === null) return null
-        lastFind.set(e, { char, kind: kind4 })
+        state.lastFind = { char, kind: kind4 }
         return target
     }
     const abort = () => {
@@ -164,7 +162,7 @@ export function vim_char_apply(
     const caret = snap.selection.head
     const target = findOffset(snap, char, kind4)
     if (target === null) return abort()
-    lastFind.set(e, { char, kind: kind4 })
+    state.lastFind = { char, kind: kind4 }
     if (!operator) {
         surface.setSelection(target, target)
         return true
@@ -182,7 +180,7 @@ export function vim_char_apply(
  * Cancels a pending operator too: d f Escape must leave neither the
  * capture nor the operator armed. */
 export function vim_char_cancel(_e?: HTMLElement): boolean {
-    pendingCharKind = null
+    state.charCapture = null
     cancelOperator()
     return true
 }
@@ -197,7 +195,7 @@ export const vim_find_repeat_reverse = (e: HTMLElement) => findRepeat(e, true)
 
 function findRepeat(e: HTMLElement, reverse: boolean): boolean {
     if (!e) return false
-    const find = lastFind.get(e)
+    const find = state.lastFind
     if (!find) return false
     const flip: Record<"f" | "t" | "F" | "T", "f" | "t" | "F" | "T"> = {
         f: "F", t: "T", F: "f", T: "t",

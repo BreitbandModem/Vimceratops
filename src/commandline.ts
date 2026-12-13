@@ -13,6 +13,11 @@
  */
 
 import { IS_TOP } from "./frame"
+import {
+    onOverlay,
+    publish as publishOverlay,
+    reply as replyOverlay,
+} from "./overlay"
 
 const TOP = IS_TOP
 /** How long a child waits for the top frame to acknowledge an open request
@@ -202,7 +207,6 @@ interface RemotePrompt {
     onCancel?: Cancel
 }
 
-const CHANNEL = "vimceratops-commandline"
 let nextId = 0
 /** The prompt this (child) frame is waiting for the top frame to answer. */
 let remote: RemotePrompt | null = null
@@ -226,14 +230,7 @@ function requestFromTop(
         // best available surface is this frame's own document.
         openLocal(prompt, onSubmit, onCancel)
     }, ACK_TIMEOUT_MS)
-    try {
-        const top = window.top
-        if (!top || top === window) throw new Error("no top frame")
-        top.postMessage(
-            { __vimceratops: CHANNEL, kind: "open", id, prompt },
-            "*",
-        )
-    } catch (_) {
+    if (!publishOverlay({ topic: "prompt-open", id, prompt })) {
         clearTimeout(pending.timer)
         remote = null
         openLocal(prompt, onSubmit, onCancel)
@@ -260,11 +257,11 @@ if (TOP) {
     // knowing the frame tree.
     interface TopRequest {
         id: string
-        source: Window
+        source: MessageEventSource
         replied: boolean
     }
 
-    function reply(
+    function answer(
         request: TopRequest,
         kind: "ack" | "result",
         value: string | null = null,
@@ -273,61 +270,52 @@ if (TOP) {
             if (request.replied) return
             request.replied = true
         }
-        try {
-            request.source.postMessage(
-                {
-                    __vimceratops: CHANNEL,
-                    kind,
-                    id: request.id,
-                    value,
-                },
-                "*",
-            )
-        } catch (_) {
-            // The requesting frame navigated away.
+        if (kind === "ack") {
+            replyOverlay(request.source, { topic: "prompt-ack", id: request.id })
+            return
         }
+        replyOverlay(request.source, {
+            topic: "prompt-result",
+            id: request.id,
+            value,
+        })
     }
 
-    window.addEventListener("message", event => {
-        const data = event.data
-        if (!data || data.__vimceratops !== CHANNEL || data.kind !== "open")
-            return
-        if (!event.source || event.source === window) return
-        if (typeof data.id !== "string" || typeof data.prompt !== "string")
+    onOverlay((message, source) => {
+        if (message.topic !== "prompt-open") return
+        if (!source) return
+        if (typeof message.id !== "string" || typeof message.prompt !== "string")
             return
         const request: TopRequest = {
-            id: data.id,
-            source: event.source as Window,
+            id: message.id,
+            source,
             replied: false,
         }
-        reply(request, "ack")
+        answer(request, "ack")
         openLocal(
-            data.prompt,
-            value => reply(request, "result", value),
-            () => reply(request, "result", null),
+            message.prompt,
+            value => answer(request, "result", value),
+            () => answer(request, "result", null),
         )
     })
 } else {
-    window.addEventListener("message", event => {
-        // Only the top frame may answer: a page script in this frame cannot
-        // post as its own top window.
-        if (event.source !== window.top) return
-        const data = event.data
-        if (!data || data.__vimceratops !== CHANNEL) return
+    onOverlay(message => {
         const pending = remote
-        if (!pending || data.id !== pending.id) return
-        if (data.kind === "ack") {
+        if (!pending) return
+        if (message.topic === "prompt-ack") {
+            if (message.id !== pending.id) return
             clearTimeout(pending.timer)
             pending.timer = undefined
             return
         }
-        if (data.kind !== "result") return
+        if (message.topic !== "prompt-result") return
+        if (message.id !== pending.id) return
         clearTimeout(pending.timer)
         remote = null
         // Clear before the callback restores the editor: that focus call must
         // not be refused by the guard.
         setOpen(false)
-        if (typeof data.value === "string") pending.onSubmit(data.value)
+        if (typeof message.value === "string") pending.onSubmit(message.value)
         else pending.onCancel?.()
     })
 }

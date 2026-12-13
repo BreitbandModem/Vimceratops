@@ -3,6 +3,7 @@
  * Re-exported by `editor.ts`. */
 
 import { isTextInput, isTextArea } from "../editor_utils"
+import { CommandContext, Outcome } from "./command"
 import { Snapshot } from "./surface/contract"
 import { sessionFor } from "./editor_session"
 import { keyOnlyInput } from "./native_lane"
@@ -161,7 +162,7 @@ export async function putOverUnits(
                 if (!await insertText(e, lines[i])) return false
             } else if (!e.ownerDocument.execCommand("delete")) return false
         } else {
-            if (!await openLine(e, false)) return false
+            if (!await openLineRich(e, false)) return false
             if (lines[i] && !await insertText(e, lines[i])) return false
         }
     }
@@ -232,7 +233,7 @@ export async function waitForEdit(
  * page's own Enter/Shift+Enter, waitForEdit), not a selection-then-edit
  * cascade. `apply({text: "\\n"})` would be a different channel and would
  * break Notion/list semantics. Left byte-identical on purpose. */
-function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
+export function openLineRich(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
     if (!e) return false
     if (sessionFor(e).kind === "dom") {
         // Sites with their own caret and keys (Docs) open the line themselves.
@@ -391,21 +392,55 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
     return result.applied
 }
 
+/** o: open a line below through the editor adapter. */
+export async function open_below(ctx: CommandContext): Promise<Outcome> {
+    const adapter = ctx.adapter
+    if (!adapter) return { ok: false }
+    const result = await adapter.openLine("below")
+    return result.ok ? { mode: "insert" } : { ok: false }
+}
+
+/** O: open a line above through the editor adapter. */
+export async function open_above(ctx: CommandContext): Promise<Outcome> {
+    const adapter = ctx.adapter
+    if (!adapter) return { ok: false }
+    const result = await adapter.openLine("above")
+    return result.ok ? { mode: "insert" } : { ok: false }
+}
+
+/** p: put the unnamed register through the editor adapter. */
+export async function put_after(ctx: CommandContext): Promise<Outcome> {
+    const adapter = ctx.adapter
+    const register = ctx.state.register
+    if (!adapter || !register) return { ok: false }
+    const result = await adapter.put(register.text, register.linewise, true)
+    return { ok: result.ok }
+}
+
+/** P: put the unnamed register above the caret/line. */
+export async function put_before(ctx: CommandContext): Promise<Outcome> {
+    const adapter = ctx.adapter
+    const register = ctx.state.register
+    if (!adapter || !register) return { ok: false }
+    const result = await adapter.put(register.text, register.linewise, false)
+    return { ok: result.ok }
+}
+
 /** Open a new logical line below the current line and enter insert mode. */
-export const open_below = (e: HTMLElement) => openLine(e, false)
+export const openBelowElement = (e: HTMLElement) => openLineRich(e, false)
 
 /** Open a new logical line above the current line and enter insert mode. */
-export const open_above = (e: HTMLElement) => openLine(e, true)
+export const openAboveElement = (e: HTMLElement) => openLineRich(e, true)
 
 /** Linewise put over a rich editor: delete the units page-first, then paste
  * each register line through openLine + insertText. A recorded deferral
  * (§5.1): the open-line channel above is a page-native key recipe, so this is
  * a unit recipe rather than the generic apply cascade. */
-async function putRichLinewise(e: HTMLElement, text: string, before: boolean): Promise<boolean> {
+export async function putRichLinewise(e: HTMLElement, text: string, before: boolean): Promise<boolean> {
     const lines = text.replace(/\n$/, "").split("\n")
-    if (!await openLine(e, before)) return false
+    if (!await openLineRich(e, before)) return false
     for (let i = 0; i < lines.length; i++) {
-        if (i > 0 && !await openLine(e, false)) return false
+        if (i > 0 && !await openLineRich(e, false)) return false
         if (lines[i] && !await insertText(e, lines[i])) return false
     }
     return true
@@ -476,10 +511,10 @@ function put(e: HTMLElement, text?: string, linewise = false, before = false): b
 
 /** Paste the unnamed register at the caret, or below its line when
  * linewise. */
-export const put_after = (e: HTMLElement, text?: string, linewise?: boolean) =>
+export const putAfterElement = (e: HTMLElement, text?: string, linewise?: boolean) =>
     put(e, text, linewise, false)
 
 /** Paste the unnamed register at the caret, or above its line when
  * linewise. */
-export const put_before = (e: HTMLElement, text?: string, linewise?: boolean) =>
+export const putBeforeElement = (e: HTMLElement, text?: string, linewise?: boolean) =>
     put(e, text, linewise, true)

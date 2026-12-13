@@ -1,4 +1,4 @@
-import { vimCommandMeta, vimCommands } from "../src/vim/commands"
+import { nativeFallbacks, vimCommands } from "../src/vim/commands"
 import { normalMaps } from "../src/keymaps"
 import {
     editorOperatorMaps,
@@ -25,8 +25,8 @@ test("every Vim command used by the keymaps exists", () => {
             .toBe("function")
 })
 
-test("every command with metadata exists in the Vim surface", () => {
-    for (const command of Object.keys(vimCommandMeta))
+test("every native fallback names a registered command", () => {
+    for (const command of Object.keys(nativeFallbacks))
         expect(typeof (vimCommands as Record<string, unknown>)[command])
             .toBe("function")
 })

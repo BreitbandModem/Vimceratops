@@ -68,13 +68,13 @@ Vocabulary used throughout, matching the code comments:
 | Manifest | MV2, Firefox desktop only, `strict_min_version` 142. Content script injected at `document_start`, `all_frames`, `match_about_blank`, `<all_urls>` |
 | Runtime surface | Content script in every frame plus an options page. **No background script in production.** |
 | Permissions | `clipboardWrite`, `storage` |
-| Source | TypeScript; ~15.2k lines in `src/` — ~10.1k engine including the ~2.2k editing-surface layer, ~5.0k integration |
+| Source | TypeScript; ~15.7k lines in `src/` — ~10.1k engine including the ~2.2k editing-surface layer, ~5.6k integration |
 | Editing surface | One `EditingSurface` contract (`src/vim/surface/`) with flat, DOM and Ace drivers plus an in-memory fake; key-only Docs remains a native channel |
 | Bundler | esbuild → two IIFE bundles: `content.js`, `options.js` |
-| Command surface | 124 registered `vim.*` commands (`src/vim/commands.ts`), 42 with declarative `CommandMeta` |
+| Command surface | 82 registered `vim.*` commands over a typed `CommandContext`/`Outcome` layer (`src/vim/commands.ts`, `src/vim/command.ts`), 11 native-key fallbacks |
 | Modes | `insert`, `normal`, `visual`, `visualline`, `operator`, `char` |
 | Settings | `browser.storage.local`, key `"settings"`; per-site rules; live update without reload |
-| Tests | Unit: jsdom, 38 files / 594 tests. E2E: Selenium + headless Firefox, 59 suite files plus a 13-sandbox × 65-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
+| Tests | Unit: jsdom, 45 files / 770 tests (12 adapter capability skips). E2E: Selenium + headless Firefox, 59 suite files plus a 13-sandbox × 65-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
 | Lineage | Engine extracted from Tridactyl's `feature/vim-edit` branch; Docs key recipe adapted from Vim-For-Docs; both Apache-2.0 ([NOTICE.md](../NOTICE.md)) |
 | Distribution | AMO listing; reviewer source archive because esbuild bundles the extension |
 
@@ -131,10 +131,10 @@ Six principles, visible as comments in the source and consistent throughout:
 2. **Quarantine site knowledge.** All site-specific behaviour lives behind the
    `SitePolicy` seam in `src/vim/sites/policies.ts`. Commands and the router stay
    site-agnostic; they call `siteXxx()` null-or-result hooks.
-3. **Data-driven commands.** Command implementations return
-   `boolean | Register | EditorOutcome`. Registers, counts and mode
-   transitions are driven by the declarative `CommandMeta` table in the
-   router, not by per-command glue code.
+3. **Explicit command outcomes.** A command receives one `CommandContext`
+   (editor, session, Vim state, count, arguments) and returns an `Outcome`
+   carrying its register, clipboard copy and mode transition. The dispatch
+   layer applies that outcome; there is no side metadata table.
 4. **Guest, not owner.** The layer activates only while an editable field is
    focused, boots in insert mode, and releases the keyboard back to the page
    (and to Tridactyl) on demand. It never changes the page's focus without an
@@ -168,9 +168,10 @@ One instance of the content script runs per frame (`all_frames: true`,
   site rules.
 
 Child frames never render their own badge or prompt. They publish state to the
-top frame over in-page `postMessage` channels discriminated by `__vimceratops`
-and trust is directional (child only accepts messages with
-`event.source === window.top`, the playground only from `window.parent`).
+top frame over one in-page envelope (`src/overlay.ts`). Trust is directional:
+the top accepts messages from a subordinate frame and never from itself; a
+child accepts only messages whose source is the top frame. The playground uses
+its own settings-preview channel and accepts only `window.parent`.
 
 ```mermaid
 flowchart TB
@@ -202,7 +203,8 @@ because the top frame keeps trusting published status for up to 2.5 s.
 
 ### 4.2 Activation and release lifecycle
 
-`src/content.ts` is the entry point. The flow from injection to normal mode:
+`src/content.ts` wires the entry point; activation and release live in
+`src/shell/lifecycle.ts`. The flow from injection to normal mode:
 
 ```mermaid
 sequenceDiagram
@@ -249,8 +251,9 @@ Key rules embedded in this flow:
 
 ### 4.3 The key pipeline
 
-Every editing key in every mode flows through `onKeyDown` in `src/content.ts`.
-The pipeline is ordered so that other actors' claims on the key are respected:
+Every editing key in every mode flows through `onKeyDown` in `src/content.ts`,
+which delegates the grammar to the pure `src/shell/parser.ts`. The pipeline is
+ordered so that other actors' claims on the key are respected:
 
 ```mermaid
 flowchart TD
@@ -276,7 +279,7 @@ flowchart TD
     MT -->|"exact"| DISP["dispatchExstr(command, count)"]
     MT -->|"prefix"| PEND["pending = sequence,<br/>1 s timeout resets"]
     MT -->|"neither"| UNM["reset pending; operator_cancel in operator mode;<br/>swallow editing keys only if blockUnmapped"]
-    DISP --> RTR["router.ts: composite / mode / prompt_search /<br/>tridactyl.runbinding / vim.* lookup + CommandMeta"]
+    DISP --> RTR["router.ts: composite / mode / prompt_search /<br/>tridactyl.runbinding / vim.* lookup + Outcome"]
 ```
 
 Details worth knowing:
@@ -300,8 +303,9 @@ Details worth knowing:
   check enters visual mode on the browser's native selection extension.
 - Alt/Meta chords are always left to the browser; counts start with `[1-9]`
   and cap at 1000.
-- Command dispatch returns a typed `CommandResult`; `repeatCommand` and
-  `applyCommandMeta` own count repetition and mode/register transitions.
+- Command dispatch builds one `CommandContext` per call and applies the
+  returned `Outcome`: the register, an optional clipboard copy and a mode
+  transition. Counts are passed to the command, which owns its repetition.
   Clipboard, badge rendering and test-hook writes go through the
   `RouterEffects` adapter, so the dispatch pipeline is testable without the
   browser APIs.
@@ -353,7 +357,7 @@ editing-surface layer. Its shape:
 | `search.ts` | 298 | Literal `/` `?` `n` `N` `*` `#` search with wrapscan |
 | `find.ts` | 296 | `f`/`t`/`F`/`T`, `;`/`,`, `r` — the one-char capture family |
 | `visual/line.ts` | 295 | Visual-line state, rendering and line motions |
-| `commands.ts` | 190 | The `vimCommands` registry + `CommandMeta` |
+| `commands.ts` | 287 | The `vimCommands` registry: command-layer entries over the engine |
 | `editor_session.ts` | 188 | Command-scoped surface/policy resolution |
 | `history.ts` | 179 | Native undo/redo + restored-selection guard |
 | `soft_line.ts` | 177 | Promote an empty soft line to a block boundary |
@@ -458,9 +462,9 @@ flowchart TD
     APPLY -->|"c"| CHG["delete then insert at range start, mode = insert"]
 ```
 
-The router's `CommandMeta` drives the outcome: `delete: true` fills the
-register without touching the clipboard; `operator: true` results are yanked
-and the mode transitions run declaratively.
+The command's `Outcome` drives the transition: a delete fills the register
+without touching the clipboard; an operator result is yanked and the mode
+follows the operator (insert for `c`, normal otherwise).
 
 #### The edit delegation cascade
 
@@ -525,6 +529,13 @@ yanks also copy to the clipboard. `p`/`P` paste the register; named registers
 and marks are explicitly out of scope.
 
 #### The editing surface
+
+> **Migration in progress.** `src/editor/` now contains the adapter-v2
+> contract (Vim verbs instead of offsets), the shared line model, the
+> in-memory fake and a flat adapter, with a shared conformance suite. It is
+> not wired into the runtime yet; the surface below remains the production
+> path until the command families migrate. See
+> [REARCHITECTURE_PLAN.md](REARCHITECTURE_PLAN.md), Phase 3.
 
 The surface is the seam between the engine and the substrate. It exists because
 the same Vim command must work on three very different editors:
@@ -624,7 +635,7 @@ that surface, and the flat driver refuses the mirror structurally.
 `keyOnly: true` means the DOM model is unusable and native keys are the only
 channel. Docs is the sole member: its accessibility mirror is a window, not the
 document, so it has no surface. The session's `nativeKey` lane serves those
-targets; the router's `CommandMeta.native` fallback calls it. The per-site
+targets; the router's `nativeFallbacks` table calls it. The per-site
 `openLineNewline` override (soft Shift+Enter vs paragraph Enter) resolves
 through the settings rules; the global default is `soft` because chat
 composers send on Enter.
@@ -647,6 +658,7 @@ the page's own stylesheets except through opt-in channels:
 | --- | --- | --- |
 | Mode badge | `ui.ts`, `badge.ts` | `#vimceratops-mode`, fixed corner per `badgePosition`, inline-styled, hover-to-hide; shows mode + pending keys/count suffix (`badgeShowSuffix`); when disabled it stays in the DOM with `display:none !important` so custom CSS cannot resurrect it |
 | Keycast HUD | `keycast.ts` | `#vimceratops-keycast`, last ≤8 keys with decay, plus human-readable action labels (`describeCommand`); child frames publish keys + editor rect, the top frame translates the rect through the iframe and clips to the viewport |
+| Overlay channel | `overlay.ts` | One child↔top envelope for badge status, keycast and prompt open/ack/result; one trust rule and one 2.5 s external TTL |
 | Focus ring | `style.ts` | 2px mode-coloured outline on the focused editor via `html[data-vimceratops-field-mode]` CSS; dashed in `operator`/`char` modes ("waiting for the next key") |
 | Custom CSS | `style.ts` | User stylesheet (≤256 KB) injected as a text node, layered after the ring so user rules win; the badge uses inline styles so overrides need `!important` |
 | Notice toast | `ui.notice` | One-time host notices, separate from the badge |
@@ -664,7 +676,7 @@ sequenceDiagram
     participant T as Top frame (prompt)
 
     Note over CH: router snapshots the editor selection,<br/>installs the focus guard, sets the open marker
-    CH->>T: postMessage open — id, prompt "/" or "?"
+    CH->>T: overlay prompt-open — id, prompt "/" or "?"
     alt top frame acks within 500 ms
         T-->>CH: ack (replied through the same WindowProxy)
         T->>T: render prompt + input, focus it
@@ -684,9 +696,10 @@ Two subtleties:
   `editor.focus()` from its own transaction handlers and would otherwise steal
   the caret out of an open prompt. Installed eagerly at startup because page
   scripts may capture the original `focus`.
-- The channel is documented as **forgeable**: it lives in the page's window,
-  so it must not carry privileged data. The child only trusts
-  `event.source === window.top`.
+- The overlay channel is documented as **forgeable**: it lives in the page's
+  window, so it must not carry privileged data. The shared subscriber enforces
+  the trust rule (top accepts a subordinate source, a child accepts only
+  `window.top`), and the prompt replies through the same `WindowProxy`.
 
 ### 4.9 Settings, options page and playground
 
@@ -755,7 +768,7 @@ back to plain blur if no host answers.
 
 | Boundary | Mechanism | Stance |
 | --- | --- | --- |
-| Page scripts ↔ guest UI channels | `postMessage` with `__vimceratops` tags | Documented as observable/forgeable; carry no privileged data; children verify `event.source === window.top` |
+| Page scripts ↔ guest UI channels | one `__vimceratopsOverlay` envelope | Documented as observable/forgeable; carries no privileged data; the top accepts subordinate sources, a child accepts only `window.top` |
 | Page realm | One `focus` monkey-patch + synthetic-key dispatchers | Executed page code is limited, marked and inert without the open marker |
 | Tridactyl channel | `browser.runtime.sendMessage` | Only privileged channel; versioned, shape-checked envelopes; no command text or code paths cross it |
 | Clipboard | `clipboardWrite` only | Yanks write; nothing reads |
@@ -764,7 +777,7 @@ back to plain blur if no host answers.
 
 ## 5. Design invariants
 
-The contracts that keep ~15.2k lines coherent — breaking one of these should be
+The contracts that keep ~15.7k lines coherent — breaking one of these should be
 a deliberate decision:
 
 1. **The page's model is the source of truth.** Edits are delegated; there is
@@ -774,9 +787,9 @@ a deliberate decision:
    `text.ts` + the caret-block snapshot) and delegate mutation through
    `EditingSurface.apply`; the recorded native lanes select and dispatch page
    keys directly.
-3. **`CommandMeta` is the command contract.** Implementations return
-   `boolean | Register | EditorOutcome`; registers, counts and mode
-   transitions are declarative metadata in `router.ts`.
+3. **The command outcome is the contract.** A command returns its register,
+   clipboard intent and mode transition in band; the dispatch layer applies
+   it and knows nothing about individual commands.
 4. **Site knowledge lives only in `sites/policies.ts`.** The router knows
    `meta.native`; the session decides whether the target is key-only and runs
    the recipe; commands call null-or-result `siteXxx()` hooks.
@@ -836,7 +849,7 @@ browser tier protects exactly what jsdom cannot:
 ```mermaid
 flowchart TB
     subgraph T1["Tier 1 — unit, npm test"]
-        UT["jsdom, 38 files / 594 tests<br/>engine + guest layer + surface conformance,<br/>execCommand and Selection.modify shims"]
+        UT["jsdom, 45 files / 770 tests<br/>engine + guest layer + surface/adapter conformance,<br/>execCommand and Selection.modify shims"]
         GATE["tests/matrix_coverage.test.ts<br/>coverage gate, browser-free"]
     end
     subgraph T2["Tier 2 — e2e matrix, npm run test:e2e"]
@@ -1007,7 +1020,7 @@ declarations are enforced by a browser-free **coverage gate** — a unit test,
 
 ```mermaid
 flowchart LR
-    CMD["src/vim/commands.ts<br/>124 commands + CommandMeta"] --> CAP["capabilities.ts<br/>77 capabilities<br/>every command must be declared"]
+    CMD["src/vim/commands.ts<br/>82 commands + 11 native fallbacks"] --> CAP["capabilities.ts<br/>77 capabilities<br/>every command must be declared"]
     CAP --> CAS["cases.ts<br/>65 matrix cases<br/>each covers capability ids"]
     REG["registry.ts<br/>13 sandboxes<br/>notApplicable / knownBugs with reasons"] --> CAS
     CAS --> RUN["editor_sandboxes.local.test.ts<br/>MATRIX_RUNS + model assertions<br/>~680 generated tests"]
@@ -1047,7 +1060,7 @@ is not shadowed by the external binding.
 | Defect class | Caught by |
 | --- | --- |
 | Word/bracket/search algorithm regressions | Unit (`text.ts` is pure — fast exhaustive cases) |
-| Router/register/mode-transition regressions | Unit + `CommandMeta`-driven assertions |
+| Router/register/mode-transition regressions | Unit + typed `Outcome` assertions |
 | Unexplained e2e coverage gaps, stale sandbox annotations | Coverage gate (unit tier, no browser) |
 | Real-browser selection/synthetic-key behaviour; rich editor models (ProseMirror, Slate, Quill, Lexical, CM6, Ace); iframes, shadow DOM, cross-frame prompt | E2E matrix |
 | Packaging/manifest/permission mistakes, prod-vs-test build drift, AMO-visible regressions | Smoke (tests the shipped zip) |
@@ -1057,7 +1070,10 @@ is not shadowed by the external binding.
 
 ```
 src/                 guest layer + engine (TypeScript, esbuild-bundled)
-  content.ts         entry point: listeners, activation, parser loop
+  content.ts         entry wiring: key listeners, soft-line hook, playground, boot
+  shell/             lifecycle (activation/release), pure parser, event helpers
+  overlay.ts         one child↔top envelope for badge, keycast and prompt
+  editor/            adapter-v2 contract, shared line model, fake/flat/rich/ace/mirror adapters
   target.ts          editor resolution, sensitive-field exclusion, iframes/shadow
   keys.ts            KeyboardEvent → canonical key token
   keymap.ts          prefix-aware keymap matcher
@@ -1068,7 +1084,7 @@ src/                 guest layer + engine (TypeScript, esbuild-bundled)
   editor_utils.ts    realm-safe element predicates
   settings.ts        typed settings, site rules, storage sync
   options.ts         options page form + playground channel
-  ui.ts / badge.ts   mode badge + cross-frame status channel
+  ui.ts / badge.ts   mode badge
   keycast.ts         key echo HUD
   style.ts / theme.ts  ring CSS, user CSS, palette
   commandline.ts     the / and ? prompt + focus guard
@@ -1087,7 +1103,7 @@ extension/           manifest (MV2), icons, options.html, playground.html,
                     test harness pages (not all copied into every build)
 e2e/                59 local e2e suites, session/pooling helpers,
                     sandboxes/ (13 editors, capabilities, cases, registry)
-tests/              38 unit suites, jsdom shims, surface conformance,
+tests/              45 unit suites, jsdom shims, surface/adapter conformance,
                     fixture.html, smoke.cjs, screenshots.cjs, coverage gate
 scripts/            e2e-run.mjs (sharding), package-source.mjs (AMO archive)
 build.mjs           esbuild wrapper, prod/test variants
@@ -1113,9 +1129,7 @@ docs/               this file, EDITING_SURFACE_TARGET, EDITOR_MODEL_ADAPTERS,
 
 | Channel | Direction | Purpose |
 | --- | --- | --- |
-| `__vimceratops: "status"` | child → top | badge state, 1 s heartbeat, 2.5 s TTL |
-| `__vimceratops: "keycast"` | child → top | key echo + editor rect (viewport-clamped) |
-| `__vimceratops: "vimceratops-commandline"` | child ↔ top | prompt open / ack / result |
+| `__vimceratopsOverlay` | child ↔ top | badge status, keycast (keys/action/rect), prompt open/ack/result; one 2.5 s external TTL |
 | `__vimceratopsPlayground` | options → embedded playground | ping / ready / live settings preview |
 
 **Injected DOM / attributes**: `#vimceratops-mode`, `#vimceratops-notice`,
@@ -1163,8 +1177,8 @@ architectural rationale for it.
   lines, the visual family is 1,619 across `visual.ts` + `visual/*`, and the
   surface drivers add another 1,462. Any structural change to the block model
   or the selection engine has a large blast radius. The pure core (`text.ts`),
-  the surface contract and the `CommandMeta` seam are the stable contracts to
-  build on.
+  the surface contract and the command `Outcome` seam are the stable contracts
+  to build on.
 - **The surface is the resolution point, but command bodies still branch.**
   `surfaceFor` now appears only inside the session; every command resolves
   through `sessionFor` (51 direct `surfaceFor` calls before WS1). The key-only
@@ -1202,9 +1216,10 @@ architectural rationale for it.
   are the Firefox-specific part.
 - **Planned feature seams already exist.** `:` ex command line, macros, marks,
   dot-repeat and a guest command registry fit the existing `dispatchExstr` →
-  `router.ts` → `vimCommands` pipeline. `CommandMeta` is the extension point
-  for new register/mode behaviour. Dot-repeat still deserves a fresh design
-  against the current engine rather than reviving the removed M3d-ii lane.
+  `router.ts` → `vimCommands` pipeline. A new command returns its own
+  register/mode `Outcome`, so the dispatch layer needs no per-command change.
+  Dot-repeat still deserves a fresh design against the current engine rather
+  than reviving the removed M3d-ii lane.
 - **The Notion path is flagged as the risky frontier.** The roadmap gates a
   typeahead queue + caret guard on a measurement protocol against a hostile
   Notion page (virtualised blocks, async `dd`/`o`/put), and plans a cheap

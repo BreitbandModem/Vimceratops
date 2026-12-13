@@ -6,39 +6,15 @@
  * through setMode() so operator/char transient state is cleaned up.
  */
 
-import { Mode, Register, state } from "./state"
-import {
-    CommandMeta,
-    vimCommandMeta,
-    vimCommands,
-} from "./vim/commands"
-import { cancelOperator, EditorOutcome } from "./vim/operator"
+import { Mode, state } from "./state"
+import { nativeFallbacks, vimCommands } from "./vim/commands"
+import { CommandContext, CommandResult } from "./vim/command"
 import { getCurrentEditor } from "./target"
-import {
-    beginEditorSession,
-    endEditorSession,
-    EditorSession,
-} from "./vim/editor_session"
+import { adapterFor } from "./editor/resolve"
+import { beginEditorSession, endEditorSession } from "./vim/editor_session"
 import * as ui from "./ui"
 import { recordTestClip } from "./testhook"
 import { openCommandline } from "./commandline"
-
-/** What one vim command may return after its async work settles. */
-export type CommandResult =
-    | boolean
-    | string
-    | null
-    | undefined
-    | Register
-    | EditorOutcome
-
-/** A command implementation as the router invokes it. The registry keeps
- * per-command argument signatures; the router only needs the common call
- * shape and the awaited result type. */
-type CommandFn = (
-    editor: HTMLElement,
-    ...args: unknown[]
-) => CommandResult | Promise<CommandResult>
 
 /** The router's side-effect surface. Keeping clipboard, UI and test-hook
  * writes behind this adapter means the dispatch pipeline can be unit-tested
@@ -91,173 +67,102 @@ async function runHostBinding(context: string, key: string): Promise<void> {
 export function setMode(next: Mode): void {
     if (state.mode === next) return
     const previous = state.mode
-    if (previous === "operator" && next !== "char") {
-        cancelOperator()
-    }
+    // Leaving operator mode cancels the pending operator (unless the next
+    // mode is the char capture of an f/t motion, i.e. dfx). Leaving char mode
+    // cancels the capture and any operator the capture belonged to.
+    if (previous === "operator" && next !== "char") state.operator = null
     if (previous === "char") {
-        try {
-            vimCommands.char_cancel()
-        } catch (_) {
-            // The capture was already cancelled.
-        }
-        cancelOperator()
+        state.charCapture = null
+        state.operator = null
     }
     state.mode = next
     state.suffix = ""
     effects.render()
 }
 
-function yank(text: string, linewise: boolean, copyToClipboard = true): void {
-    state.register = { text, linewise }
-    effects.recordClip(text)
-    // The unnamed register is the source of truth for p/P. Explicit yanks
-    // also copy: the system clipboard is a best-effort extra, and a missing
-    // permission must not break the edit. Deletes and changes stay
-    // register-only, as in Vim without clipboard=unnamed.
-    if (copyToClipboard) effects.copy(text)
-}
-
-/** Execute one `vim.*` command against the current editor and apply its
- * metadata, mirroring the POC's content proxy. The dispatch is bracketed by
- * one editor session so every command in a repeat shares one surface/policy
- * resolution. */
+/** Execute one `vim.*` command against the current editor. The dispatch is
+ * bracketed by one editor session so every command in a repeat shares one
+ * surface/policy resolution, and the command's outcome is applied here. */
 export async function runCommand(
     command: string,
     args: string[] = [],
     count = 1,
 ): Promise<CommandResult> {
     const editor = getCurrentEditor()
-    if (!editor) return null
+    if (!editor) return undefined
     const session = beginEditorSession(editor)
     try {
-        return await runCommandInSession(session, command, args, count)
+        const ctx: CommandContext = {
+            editor,
+            adapter: adapterFor(editor),
+            session,
+            state,
+            count: Math.max(1, Math.floor(count || 1)),
+            args,
+        }
+        return await runCommandInContext(ctx, command)
     } finally {
         endEditorSession(editor, session)
     }
 }
 
-async function runCommandInSession(
-    session: EditorSession,
+async function runCommandInContext(
+    ctx: CommandContext,
     command: string,
-    args: string[],
-    count: number,
 ): Promise<CommandResult> {
-    const editor = session.element
-    const fn = (vimCommands as Record<string, CommandFn>)[command]
+    const fn = vimCommands[command]
     if (typeof fn !== "function") {
         console.warn("[vimceratops] unknown command vim." + command)
-        return null
+        return undefined
     }
-    const meta = vimCommandMeta[command] || {}
 
-    const editorArgs: unknown[] = meta.register
-        ? state.register
-            ? [state.register.text, state.register.linewise]
-            : []
-        : meta.count ? [...args, count] : args
-
-    let result: CommandResult = null
+    let outcome: CommandResult
     try {
-        result = await fn(editor, ...editorArgs)
+        outcome = await fn(ctx)
     } catch (error) {
         console.error("[vimceratops] command failed: vim." + command, error)
-        return null
+        return undefined
     }
 
-    // Key-recipe fallback for key-owned surfaces: Docs' accessibility
-    // mirror is the sole member since Ace's model driver took over its
-    // writes. The recipes come from the policy's keys and the generic
-    // semantic-key table. The session owns the key-only decision.
-    if (!result && meta.native) {
-        const native = typeof meta.native === "function"
-            ? meta.native(...args)
-            : meta.native
-        if (native) {
-            try {
-                result = session.nativeKey(native)
-            } catch (error) {
-                console.error("[vimceratops] site fallback failed", error)
+    // The key-only lane. Docs' accessibility mirror has no DOM path, so a
+    // command that declined falls back to the page's own key recipe. The
+    // session owns the key-only decision; the adapter-v2 mirror takes this
+    // over in Phase 3.
+    if (outcome && outcome.ok === false) {
+        const fallback = nativeFallbacks[command]
+        if (fallback) {
+            const native = typeof fallback === "function"
+                ? fallback(ctx.args)
+                : fallback
+            if (native) {
+                try {
+                    if (ctx.session.nativeKey(native)) outcome = { ok: true }
+                } catch (error) {
+                    console.error("[vimceratops] site fallback failed", error)
+                }
             }
         }
     }
 
-    result = await repeatCommand(fn, editor, editorArgs, count, meta, result)
-    applyCommandMeta(result, meta)
-    return result
+    applyOutcome(outcome)
+    return outcome
 }
 
-/** Repeat a counted command and accumulate the register text it removes.
- * Single-step commands keep their own count handling via `CommandMeta.count`. */
-async function repeatCommand(
-    fn: CommandFn,
-    editor: HTMLElement,
-    editorArgs: unknown[],
-    count: number,
-    meta: CommandMeta,
-    first: CommandResult,
-): Promise<CommandResult> {
-    const repeatable =
-        count > 1 &&
-        !!first &&
-        !meta.enter &&
-        !meta.exit &&
-        !meta.arms &&
-        !meta.operator &&
-        !meta.yank &&
-        !meta.register &&
-        !meta.count
-    if (!repeatable) return first
-
-    let result: CommandResult = first
-    // Deletes and changes yank every removed range: a count such as 3x or 3dd
-    // stores all of it in one register write, not just the last.
-    let accumulated: Register | null =
-        meta.delete && typeof result === "object"
-            ? { text: result.text, linewise: result.linewise }
-            : null
-    for (let index = 1; index < count; index++) {
-        try {
-            result = await fn(editor, ...editorArgs)
-        } catch (error) {
-            console.error("[vimceratops] repeat failed", error)
-            break
-        }
-        if (!result) break
-        if (accumulated && typeof result === "object") {
-            accumulated.text += result.text
-            accumulated.linewise = accumulated.linewise && result.linewise
-        }
+/** Apply a command's in-band outcome: the register, the clipboard and the
+ * mode transition. A declined command keeps its register, but a mode it
+ * names still applies: a failed visual edit leaves visual mode. */
+function applyOutcome(outcome: CommandResult): void {
+    if (!outcome) return
+    if (outcome.ok !== false && outcome.register) {
+        state.register = outcome.register
+        effects.recordClip(outcome.register.text)
+        // The unnamed register is the source of truth for p/P. Explicit yanks
+        // also copy: the system clipboard is a best-effort extra, and a missing
+        // permission must not break the edit. Deletes and changes stay
+        // register-only, as in Vim without clipboard=unnamed.
+        if (outcome.clipboard) effects.copy(outcome.register.text)
     }
-    return accumulated ?? result
-}
-
-/** Apply the declarative mode/register metadata to a settled command result. */
-function applyCommandMeta(result: CommandResult, meta: CommandMeta): void {
-    if (result && meta.enter) {
-        setMode(meta.enter)
-    } else if (result && meta.arms) {
-        setMode("char")
-    } else if (meta.operator) {
-        const outcome = result && typeof result === "object" && "operator" in result
-            ? result
-            : null
-        if (outcome) {
-            yank(outcome.text, outcome.linewise, outcome.operator === "y")
-            setMode(outcome.operator === "c" ? "insert" : "normal")
-        } else {
-            setMode(result === "c" ? "insert" : "normal")
-        }
-    } else if (meta.yank) {
-        if (result !== null && result !== false)
-            yank(String(result), meta.yank === "linewise")
-        setMode(meta.exit || "normal")
-    } else if (meta.delete) {
-        if (result && typeof result === "object")
-            yank(result.text, result.linewise, false)
-        setMode(meta.exit || "normal")
-    } else if (meta.exit) {
-        setMode(meta.exit)
-    }
+    if (outcome.mode) setMode(outcome.mode)
 }
 
 function promptSearch(backward: boolean): void {

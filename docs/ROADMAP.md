@@ -3,9 +3,11 @@
 Open work for Vimceratops, consolidated from the earlier planning documents.
 Those documents were removed once their completed phases had landed; the
 detailed history is available in git. See
-[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the ordered engineering
-plan, [ARCHITECTURE.md](ARCHITECTURE.md) for the as-built runtime, and
-[DEVELOPMENT.md](../DEVELOPMENT.md) for the build and test workflow.
+[REARCHITECTURE_PLAN.md](REARCHITECTURE_PLAN.md) for the current engineering
+plan (adapter v2), [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the
+closed hardening pass, [ARCHITECTURE.md](ARCHITECTURE.md) for the as-built
+runtime, and [DEVELOPMENT.md](../DEVELOPMENT.md) for the build and test
+workflow.
 
 ## Done — editing surface
 

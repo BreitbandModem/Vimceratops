@@ -3,6 +3,7 @@
  * unchanged. */
 
 import { isTextInput } from "../editor_utils"
+import { state } from "../state"
 import { Snapshot } from "./surface/contract"
 import { sessionFor } from "./editor_session"
 import { keyOnlyInput } from "./native_lane"
@@ -12,8 +13,8 @@ import {
 } from "./dom/model"
 import { revealSelection } from "./reveal"
 
-/** The last editor search per editor, for n and N. */
-const lastSearch = new WeakMap<HTMLElement, { query: string, backward: boolean }>()
+/** The last editor search, for n and N. It lives in `state.search` so the
+ * remembered direction has one owner. */
 
 /** The DOM selection a search applied, and the one it replaced, so an editor
  * that re-applies its own selection can be caught. */
@@ -214,7 +215,7 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
  * n repeats its direction and N the opposite one. */
 function searchAndRemember(e: HTMLElement, query: string, backward: boolean): boolean {
     const found = searchEditor(e, query, backward)
-    if (found) lastSearch.set(e, { query, backward })
+    if (found) state.search = { query, backward }
     return found
 }
 
@@ -254,7 +255,7 @@ function searchFromPrompt(e: HTMLElement, query: string, backward: boolean): boo
     if (!e) return false
     const previous = selectionSnapshot(e)
     if (!query) {
-        const last = lastSearch.get(e)
+        const last = state.search
         const found = last ? searchEditor(e, last.query, backward) : false
         if (found) pinPromptMatch(e, selectionSnapshot(e), previous)
         return found
@@ -269,14 +270,14 @@ function searchFromPrompt(e: HTMLElement, query: string, backward: boolean): boo
  * forward again. */
 export function editor_search_next(e: HTMLElement): boolean {
     if (!e) return false
-    const last = lastSearch.get(e)
+    const last = state.search
     return last ? searchEditor(e, last.query, last.backward) : false
 }
 
 /** N : repeat the last search in the opposite direction, every time. */
 export function editor_search_previous(e: HTMLElement): boolean {
     if (!e) return false
-    const last = lastSearch.get(e)
+    const last = state.search
     return last ? searchEditor(e, last.query, !last.backward) : false
 }
 

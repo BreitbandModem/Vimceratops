@@ -1,8 +1,8 @@
 import {
-    open_above,
-    open_below,
-    put_after,
-    put_before,
+    openAboveElement as open_above,
+    openBelowElement as open_below,
+    putAfterElement as put_after,
+    putBeforeElement as put_before,
     putOverUnits,
     selectUnitContent,
     waitForEdit,

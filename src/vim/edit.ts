@@ -3,6 +3,7 @@
 
 import { isTextInput, isTextArea } from "../editor_utils"
 import type { Register } from "../state"
+import { CommandContext, Outcome } from "./command"
 import { ApplyResult, Snapshot } from "./surface/contract"
 import { sessionFor } from "./editor_session"
 import { keyOnlyInput } from "./native_lane"
@@ -82,111 +83,28 @@ export function lineChangeRange(snap: Snapshot): LineRange {
     }
 }
 
-export function delete_under_caret(
-    e: HTMLElement,
-    count = 1,
-): Register | false | Promise<Register | false> {
-    if (!e) return false
-    const repeat = Math.max(1, Math.min(count || 1, 1000))
-    if (sessionFor(e).kind === "dom") {
-        // The rich cascade behind the contract: the line's block-local text
-        // gives the register and the range, mapped to whole-editor offsets.
-        // The block model already declines a caret at the line end (including
-        // an editor placeholder line), so no selection-shape guard is needed.
-        const surface = sessionFor(e).surface
-        if (!surface) return false
-        const block = surface.snapshot().caretBlock
-        const [, lineEnd] = lineBounds(block.text, block.caret)
-        if (block.caret >= lineEnd) return false
-        const end = Math.min(block.caret + repeat, lineEnd)
-        const text = block.text.slice(block.caret, end)
-        const from = block.from + block.caret
-        const result = surface.apply({
-            from,
-            to: block.from + end,
-            text: "",
-            select: { anchor: from },
-            label: "x",
-        })
-        return applyRegister(result, text, false)
+/** x: delete characters under the caret, stopping at the line end. */
+export async function delete_under_caret(ctx: CommandContext): Promise<Outcome> {
+    const adapter = ctx.adapter
+    if (!adapter) return { ok: false, mode: "normal" }
+    const result = await adapter.deleteChars(ctx.count)
+    if (!result.ok) return { ok: false, mode: "normal" }
+    return {
+        register: { text: result.text ?? "", linewise: false },
+        mode: "normal",
     }
-    const native = keyOnlyInput(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        const [, lineEnd] = lineBounds(input.value, caret)
-        if (caret >= lineEnd) return false
-        const end = Math.min(caret + repeat, lineEnd)
-        const text = input.value.slice(caret, end)
-        input.setSelectionRange(caret, end)
-        const deleted = input.ownerDocument.execCommand("insertText", false, "")
-        return deleted ? { text, linewise: false } : false
-    })
-    if (native.handled) return native.value
-    const surface = sessionFor(e).surface
-    if (!surface) return false
-    const snap = surface.snapshot()
-    const caret = snap.selection.head
-    const [, lineEnd] = lineBounds(snap.text(), caret)
-    if (caret >= lineEnd) return false
-    const end = Math.min(caret + repeat, lineEnd)
-    const text = snap.text().slice(caret, end)
-    const result = surface.apply({
-        from: caret,
-        to: end,
-        text: "",
-        select: { anchor: caret },
-        label: "x",
-    })
-    return result.applied ? { text, linewise: false } : false
 }
 
-export function delete_to_line_end(e: HTMLElement): Register | false | Promise<Register | false> {
-    if (!e) return false
-    if (sessionFor(e).kind === "dom") {
-        const surface = sessionFor(e).surface
-        if (!surface) return false
-        const block = surface.snapshot().caretBlock
-        const [, lineEnd] = lineBounds(block.text, block.caret)
-        if (block.caret >= lineEnd) return false
-        const text = block.text.slice(block.caret, lineEnd)
-        const from = block.from + block.caret
-        const result = surface.apply({
-            from,
-            to: block.from + lineEnd,
-            text: "",
-            select: { anchor: from },
-            label: "D",
-        })
-        return applyRegister(result, text, false)
+/** D: delete from the caret to the logical line end, without the break. */
+export async function delete_to_line_end(ctx: CommandContext): Promise<Outcome> {
+    const adapter = ctx.adapter
+    if (!adapter) return { ok: false, mode: "normal" }
+    const result = await adapter.deleteToLineEnd()
+    if (!result.ok) return { ok: false, mode: "normal" }
+    return {
+        register: { text: result.text ?? "", linewise: false },
+        mode: "normal",
     }
-    const native = keyOnlyInput(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const caret = inputCaret(input)
-        const [, lineEnd] = lineBounds(input.value, caret)
-        if (caret >= lineEnd) return false
-        const text = input.value.slice(caret, lineEnd)
-        input.setSelectionRange(caret, lineEnd)
-        const deleted = input.ownerDocument.execCommand("insertText", false, "")
-        return deleted ? { text, linewise: false } : false
-    })
-    if (native.handled) return native.value
-    const surface = sessionFor(e).surface
-    if (!surface) return false
-    const snap = surface.snapshot()
-    const caret = snap.selection.head
-    const [, lineEnd] = lineBounds(snap.text(), caret)
-    if (caret >= lineEnd) return false
-    const text = snap.text().slice(caret, lineEnd)
-    const result = surface.apply({
-        from: caret,
-        to: lineEnd,
-        text: "",
-        select: { anchor: caret },
-        label: "D",
-    })
-    return result.applied ? { text, linewise: false } : false
 }
 
 export function delete_line(e: HTMLElement): Register | false | Promise<Register | false> {

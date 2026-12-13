@@ -10,6 +10,7 @@
     "watch": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
+    "metrics": "node scripts/architecture-metrics.mjs",
     "start": "npm run build && web-ext run --source-dir build",
     "lint": "web-ext lint --source-dir build",
     "package:release": "npm run build && web-ext build --source-dir build --artifacts-dir artifacts --overwrite-dest",

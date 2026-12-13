@@ -3,7 +3,7 @@
  * finish step used by both motion and find operators. */
 
 import { applyToElem, isTextInput } from "../editor_utils"
-import type { Register } from "../state"
+import { state, type Register } from "../state"
 import { Snapshot } from "./surface/contract"
 import { sessionFor } from "./editor_session"
 import { keyOnlyInput } from "./native_lane"
@@ -48,13 +48,10 @@ import { change_line, delete_line } from "./edit"
 import { yankWholeLine } from "./yank"
 
 import { isDomEditor } from "./native_selection"
-/** Only one editor can be operator-pending at a time: the content
- * state's mode is global, so a single pending operator is enough. */
-let pending: {
-    element: HTMLElement
-    operator: "d" | "c" | "y"
-    count: number
-} | null = null
+/** Only one editor can be operator-pending at a time: the content state's
+ * mode is global, so a single pending operator is enough. The state lives in
+ * `state.operator` so mode transitions can clear it without importing this
+ * module. */
 
 /** Remember a pending operator for an editor. The count typed before the
  * operator (2dd) is carried until the motion arrives. */
@@ -63,15 +60,20 @@ export function startOperator(
     operator: "d" | "c" | "y",
     count = 1,
 ) {
-    pending = { element: e, operator, count: Math.max(1, count || 1) }
+    state.operator = {
+        element: e,
+        operator,
+        count: Math.max(1, count || 1),
+    }
 }
 
 /** The pending operator for this editor, or null when none is armed.
  * Stale state for a removed or no-longer-focused editor is discarded. */
 export function pendingOperator(e: HTMLElement): "d" | "c" | "y" | null {
+    const pending = state.operator
     if (!pending) return null
     if (pending.element !== e || !pending.element.isConnected) {
-        pending = null
+        state.operator = null
         return null
     }
     return pending.operator
@@ -80,7 +82,7 @@ export function pendingOperator(e: HTMLElement): "d" | "c" | "y" | null {
 /** Forget a pending operator without editing the field. Without an
  * element, clear whatever is pending; with one, clear only its own. */
 export function cancelOperator(e?: HTMLElement) {
-    if (!e || pending?.element === e) pending = null
+    if (!e || state.operator?.element === e) state.operator = null
 }
 
 /** What an operator produced: the register text it yanked, deleted or
@@ -230,7 +232,7 @@ export function operator_apply(
 ): EditorOutcome | null | Promise<EditorOutcome | null> {
     const operator = e && pendingOperator(e)
     if (!operator) return null
-    const pendingCount = e && pending ? pending.count : 1
+    const pendingCount = state.operator?.element === e ? state.operator.count : 1
     const repeat = Math.max(1, count || 1)
     const total = Math.max(1, pendingCount) * repeat
     // dgg/dG are linewise in Vim, unlike the characterwise document edges.
