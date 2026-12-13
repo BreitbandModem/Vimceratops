@@ -2,15 +2,11 @@
  * Re-exported by `editor.ts`, which keeps the `text.*` command surface
  * unchanged. */
 
-import { isTextInput } from "../editor_utils"
 import { state } from "../state"
 import { Snapshot } from "./surface/contract"
-import { sessionFor } from "./editor_session"
-import { keyOnlyInput } from "./native_lane"
+import { adapterFor } from "../editor/resolve"
+import { isDomEditor } from "./native_selection"
 import { searchWrapIndex, wordTextBounds } from "./text"
-import {
-    blockCaret,
-} from "./dom/model"
 import { revealSelection } from "./reveal"
 
 /** The last editor search, for n and N. It lives in `state.search` so the
@@ -72,7 +68,7 @@ function pinPromptMatch(
     previous: SelectionSnapshot | null,
 ): void {
     cancelPin?.()
-    if (!(sessionFor(e).kind === "dom") || !applied) return
+    if (!isDomEditor(e) || !applied) return
     const doc = e.ownerDocument
     const win = doc.defaultView
     if (!win) return
@@ -170,44 +166,11 @@ export function wordUnderCaretText(snap: Snapshot): string | null {
 function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean {
     cancelPin?.()
     if (!e || !query) return false
-    if (sessionFor(e).kind === "dom") {
-        // The lane-level guard stays module-side, exactly as before: both
-        // selection ends must be inside the editor or the search declines.
-        // The surface maps the ends to whole-editor offsets; its header
-        // documents that an unmappable end collapses to the caret, which
-        // this guard already excludes for points outside the editor.
-        // Recorded M3b nuance: an end inside the root but outside every
-        // block used to hard-decline (`globalOffset === null`); it now
-        // collapses to the caret and the search proceeds from there.
-        const selection = e.ownerDocument.getSelection()
-        if (!selection?.anchorNode || !selection.focusNode ||
-            !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
-        const surface = sessionFor(e).surface
-        if (!surface) return false
-        const index = searchMatch(surface.snapshot(), query, backward)
-        if (index === null) return false
-        if (!surface.setSelection(index, index + query.length)) return false
-        revealSelection(e)
-        return true
-    }
-    const native = keyOnlyInput(e, input => {
-        if (!isTextInput(input)) return false
-        if (input.selectionStart === null || input.selectionEnd === null) return false
-        const value = input.value
-        const collapsed = input.selectionStart === input.selectionEnd
-        const from = backward ? input.selectionStart
-            : collapsed ? input.selectionEnd + 1 : input.selectionEnd
-        const index = searchWrapIndex(value, query, from, backward)
-        if (index === null) return false
-        input.setSelectionRange(index, index + query.length)
-        return true
-    })
-    if (native.handled) return native.value
-    const surface = sessionFor(e).surface
-    if (!surface) return false
-    const index = searchMatch(surface.snapshot(), query, backward)
-    if (index === null) return false
-    surface.setSelection(index, index + query.length)
+    const adapter = adapterFor(e)
+    if (!adapter) return false
+    if (!adapter.search(query, backward ? "backward" : "forward"))
+        return false
+    adapter.reveal()
     return true
 }
 
@@ -219,24 +182,20 @@ function searchAndRemember(e: HTMLElement, query: string, backward: boolean): bo
     return found
 }
 
-/** The word under the caret, as Vim's * and # search it. */
+/** The word under the caret, as Vim's * and # search it. The adapter
+ * selects it, so every substrate reads the same word, then restores the
+ * original selection. */
 function wordUnderCaret(e: HTMLElement): string | null {
-    if (sessionFor(e).kind === "dom") {
-        const model = blockCaret(e)
-        if (!model) return null
-        const bounds = wordTextBounds(model.text, model.textOffset, false)
-        return bounds ? model.text.slice(bounds[0], bounds[1]) : null
+    const adapter = adapterFor(e)
+    if (!adapter) return null
+    const saved = adapter.saveSelection()
+    if (!adapter.selectObject("word", false)) {
+        adapter.restoreSelection(saved)
+        return null
     }
-    const native = keyOnlyInput(e, input => {
-        if (!isTextInput(input)) return null
-        if (input.selectionStart === null) return null
-        const bounds = wordTextBounds(input.value, input.selectionStart, false)
-        return bounds ? input.value.slice(bounds[0], bounds[1]) : null
-    })
-    if (native.handled) return native.value
-    const surface = sessionFor(e).surface
-    if (!surface) return null
-    return wordUnderCaretText(surface.snapshot())
+    const text = adapter.selectionText()
+    adapter.restoreSelection(saved)
+    return text
 }
 
 /** / : search forward for the words typed after the command, matched

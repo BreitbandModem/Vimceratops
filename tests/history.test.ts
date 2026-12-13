@@ -26,6 +26,7 @@ function editable(text: string): HTMLElement {
     const editor = document.getElementById("editor")!
     Object.defineProperty(editor, "isContentEditable", { value: true })
     editor.focus()
+    if (editor.firstChild) caretAt(editor.firstChild, 0)
     return editor
 }
 
@@ -43,37 +44,37 @@ afterEach(() => {
     document.body.innerHTML = ""
 })
 
-test("a textarea undo leaves the caret at the restored range start", () => {
+test("a textarea undo leaves the caret at the restored range start", async () => {
     document.body.innerHTML = '<textarea id="editor"></textarea>'
     const editor = document.getElementById("editor") as HTMLTextAreaElement
     editor.value = "hello world"
     editor.focus()
     editor.setSelectionRange(6, 6)
-    installHistory("undo", () => {
+    installHistory("undo", async () => {
         editor.value = "hello world"
         editor.setSelectionRange(6, 11)
     })
 
-    expect(undo(editor)).toBe(true)
+    expect(await undo(editor)).toBe(true)
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([6, 6])
 })
 
-test("a textarea redo collapses the restored range too", () => {
+test("a textarea redo collapses the restored range too", async () => {
     document.body.innerHTML = '<textarea id="editor"></textarea>'
     const editor = document.getElementById("editor") as HTMLTextAreaElement
     editor.value = "hello "
     editor.focus()
     editor.setSelectionRange(6, 6)
-    installHistory("redo", () => {
+    installHistory("redo", async () => {
         editor.value = "hello world"
         editor.setSelectionRange(6, 11)
     })
 
-    expect(redo(editor)).toBe(true)
+    expect(await redo(editor)).toBe(true)
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([6, 6])
 })
 
-test("a model-owned contenteditable gets undo before execCommand", () => {
+test("a model-owned contenteditable gets undo before execCommand", async () => {
     const editor = editable("hello world")
     editor.addEventListener("keydown", event => {
         if (event.ctrlKey && !event.shiftKey && event.key === "z") {
@@ -88,12 +89,12 @@ test("a model-owned contenteditable gets undo before execCommand", () => {
         value: execCommand,
     })
 
-    expect(undo(editor)).toBe(true)
+    expect(await undo(editor)).toBe(true)
     expect(editor.textContent).toBe("hello")
     expect(execCommand).not.toHaveBeenCalled()
 })
 
-test("redo offers the model-owned editor its shift chord", () => {
+test("redo offers the model-owned editor its shift chord", async () => {
     const editor = editable("hello")
     editor.addEventListener("keydown", event => {
         if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "z") {
@@ -108,22 +109,22 @@ test("redo offers the model-owned editor its shift chord", () => {
         value: execCommand,
     })
 
-    expect(redo(editor)).toBe(true)
+    expect(await redo(editor)).toBe(true)
     expect(editor.textContent).toBe("hello world")
     expect(execCommand).not.toHaveBeenCalled()
 })
 
-test("a plain contenteditable still falls back to the native command", () => {
+test("a plain contenteditable still falls back to the native command", async () => {
     const editor = editable("hello")
-    installHistory("undo", () => {
+    installHistory("undo", async () => {
         editor.textContent = "world"
     })
 
-    expect(undo(editor)).toBe(true)
+    expect(await undo(editor)).toBe(true)
     expect(editor.textContent).toBe("world")
 })
 
-test("an async native undo that reports false still collapses", () => {
+test("an async native undo that reports false still collapses", async () => {
     const editor = editable("hello world")
     const text = editor.firstChild as Text
     const selection = caretAt(text, 6)
@@ -140,14 +141,14 @@ test("an async native undo that reports false still collapses", () => {
         }),
     })
 
-    expect(undo(editor)).toBe(false)
+    expect(await undo(editor)).toBe(false)
     jest.advanceTimersByTime(10)
     document.dispatchEvent(new Event("selectionchange"))
     expect(selection.isCollapsed).toBe(true)
     expect(selection.anchorOffset).toBe(6)
 })
 
-test("a site-owned undo collapses its async restored range", () => {
+test("a site-owned undo collapses its async restored range", async () => {
     document.body.innerHTML = `
         <div data-block-id="a">
             <div id="editor" contenteditable="true"
@@ -167,14 +168,14 @@ test("a site-owned undo collapses its async restored range", () => {
         }
     })
 
-    expect(undo(editor)).toBe(true)
+    expect(await undo(editor)).toBe(true)
     jest.advanceTimersByTime(10)
     document.dispatchEvent(new Event("selectionchange"))
     expect(selection.isCollapsed).toBe(true)
     expect(selection.anchorOffset).toBe(0)
 })
 
-test("a Docs-style menu undo collapses its async restored range", () => {
+test("a Docs-style menu undo collapses its async restored range", async () => {
     const frame = document.createElement("iframe")
     frame.className = "docs-texteventtarget-iframe"
     document.body.append(frame)
@@ -193,7 +194,7 @@ test("a Docs-style menu undo collapses its async restored range", () => {
     item.className = "goog-menuitem"
     item.innerHTML =
         '<div class="docs-icon-img docs-icon-editors-ia-undo"></div>'
-    item.addEventListener("click", () => {
+    item.addEventListener("click", async () => {
         setTimeout(() => {
             mirror.textContent = "hello world"
             const restored = mirror.firstChild as Text
@@ -202,26 +203,26 @@ test("a Docs-style menu undo collapses its async restored range", () => {
     })
     document.body.append(item)
 
-    expect(undo(mirror)).toBe(true)
+    expect(await undo(mirror)).toBe(true)
     jest.advanceTimersByTime(10)
     doc.dispatchEvent(new Event("selectionchange"))
     expect(selection.isCollapsed).toBe(true)
     expect(selection.anchorOffset).toBe(0)
 })
 
-test("undo does not collapse a visual selection", () => {
+test("undo does not collapse a visual selection", async () => {
     const editor = editable("hello world")
     const text = editor.firstChild as Text
     const selection = caretAt(text, 6)
     installHistory("undo", () => caretAt(text, 6, 11))
     state.mode = "visual"
 
-    expect(undo(editor)).toBe(true)
+    expect(await undo(editor)).toBe(true)
     expect(selection.isCollapsed).toBe(false)
     expect(selection.toString()).toBe("world")
 })
 
-test("the guard stops listening when its window expires", () => {
+test("the guard stops listening when its window expires", async () => {
     const editor = editable("hello world")
     const text = editor.firstChild as Text
     const selection = caretAt(text, 6)
@@ -235,7 +236,7 @@ test("the guard stops listening when its window expires", () => {
         }),
     })
 
-    undo(editor)
+    await undo(editor)
     jest.advanceTimersByTime(1500)
     document.dispatchEvent(new Event("selectionchange"))
 

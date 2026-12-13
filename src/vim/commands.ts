@@ -31,6 +31,18 @@ const loop = (
     step: () => unknown,
 ): Outcome => done(repeat(ctx.count, step))
 
+const loopAsync = async (
+    ctx: CommandContext,
+    step: () => boolean | Promise<boolean>,
+): Promise<Outcome> => {
+    let ok = false
+    for (let index = 0; index < Math.max(1, ctx.count); index++) {
+        if (!await step()) break
+        ok = true
+    }
+    return done(ok)
+}
+
 async function indentShift(
     ctx: CommandContext,
     shift: 1 | -1,
@@ -163,8 +175,8 @@ export const vimCommands: Record<string, CommandFn> = {
 
     // ----------------------------------------------------- yank/history
     yank_to_line_end: ctx => yank.yank_to_line_end(ctx),
-    undo: ctx => loop(ctx, () => history.undo(ctx.editor)),
-    redo: ctx => loop(ctx, () => history.redo(ctx.editor)),
+    undo: ctx => loopAsync(ctx, () => history.undo(ctx.editor)),
+    redo: ctx => loopAsync(ctx, () => history.redo(ctx.editor)),
 }
 
 /** Native-key equivalents for key-only targets, used only when the command

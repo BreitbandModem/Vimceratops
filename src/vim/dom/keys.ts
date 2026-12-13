@@ -242,6 +242,39 @@ function modifierNames(spec: SyntheticKey): string[] {
  * keydowns, and focus discipline for hidden editors. Returns whether the
  * page canceled the main keydown, exactly as before; callers that can read
  * the page's effect should still verify it. */
+/** The browser's own history chords. Pages with a model history (Quill,
+ * Slate, ProseMirror) bind these keys; a plain contenteditable has no
+ * handler, so the caller falls back to the native editing command. */
+function historyChords(
+    operation: "undo" | "redo",
+): SyntheticKey[] {
+    const mac = /Mac|iPhone|iPad|iPod/.test(
+        typeof navigator === "undefined" ? "" : navigator.platform,
+    )
+    const mod = mac ? { metaKey: true } : { ctrlKey: true }
+    if (operation === "undo") return [{ key: "z", ...mod }]
+    // Ctrl+Shift+Z is the common web redo; Ctrl+Y is the Windows/Jira one.
+    return [
+        { key: "z", shiftKey: true, ...mod },
+        { key: "y", ...mod },
+    ]
+}
+
+/** Give a model-owned history the chord it already handles. Returns whether
+ * the page took the key: a framework that owns history cancels it, while a
+ * plain contenteditable leaves both the event and its DOM alone. */
+export function dispatchHistoryKey(
+    e: HTMLElement,
+    operation: "undo" | "redo",
+): boolean {
+    const html = e.innerHTML
+    for (const chord of historyChords(operation)) {
+        if (dispatchSyntheticKey(e, chord)) return true
+        if (e.innerHTML !== html) return true
+    }
+    return false
+}
+
 /** Give the page its own Tab/Shift-Tab at the caret when the caret is in a
  * list item. Outside lists, or for a page that ignores the key, decline:
  * inserting tab characters into rich text would be wrong. */

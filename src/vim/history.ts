@@ -3,13 +3,7 @@
 
 import { isTextInput } from "../editor_utils"
 import { state } from "../state"
-import {
-    dispatchSyntheticKey,
-    SyntheticKey,
-} from "./dom/keys"
-import { siteHistory } from "./sites/policies"
-import { sessionFor } from "./editor_session"
-
+import { adapterFor } from "../editor/resolve"
 import { isDomEditor } from "./native_selection"
 /** How long an undo/redo may take to publish its restored selection on a
  * page that owns its own history. A trusted key or click ends the wait
@@ -95,86 +89,33 @@ function guardRestoredSelection(e: HTMLElement): void {
         stopRestoredSelectionGuard, RESTORED_SELECTION_WINDOW_MS)
 }
 
-/** The browser's own history chords. Pages with a model history (Quill,
- * Slate, ProseMirror) bind these keys; a plain contenteditable has no
- * handler, so the caller falls back to the native editing command. */
-function historyChords(
-    operation: "undo" | "redo",
-): SyntheticKey[] {
-    const mac = /Mac|iPhone|iPad|iPod/.test(
-        typeof navigator === "undefined" ? "" : navigator.platform,
-    )
-    const mod = mac ? { metaKey: true } : { ctrlKey: true }
-    if (operation === "undo") return [{ key: "z", ...mod }]
-    // Ctrl+Shift+Z is the common web redo; Ctrl+Y is the Windows/Jira one.
-    return [
-        { key: "z", shiftKey: true, ...mod },
-        { key: "y", ...mod },
-    ]
-}
-
-/** Give a model-owned history the chord it already handles. Returns whether
- * the page took the key: a framework that owns history cancels it, while a
- * plain contenteditable leaves both the event and its DOM alone. */
-function dispatchHistoryKey(
+async function historyCommand(
     e: HTMLElement,
     operation: "undo" | "redo",
-): boolean {
-    const html = e.innerHTML
-    for (const chord of historyChords(operation)) {
-        if (dispatchSyntheticKey(e, chord)) return true
-        if (e.innerHTML !== html) return true
-    }
-    return false
-}
-
-function historyCommand(
-    e: HTMLElement,
-    operation: "undo" | "redo",
-): boolean {
+): Promise<boolean> {
     if (!e) return false
-    const site = siteHistory(e, operation)
-    if (site !== null) {
-        // A site hook may apply its history asynchronously, and may also
-        // consume the native command itself (ProseMirror), so do not gate
-        // the collapse on the result.
-        guardRestoredSelection(e)
-        return site
-    }
-    if (e !== e.ownerDocument.activeElement &&
-        !e.contains(e.ownerDocument.activeElement) &&
+    const active = e.ownerDocument.activeElement
+    if (e !== active &&
+        !e.contains(active) &&
         // Multi-root editors can record the focused leaf while the browser's
         // active element is its editable ancestor. The edit is still ours.
-        !(e.ownerDocument.activeElement &&
-            e.ownerDocument.activeElement.contains(e)))
+        !(active && active.contains(e)))
         return false
-    // A rich editor that owns its model history often rejects the native
-    // command, especially redo after its own undo. Offer the key first;
-    // only a page that does not handle it reaches the surface.
-    if (isDomEditor(e) && dispatchHistoryKey(e, operation)) {
-        guardRestoredSelection(e)
-        return true
-    }
-    // The surface owns the terminal channel: execCommand for a flat field,
-    // the session's undo manager for a model editor. Key-only mirror pages
-    // (Docs) returned from their site hook above and never reach this.
-    const surface = sessionFor(e).surface
-    if (surface) {
-        const changed = operation === "undo" ? surface.undo() : surface.redo()
-        guardRestoredSelection(e)
-        return changed
-    }
-    const changed = e.ownerDocument.execCommand(operation)
+    const adapter = adapterFor(e)
+    if (!adapter) return false
+    const changed = operation === "undo"
+        ? await adapter.undo()
+        : await adapter.redo()
     guardRestoredSelection(e)
     return changed
 }
 
 /** Use the focused editor's native undo history. */
-export function undo(e: HTMLElement): boolean {
+export function undo(e: HTMLElement): boolean | Promise<boolean> {
     return historyCommand(e, "undo")
 }
 
 /** Reapply an edit from the focused editor's native undo history. */
-export function redo(e: HTMLElement): boolean {
+export function redo(e: HTMLElement): boolean | Promise<boolean> {
     return historyCommand(e, "redo")
 }

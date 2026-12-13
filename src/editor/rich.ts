@@ -56,6 +56,7 @@ import {
 } from "../vim/text"
 import {
     deleteRichSelection,
+    dispatchHistoryKey,
     dispatchListIndentKey,
     dispatchSyntheticInsert,
 } from "../vim/dom/keys"
@@ -66,6 +67,7 @@ import {
     siteDeleteLine,
     siteInsertText,
     siteMotionTarget,
+    siteHistory,
     siteKeyOnly,
     siteLineBlocks,
     siteReplaceText,
@@ -1401,11 +1403,21 @@ export class RichAdapter implements EditorAdapter {
     }
 
     async undo(): Promise<boolean> {
-        return this.terminal("undo")
+        return this.history("undo")
     }
 
     async redo(): Promise<boolean> {
-        return this.terminal("redo")
+        return this.history("redo")
+    }
+
+    /** The page-first history cascade: a site hook, then the model's own
+     * chord, then the browser command. */
+    private async history(operation: "undo" | "redo"): Promise<boolean> {
+        const host = this.host()
+        const site = siteHistory(host, operation)
+        if (site !== null) return await site
+        if (dispatchHistoryKey(host, operation)) return true
+        return this.terminal(operation)
     }
 
     private terminal(command: "undo" | "redo"): boolean {
