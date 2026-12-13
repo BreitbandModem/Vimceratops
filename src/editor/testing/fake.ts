@@ -97,8 +97,16 @@ export class FakeAdapter implements EditorAdapter {
         return this.model.swapSelectionEnds()
     }
 
-    collapseSelection(to: "start" | "end"): boolean {
+    collapseSelection(to: "start" | "end" | "focus"): boolean {
         return this.model.collapseSelection(to)
+    }
+
+    saveSelection(): unknown {
+        return this.model.saveSelection()
+    }
+
+    restoreSelection(snapshot: unknown): boolean {
+        return this.model.restoreSelection(snapshot)
     }
 
     // ------------------------------------------------------------- edits
@@ -118,12 +126,15 @@ export class FakeAdapter implements EditorAdapter {
         })
     }
 
-    deleteSelection(linewise: boolean): Promise<EditResult> {
+    deleteSelection(linewise: boolean, _keepCaret?: boolean): Promise<EditResult> {
         return this.edit(() => this.model.deleteSelection(linewise))
     }
 
-    replaceSelection(text: string): Promise<EditResult> {
-        return this.edit(() => this.model.replaceSelection(text))
+    replaceSelection(
+        text: string,
+        registerLinewise = false,
+    ): Promise<EditResult> {
+        return this.edit(() => this.model.replaceSelection(text, registerLinewise))
     }
 
     replaceChar(char: string, count: number): Promise<EditResult> {

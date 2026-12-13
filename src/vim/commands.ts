@@ -13,24 +13,15 @@
  */
 
 import type { CommandContext, CommandFn, Outcome } from "./command"
-import {
-    deleted,
-    done,
-    entered,
-    operatorResult,
-    repeat,
-    repeatedDelete,
-    yanked,
-} from "./command"
+import { done, repeat, repeatedDelete } from "./command"
 import * as edit from "./edit"
-import * as find from "./find"
+import * as find from "./find_commands"
 import * as history from "./history"
-import * as indent from "./indent"
 import * as motion from "./motion"
-import * as operator from "./operator"
+import * as operator from "./operator_commands"
 import * as put from "./put"
 import * as search from "./search"
-import * as visual from "./visual"
+import * as visual from "./visual_commands"
 import * as yank from "./yank"
 import { SemanticKey } from "./sites/keys"
 
@@ -40,15 +31,22 @@ const loop = (
     step: () => unknown,
 ): Outcome => done(repeat(ctx.count, step))
 
-const yankSelection = (
-    text: string | null,
+async function indentShift(
+    ctx: CommandContext,
+    shift: 1 | -1,
     linewise: boolean,
-): Outcome => yanked(text, linewise, "normal")
-
-const visualEdit = (
-    result: ReturnType<typeof visual.visual_delete>,
-    mode: "normal" | "insert",
-): Promise<Outcome> => deleted(result, mode)
+): Promise<Outcome> {
+    const adapter = ctx.adapter
+    if (!adapter) return { ok: false, ...(linewise ? { mode: "normal" } : {}) }
+    const times = linewise ? 1 : Math.max(1, ctx.count)
+    let ok = false
+    for (let index = 0; index < times; index++) {
+        const result = await adapter.indent(shift, linewise)
+        if (!result.ok) break
+        ok = true
+    }
+    return { ok, ...(linewise ? { mode: "normal" } : {}) }
+}
 
 export const vimCommands: Record<string, CommandFn> = {
     // ------------------------------------------------------------ search
@@ -72,134 +70,71 @@ export const vimCommands: Record<string, CommandFn> = {
         loop(ctx, () => search.editor_search_word_backward(ctx.editor)),
 
     // ------------------------------------- find, replace, one-key capture
-    find: ctx => entered(find.vim_find(ctx.editor), "char"),
-    till: ctx => entered(find.vim_till(ctx.editor), "char"),
-    find_backward: ctx => entered(find.vim_find_backward(ctx.editor), "char"),
-    till_backward: ctx => entered(find.vim_till_backward(ctx.editor), "char"),
-    replace: ctx => entered(find.vim_replace(ctx.editor), "char"),
-    char_apply: ctx =>
-        operatorResult(find.vim_char_apply(ctx.editor, ctx.args[0])),
-    char_cancel: () => ({ mode: "normal" }),
-    find_repeat: ctx =>
-        loop(ctx, () => find.vim_find_repeat(ctx.editor)),
+    find: ctx => find.vim_find(ctx),
+    till: ctx => find.vim_till(ctx),
+    find_backward: ctx => find.vim_find_backward(ctx),
+    till_backward: ctx => find.vim_till_backward(ctx),
+    replace: ctx => find.vim_replace(ctx),
+    char_apply: ctx => find.vim_char_apply(ctx),
+    char_cancel: () => find.vim_char_cancel(),
+    find_repeat: ctx => loop(ctx, () => find.vim_find_repeat(ctx)),
     find_repeat_reverse: ctx =>
-        loop(ctx, () => find.vim_find_repeat_reverse(ctx.editor)),
+        loop(ctx, () => find.vim_find_repeat_reverse(ctx)),
 
     // ------------------------------------------------------------ indent
-    indent: ctx => loop(ctx, () => indent.editor_indent(ctx.editor)),
-    outdent: ctx => loop(ctx, () => indent.editor_outdent(ctx.editor)),
-    visual_indent: async ctx => ({
-        ok: await indent.visual_indent(ctx.editor),
-        mode: "normal",
-    }),
-    visual_outdent: async ctx => ({
-        ok: await indent.visual_outdent(ctx.editor),
-        mode: "normal",
-    }),
-    visual_line_indent: async ctx => ({
-        ok: await indent.visual_line_indent(ctx.editor),
-        mode: "normal",
-    }),
-    visual_line_outdent: async ctx => ({
-        ok: await indent.visual_line_outdent(ctx.editor),
-        mode: "normal",
-    }),
+    indent: ctx => indentShift(ctx, 1, false),
+    outdent: ctx => indentShift(ctx, -1, false),
+    visual_indent: ctx => indentShift(ctx, 1, true),
+    visual_outdent: ctx => indentShift(ctx, -1, true),
+    visual_line_indent: ctx => indentShift(ctx, 1, true),
+    visual_line_outdent: ctx => indentShift(ctx, -1, true),
 
     // ------------------------------------------------------- visual mode
-    visual_motion: ctx =>
-        loop(ctx, () => visual.visual_motion(ctx.editor, ctx.args[0])),
-    visual_forward_char: ctx =>
-        loop(ctx, () => visual.visual_forward_char(ctx.editor)),
-    visual_backward_char: ctx =>
-        loop(ctx, () => visual.visual_backward_char(ctx.editor)),
-    visual_next_line: ctx =>
-        loop(ctx, () => visual.visual_next_line(ctx.editor)),
-    visual_previous_line: ctx =>
-        loop(ctx, () => visual.visual_previous_line(ctx.editor)),
-    visual_swap_ends: ctx =>
-        loop(ctx, () => visual.visual_swap_ends(ctx.editor)),
-    visual_inside_quotes: ctx => done(visual.visual_inside_quotes(ctx.editor)),
-    visual_around_quotes: ctx => done(visual.visual_around_quotes(ctx.editor)),
-    visual_inside_parens: ctx => done(visual.visual_inside_parens(ctx.editor)),
-    visual_around_parens: ctx => done(visual.visual_around_parens(ctx.editor)),
-    visual_inside_single_quotes: ctx =>
-        done(visual.visual_inside_single_quotes(ctx.editor)),
-    visual_around_single_quotes: ctx =>
-        done(visual.visual_around_single_quotes(ctx.editor)),
-    visual_inside_backticks: ctx =>
-        done(visual.visual_inside_backticks(ctx.editor)),
-    visual_around_backticks: ctx =>
-        done(visual.visual_around_backticks(ctx.editor)),
-    visual_inside_brackets: ctx =>
-        done(visual.visual_inside_brackets(ctx.editor)),
-    visual_around_brackets: ctx =>
-        done(visual.visual_around_brackets(ctx.editor)),
-    visual_inside_word: ctx => done(visual.visual_inside_word(ctx.editor)),
-    visual_around_word: ctx => done(visual.visual_around_word(ctx.editor)),
-    visual_inside_big_word: ctx =>
-        done(visual.visual_inside_big_word(ctx.editor)),
-    visual_around_big_word: ctx =>
-        done(visual.visual_around_big_word(ctx.editor)),
-    visual_inside_paragraph: ctx =>
-        done(visual.visual_inside_paragraph(ctx.editor)),
-    visual_around_paragraph: ctx =>
-        done(visual.visual_around_paragraph(ctx.editor)),
-    visual_line_start: ctx =>
-        entered(visual.visual_line_start(ctx.editor), "visualline"),
-    visual_line_next: ctx =>
-        loop(ctx, () => visual.visual_line_next(ctx.editor)),
-    visual_line_previous: ctx =>
-        loop(ctx, () => visual.visual_line_previous(ctx.editor)),
-    visual_line_motion: ctx =>
-        loop(ctx, () => visual.visual_line_motion(ctx.editor, ctx.args[0])),
-    visual_line_swap_ends: ctx =>
-        loop(ctx, () => visual.visual_line_swap_ends(ctx.editor)),
-    visual_line_to_char: ctx =>
-        entered(visual.visual_line_to_char(ctx.editor), "visual"),
-    visual_forward_word: ctx =>
-        loop(ctx, () => visual.visual_forward_word(ctx.editor)),
-    visual_backward_word: ctx =>
-        loop(ctx, () => visual.visual_backward_word(ctx.editor)),
-    visual_delete: ctx => visualEdit(visual.visual_delete(ctx.editor), "normal"),
-    visual_line_delete: ctx =>
-        visualEdit(visual.visual_line_delete(ctx.editor), "normal"),
-    visual_yank: ctx =>
-        yankSelection(visual.visual_yank(ctx.editor), false),
-    visual_deselect: ctx => done(visual.visual_deselect(ctx.editor)),
-    visual_line_deselect: ctx => done(visual.visual_line_deselect(ctx.editor)),
-    visual_change: ctx => visualEdit(visual.visual_change(ctx.editor), "insert"),
-    visual_line_change: ctx =>
-        visualEdit(visual.visual_line_change(ctx.editor), "insert"),
-    visual_line_yank: ctx =>
-        yankSelection(visual.visual_line_yank(ctx.editor), true),
-    visual_put: ctx => {
-        const register = ctx.state.register
-        return Promise.resolve(
-            visual.visual_put(ctx.editor, register?.text, register?.linewise),
-        ).then(ok => ({ ok, mode: "normal" as const }))
-    },
-    visual_line_put: ctx => {
-        const register = ctx.state.register
-        return Promise.resolve(
-            visual.visual_line_put(
-                ctx.editor,
-                register?.text,
-                register?.linewise,
-            ),
-        ).then(ok => ({ ok, mode: "normal" as const }))
-    },
+    visual_motion: ctx => visual.visual_motion(ctx),
+    visual_forward_char: ctx => visual.visual_forward_char(ctx),
+    visual_backward_char: ctx => visual.visual_backward_char(ctx),
+    visual_next_line: ctx => visual.visual_next_line(ctx),
+    visual_previous_line: ctx => visual.visual_previous_line(ctx),
+    visual_swap_ends: ctx => visual.visual_swap_ends(ctx),
+    visual_inside_quotes: ctx => visual.visual_inside_quotes(ctx),
+    visual_around_quotes: ctx => visual.visual_around_quotes(ctx),
+    visual_inside_parens: ctx => visual.visual_inside_parens(ctx),
+    visual_around_parens: ctx => visual.visual_around_parens(ctx),
+    visual_inside_single_quotes: ctx => visual.visual_inside_single_quotes(ctx),
+    visual_around_single_quotes: ctx => visual.visual_around_single_quotes(ctx),
+    visual_inside_backticks: ctx => visual.visual_inside_backticks(ctx),
+    visual_around_backticks: ctx => visual.visual_around_backticks(ctx),
+    visual_inside_brackets: ctx => visual.visual_inside_brackets(ctx),
+    visual_around_brackets: ctx => visual.visual_around_brackets(ctx),
+    visual_inside_word: ctx => visual.visual_inside_word(ctx),
+    visual_around_word: ctx => visual.visual_around_word(ctx),
+    visual_inside_big_word: ctx => visual.visual_inside_big_word(ctx),
+    visual_around_big_word: ctx => visual.visual_around_big_word(ctx),
+    visual_inside_paragraph: ctx => visual.visual_inside_paragraph(ctx),
+    visual_around_paragraph: ctx => visual.visual_around_paragraph(ctx),
+    visual_line_start: ctx => visual.visual_line_start(ctx),
+    visual_line_next: ctx => visual.visual_line_next(ctx),
+    visual_line_previous: ctx => visual.visual_line_previous(ctx),
+    visual_line_motion: ctx => visual.visual_line_motion(ctx),
+    visual_line_swap_ends: ctx => visual.visual_line_swap_ends(ctx),
+    visual_line_to_char: ctx => visual.visual_line_to_char(ctx),
+    visual_forward_word: ctx => visual.visual_forward_word(ctx),
+    visual_backward_word: ctx => visual.visual_backward_word(ctx),
+    visual_delete: ctx => visual.visual_delete(ctx),
+    visual_line_delete: ctx => visual.visual_line_delete(ctx),
+    visual_yank: ctx => visual.visual_yank(ctx),
+    visual_deselect: ctx => visual.visual_deselect(ctx),
+    visual_line_deselect: ctx => visual.visual_line_deselect(ctx),
+    visual_change: ctx => visual.visual_change(ctx),
+    visual_line_change: ctx => visual.visual_line_change(ctx),
+    visual_line_yank: ctx => visual.visual_line_yank(ctx),
+    visual_put: ctx => visual.visual_put(ctx),
+    visual_line_put: ctx => visual.visual_line_put(ctx),
 
     // ---------------------------------------------------------- operators
-    operator_start: ctx =>
-        entered(
-            operator.operator_start(ctx.editor, ctx.args[0], ctx.count),
-            "operator",
-        ),
+    operator_start: ctx => operator.operator_start(ctx),
     operator_cancel: () => ({ mode: "normal" }),
-    operator_apply: ctx =>
-        operatorResult(
-            operator.operator_apply(ctx.editor, ctx.args[0], ctx.count),
-        ),
+    operator_apply: ctx => operator.operator_apply(ctx),
 
     // ------------------------------------------------------------ motions
     motion: ctx => motion.vim_motion(ctx),

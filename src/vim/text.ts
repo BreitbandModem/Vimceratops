@@ -116,6 +116,21 @@ export function vimFindTarget(
     return kind === "F" ? index : Math.min(caret, index + 1)
 }
 
+/** The range an operator applies to for an f/t/F/T target. Vim's f/F
+ * include the found character, t/T stop before it; in this insertion point
+ * model that means the target's neighbouring offset on the far side. A
+ * target equal to the caret is a zero-width motion, which Vim aborts. */
+export function findOperatorRange(
+    caret: number,
+    target: number,
+    kind: "f" | "t" | "F" | "T",
+): [number, number] | null {
+    if (target === caret) return null
+    return kind === "f" || kind === "t"
+        ? [caret, target + 1]
+        : [target, caret + 1]
+}
+
 export function firstNonBlank(text: string, start: number, end: number): number {
     while (start < end && (text[start] === " " || text[start] === "\t")) start++
     return start

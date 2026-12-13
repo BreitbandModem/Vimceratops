@@ -16,7 +16,7 @@ import {
     SelectionShape,
     TextObject,
 } from "./contract"
-import { LineEditor } from "./line_editor"
+import { LineEditor, LineEditorState } from "./line_editor"
 import { AceSurface, aceDriver } from "../vim/surface/drivers/ace"
 import { lineStarts, pointAt } from "./textdoc"
 
@@ -35,7 +35,11 @@ export class AceAdapter implements EditorAdapter {
         history: "editor",
     }
 
-    private lineSelection: { anchor: number; head: number } | null = null
+    private lineSelection: {
+        anchor: number
+        head: number
+        reversed: boolean
+    } | null = null
     private linesCache: string[] = []
 
     constructor(private readonly surface: AceSurface) {}
@@ -65,6 +69,7 @@ export class AceAdapter implements EditorAdapter {
                 const first = Math.max(0, Math.min(this.lineSelection.anchor, last))
                 const focus = Math.max(0, Math.min(this.lineSelection.head, last))
                 model.selectionKind = "line"
+                model.lineReversed = this.lineSelection.reversed
                 model.anchor = { line: first, column: 0 }
                 model.head = { line: focus, column: 0 }
                 model.caret = model.head
@@ -77,7 +82,11 @@ export class AceAdapter implements EditorAdapter {
 
     private syncLineSelection(model: LineEditor): void {
         this.lineSelection = model.selectionKind === "line"
-            ? { anchor: model.anchor.line, head: model.head.line }
+            ? {
+                anchor: model.anchor.line,
+                head: model.head.line,
+                reversed: model.lineReversed,
+            }
             : null
     }
 
@@ -90,7 +99,9 @@ export class AceAdapter implements EditorAdapter {
             const to = last + 1 < this.linesCache.length
                 ? starts[last + 1]
                 : this.linesCache.join("\n").length
-            const backward = this.lineSelection.head < this.lineSelection.anchor
+            const backward = this.lineSelection.head < this.lineSelection.anchor ||
+                (this.lineSelection.head === this.lineSelection.anchor &&
+                    this.lineSelection.reversed)
             this.surface.setSelection(backward ? to : from, backward ? from : to)
             return
         }
@@ -162,18 +173,34 @@ export class AceAdapter implements EditorAdapter {
         return this.selection(model => model.swapSelectionEnds())
     }
 
-    collapseSelection(to: "start" | "end"): boolean {
+    collapseSelection(to: "start" | "end" | "focus"): boolean {
         return this.selection(model => model.collapseSelection(to))
+    }
+
+    saveSelection(): unknown {
+        return this.readModel()?.state() ?? null
+    }
+
+    restoreSelection(snapshot: unknown): boolean {
+        if (!snapshot || typeof snapshot !== "object") return false
+        const model = new LineEditor()
+        model.restore(snapshot as LineEditorState)
+        this.syncLineSelection(model)
+        this.writeSelection(model)
+        return true
     }
 
     // ------------------------------------------------------------- edits
 
-    deleteSelection(linewise: boolean): Promise<EditResult> {
+    deleteSelection(linewise: boolean, _keepCaret?: boolean): Promise<EditResult> {
         return this.edit(model => model.deleteSelection(linewise))
     }
 
-    replaceSelection(text: string): Promise<EditResult> {
-        return this.edit(model => model.replaceSelection(text))
+    replaceSelection(
+        text: string,
+        registerLinewise = false,
+    ): Promise<EditResult> {
+        return this.edit(model => model.replaceSelection(text, registerLinewise))
     }
 
     replaceChar(char: string, count: number): Promise<EditResult> {

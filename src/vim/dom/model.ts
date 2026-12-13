@@ -777,6 +777,28 @@ export function blockPointToDom(block: HTMLElement, offset: number): [Node, numb
     return blockBoundary(block, true)
 }
 
+/** DOM position for the end of a range: at a text boundary it stays on the
+ * preceding text node's end, so a selection ending between inline marks does
+ * not include the next mark's leading whitespace (Firefox turns that into a
+ * non-breaking space). */
+export function blockPointToDomBefore(
+    block: HTMLElement,
+    offset: number,
+): [Node, number] {
+    const { segments } = buildBlockText(block)
+    if (offset <= 0) return blockPointToDom(block, 0)
+    for (let index = 0; index < segments.length; index++) {
+        const segment = segments[index]
+        if (segment.isBreak) continue
+        const end = segment.start + segment.length
+        if (offset < end)
+            return [segment.node, segment.offset + offset - segment.start]
+        if (offset === end)
+            return [segment.node, segment.offset + segment.length]
+    }
+    return blockPointToDom(block, offset)
+}
+
 /** Place the collapsed caret at a block-local point. */
 export function setBlockCaret(e: HTMLElement, point: BlockPoint): boolean {
     const [node, offset] = blockPointToDom(point.block, point.offset)

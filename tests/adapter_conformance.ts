@@ -28,6 +28,9 @@ export interface AdapterHarness {
     undo?: boolean
     /** False when the substrate has no whole-document paragraph object. */
     paragraph?: boolean
+    /** False when its paragraph object selects block contents (a rich page)
+     * rather than whole lines. */
+    paragraphLinewise?: boolean
 }
 
 function at(line: number, column = 0): Point {
@@ -170,8 +173,15 @@ export function runAdapterConformance(harness: AdapterHarness): void {
         only(harness.paragraph !== false)("paragraph objects select whole lines", () => {
             const fixture = make(["a", "b", "", "c"], at(0, 0))
             expect(fixture.adapter.selectObject("paragraph", false)).toBe(true)
-            expect(fixture.adapter.selectionShape()).toBe("line")
-            expect(fixture.adapter.selectionText()).toBe("a\nb\n")
+            if (harness.paragraphLinewise === false) {
+                // A block boundary already delimits a paragraph, so the two
+                // blocks are separate paragraphs.
+                expect(fixture.adapter.selectionShape()).toBe("char")
+                expect(fixture.adapter.selectionText()).toBe("a")
+            } else {
+                expect(fixture.adapter.selectionShape()).toBe("line")
+                expect(fixture.adapter.selectionText()).toBe("a\nb\n")
+            }
         })
 
         // ----------------------------------------------------- selection
@@ -321,7 +331,7 @@ export function runAdapterConformance(harness: AdapterHarness): void {
 
             const lines = make(["one", "two"], at(0, 0))
             lines.adapter.selectLines(1, false)
-            expect((await lines.adapter.replaceSelection("X\n")).ok).toBe(true)
+            expect((await lines.adapter.replaceSelection("X\n", true)).ok).toBe(true)
             expect(lines.lines()).toEqual(["X", "two"])
             expect(lines.caret()).toEqual(at(0, 0))
         })

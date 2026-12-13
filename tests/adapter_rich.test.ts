@@ -57,6 +57,7 @@ runAdapterConformance({
         softLine: false,
         history: "none",
     },
+    paragraphLinewise: false,
     create(lines, caret, head) {
         const editor = document.createElement("div")
         editor.setAttribute("contenteditable", "true")

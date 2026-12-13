@@ -29,6 +29,10 @@ export interface Capabilities {
     softLine: boolean
     /** Who applies undo/redo. */
     history: "editor" | "browser" | "keys" | "none"
+    /** The substrate edits block units (a rich page). A multi-line change
+     * cannot keep an insert target across blocks, so visual `c` declines
+     * over more than one line. */
+    blocks?: boolean
 }
 
 /** The motion vocabulary shared by the keymaps and the engine. The names match
@@ -56,7 +60,15 @@ export type Motion =
     | "document_end"
     | "half_page_up"
     | "half_page_down"
-    | { find: string; kind: "f" | "t" | "F" | "T"; repeat: boolean }
+    | {
+          find: string
+          kind: "f" | "t" | "F" | "T"
+          repeat: boolean
+          /** An operator's find includes a different endpoint than a plain
+           * motion: f/t end after the found character, F/T before the
+           * caret's own character. */
+          operator?: boolean
+      }
 
 export type TextObject =
     | "word"
@@ -67,6 +79,10 @@ export type TextObject =
     | "quotes"
     | "single_quotes"
     | "backticks"
+    /** A rich page's `<code>`/`<tt>`/`span.code` element; the delimiters have
+     * become the element itself. Line substrates read a literal backtick
+     * pair. */
+    | "code_span"
 
 export type SelectionShape = "none" | "char" | "line"
 
@@ -111,12 +127,24 @@ export interface EditorAdapter {
     /** v from line mode / V from char mode. */
     convertSelection(kind: "char" | "line"): boolean
     swapSelectionEnds(): boolean
-    collapseSelection(to: "start" | "end"): boolean
+    /** Collapse to the lower end, the upper end, or the active (head) end. */
+    collapseSelection(to: "start" | "end" | "focus"): boolean
+    /** Opaque selection snapshot for a read-only operator (y), which leaves
+     * the editor exactly as it found it. */
+    saveSelection(): unknown
+    restoreSelection(snapshot: unknown): boolean
 
     // ------------------------------------------------------------- edits
 
-    deleteSelection(linewise: boolean): Promise<EditResult>
-    replaceSelection(text: string): Promise<EditResult>
+    /** Delete the selection. `keepCaret` asks a rich page to put the caret
+     * where the changed text began (Vim's c); a plain delete leaves the
+     * page's own caret. */
+    deleteSelection(linewise: boolean, keepCaret?: boolean): Promise<EditResult>
+    /** Visual put. `registerLinewise` says the register is whole lines: over
+     * a character selection those lines replace the touched line units,
+     * while a charwise register over selected lines becomes the first line's
+     * text. */
+    replaceSelection(text: string, registerLinewise?: boolean): Promise<EditResult>
     /** r: replace the character under the caret. */
     replaceChar(char: string, count: number): Promise<EditResult>
     /** x: delete characters up to the line end. */

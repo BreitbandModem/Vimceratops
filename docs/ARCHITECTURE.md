@@ -148,10 +148,12 @@ Six principles, visible as comments in the source and consistent throughout:
    family, and key-only Docs), the boundary is recorded in
    [EDITING_SURFACE_TARGET.md §5.1](EDITING_SURFACE_TARGET.md#the-native-channel-boundary-discovered-m3d-i-2026-12-12)
    rather than hidden inside command code. **As-built adoption is partial**:
-   command modules still carry substrate and key-only branches for those
-   native lanes. Finishing the command-facing seam is the first workstream in
-   [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); new code should go
-   through the surface unless it is an explicit boundary entry.
+   the adapter-v2 command layer now serves motions, `x`/`D`, put, visual
+   mode, operators and find; search, history and some site recipes still use
+   the transitional session/surface path. Finishing that migration is
+   tracked in [REARCHITECTURE_PLAN.md](REARCHITECTURE_PLAN.md); new code
+   should go through `src/editor/contract.ts` unless it is an explicit
+   boundary entry.
 
 ## 4. Runtime architecture
 

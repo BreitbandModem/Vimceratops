@@ -252,9 +252,10 @@ describe("source architecture", () => {
         ])
     })
 
-    test("siteKeyOnly is confined to the policy registry and the flat driver", () => {
+    test("siteKeyOnly is confined to the policy registry and the adapters", () => {
         expect(hits(/\bsiteKeyOnly\(/)).toEqual([
             "editor/resolve.ts",
+            "editor/rich.ts",
             "vim/sites/policies.ts",
             "vim/surface/drivers/flat.ts",
         ])

@@ -242,6 +242,26 @@ function modifierNames(spec: SyntheticKey): string[] {
  * keydowns, and focus discipline for hidden editors. Returns whether the
  * page canceled the main keydown, exactly as before; callers that can read
  * the page's effect should still verify it. */
+/** Give the page its own Tab/Shift-Tab at the caret when the caret is in a
+ * list item. Outside lists, or for a page that ignores the key, decline:
+ * inserting tab characters into rich text would be wrong. */
+export function dispatchListIndentKey(e: HTMLElement, shift: boolean): boolean {
+    const selection = e.ownerDocument.getSelection()
+    if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
+    // Resolve the list item from the caret's DOM point, not the block model:
+    // a line that already has a nested list is no longer a leaf block, but
+    // the page still needs its own Tab at that caret.
+    const focus = selection.focusNode
+    const element = focus.nodeType === Node.ELEMENT_NODE
+        ? focus as Element
+        : focus.parentElement
+    const item = element?.closest("li")
+    if (!item || item === e || !e.contains(item)) return false
+    const html = e.innerHTML
+    const consumed = dispatchSyntheticKey(e, "Tab", shift)
+    return consumed || e.innerHTML !== html
+}
+
 export function dispatchSyntheticKey(
     e: HTMLElement,
     key: string | SyntheticKey,

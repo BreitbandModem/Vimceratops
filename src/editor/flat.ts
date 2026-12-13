@@ -16,7 +16,7 @@ import {
     SelectionShape,
     TextObject,
 } from "./contract"
-import { LineEditor } from "./line_editor"
+import { LineEditor, LineEditorState } from "./line_editor"
 import { lineStarts, pointAt } from "./textdoc"
 
 const DECLINED: EditResult = { ok: false, reason: "unsupported" }
@@ -27,7 +27,11 @@ export class FlatAdapter implements EditorAdapter {
     readonly capabilities: Capabilities
     /** Whole-line selections have no DOM shape on a flat field; the adapter
      * remembers the endpoints between calls. */
-    private lineSelection: { anchor: number; head: number } | null = null
+    private lineSelection: {
+        anchor: number
+        head: number
+        reversed: boolean
+    } | null = null
 
     constructor(private readonly element: HTMLInputElement | HTMLTextAreaElement) {
         const multiline = isTextArea(element)
@@ -62,6 +66,7 @@ export class FlatAdapter implements EditorAdapter {
                 const firstLine = Math.max(0, Math.min(this.lineSelection.anchor, last))
                 const headLine = Math.max(0, Math.min(this.lineSelection.head, last))
                 model.selectionKind = "line"
+                model.lineReversed = this.lineSelection.reversed
                 model.anchor = { line: firstLine, column: 0 }
                 model.head = { line: headLine, column: 0 }
                 model.caret = model.head
@@ -73,7 +78,11 @@ export class FlatAdapter implements EditorAdapter {
     /** Remember a line selection between calls, or drop it for a char one. */
     private syncLineSelection(model: LineEditor): void {
         this.lineSelection = model.selectionKind === "line"
-            ? { anchor: model.anchor.line, head: model.head.line }
+            ? {
+                anchor: model.anchor.line,
+                head: model.head.line,
+                reversed: model.lineReversed,
+            }
             : null
     }
 
@@ -93,10 +102,14 @@ export class FlatAdapter implements EditorAdapter {
                 const to = last + 1 < model.lines.length
                     ? starts[last + 1]
                     : input.value.length
-                const backward = this.lineSelection.head < this.lineSelection.anchor
+                const backward = this.lineSelection.head < this.lineSelection.anchor ||
+                    (this.lineSelection.head === this.lineSelection.anchor &&
+                        this.lineSelection.reversed)
+                // selectionStart/End are always the lower/upper offsets; the
+                // direction is the third argument.
                 input.setSelectionRange(
-                    backward ? to : from,
-                    backward ? from : to,
+                    Math.min(from, to),
+                    Math.max(from, to),
                     backward ? "backward" : "forward",
                 )
                 return
@@ -186,20 +199,36 @@ export class FlatAdapter implements EditorAdapter {
         return this.selection(model => model.swapSelectionEnds())
     }
 
-    collapseSelection(to: "start" | "end"): boolean {
+    collapseSelection(to: "start" | "end" | "focus"): boolean {
         return this.selection(model => model.collapseSelection(to))
+    }
+
+    saveSelection(): unknown {
+        return this.read().state()
+    }
+
+    restoreSelection(snapshot: unknown): boolean {
+        if (!snapshot || typeof snapshot !== "object") return false
+        const model = new LineEditor()
+        model.restore(snapshot as LineEditorState)
+        this.syncLineSelection(model)
+        this.writeSelection(model)
+        return true
     }
 
     // ------------------------------------------------------------- edits
 
-    deleteSelection(linewise: boolean): Promise<EditResult> {
+    deleteSelection(linewise: boolean, _keepCaret?: boolean): Promise<EditResult> {
         if (linewise && !this.capabilities.linewise)
             return Promise.resolve({ ok: false, reason: "unsupported" })
         return this.edit(model => model.deleteSelection(linewise))
     }
 
-    replaceSelection(text: string): Promise<EditResult> {
-        return this.edit(model => model.replaceSelection(text))
+    replaceSelection(
+        text: string,
+        registerLinewise = false,
+    ): Promise<EditResult> {
+        return this.edit(model => model.replaceSelection(text, registerLinewise))
     }
 
     replaceChar(char: string, count: number): Promise<EditResult> {

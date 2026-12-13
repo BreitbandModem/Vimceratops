@@ -210,7 +210,8 @@ export class MirrorAdapter implements EditorAdapter {
                         ? quotePair(value, caret)
                         : object === "single_quotes"
                             ? quotePair(value, caret, "'")
-                            : object === "backticks"
+                            : object === "backticks" ||
+                                object === "code_span"
                                 ? quotePair(value, caret, "`")
                                 : null
             if (pair)
@@ -239,24 +240,35 @@ export class MirrorAdapter implements EditorAdapter {
         return this.flat.swapSelectionEnds()
     }
 
-    collapseSelection(to: "start" | "end"): boolean {
+    collapseSelection(to: "start" | "end" | "focus"): boolean {
         return this.flat.collapseSelection(to)
+    }
+
+    saveSelection(): unknown {
+        return this.flat.saveSelection()
+    }
+
+    restoreSelection(snapshot: unknown): boolean {
+        return this.flat.restoreSelection(snapshot)
     }
 
     // ------------------------------------------------------------- edits
 
-    async deleteSelection(linewise: boolean): Promise<EditResult> {
+    async deleteSelection(linewise: boolean, keepCaret?: boolean): Promise<EditResult> {
         if (linewise) {
             const site = siteDeleteLine(this.element)
             if (site !== null) return (await site) ? OK : REJECTED
         }
-        return this.flat.deleteSelection(linewise)
+        return this.flat.deleteSelection(linewise, keepCaret)
     }
 
-    async replaceSelection(text: string): Promise<EditResult> {
+    async replaceSelection(
+        text: string,
+        registerLinewise = false,
+    ): Promise<EditResult> {
         const site = siteReplaceText(this.element, text)
         if (site !== null) return (await site) ? OK : REJECTED
-        return this.flat.replaceSelection(text)
+        return this.flat.replaceSelection(text, registerLinewise)
     }
 
     replaceChar(char: string, count: number): Promise<EditResult> {

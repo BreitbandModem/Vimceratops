@@ -21,6 +21,7 @@ import {
     backwardWordEndTarget,
     bracketPair,
     changeWordTarget,
+    findOperatorRange,
     lineBounds,
     lineMoveTarget,
     motionTarget,
@@ -51,6 +52,9 @@ export interface LineEditorState {
     anchor: Point
     head: Point
     selectionKind: "char" | "line"
+    /** A line selection over a single line has no text direction of its
+     * own; `o` flips this flag so the rendered selection stays visible. */
+    lineReversed: boolean
 }
 
 export class LineEditor {
@@ -59,6 +63,7 @@ export class LineEditor {
     anchor: Point
     head: Point
     selectionKind: "char" | "line" = "char"
+    lineReversed = false
     /** The edit produced by the last mutating verb, for the substrate. */
     lastEdit: TextEdit | null = null
 
@@ -122,7 +127,18 @@ export class LineEditor {
             anchor: { ...this.anchor },
             head: { ...this.head },
             selectionKind: this.selectionKind,
+            lineReversed: this.lineReversed,
         }
+    }
+
+    saveSelection(): LineEditorState {
+        return this.state()
+    }
+
+    restoreSelection(snapshot: unknown): boolean {
+        if (!snapshot || typeof snapshot !== "object") return false
+        this.restore(snapshot as LineEditorState)
+        return true
     }
 
     restore(state: LineEditorState): void {
@@ -131,6 +147,7 @@ export class LineEditor {
         this.anchor = { ...state.anchor }
         this.head = { ...state.head }
         this.selectionKind = state.selectionKind
+        this.lineReversed = state.lineReversed
         this.lastEdit = null
     }
 
@@ -150,6 +167,7 @@ export class LineEditor {
 
     private setChar(anchor: Point, head: Point): void {
         this.selectionKind = "char"
+        this.lineReversed = false
         this.anchor = this.clamp(anchor)
         this.head = this.clamp(head)
         this.caret = this.head
@@ -157,6 +175,7 @@ export class LineEditor {
 
     private collapse(point: Point = this.head): void {
         this.selectionKind = "char"
+        this.lineReversed = false
         this.anchor = this.clamp(point)
         this.head = this.anchor
         this.caret = this.head
@@ -170,6 +189,7 @@ export class LineEditor {
             let offset = this.offset()
             let moved = false
             for (let index = 0; index < repeat; index++) {
+                const from = offset
                 const target = vimFindTarget(
                     this.text(),
                     offset,
@@ -180,7 +200,17 @@ export class LineEditor {
                 if (target === null) return moved
                 offset = target
                 moved = true
-                this.landAt(offset, extend)
+                if (motion.operator && extend) {
+                    const range = findOperatorRange(
+                        from,
+                        target,
+                        motion.kind,
+                    )
+                    if (!range) return moved
+                    this.setChar(this.point(range[0]), this.point(range[1]))
+                } else {
+                    this.landAt(offset, extend)
+                }
             }
             return moved
         }
@@ -251,7 +281,9 @@ export class LineEditor {
         const caret = this.offset()
         const selected = this.selectionShape() === "char"
         if (object === "paragraph") {
-            const bounds = paragraphBounds(text, caret, around)
+            // A change keeps the paragraph's final break so the replacement
+            // gets a line of its own between blank lines.
+            const bounds = paragraphBounds(text, caret, around, change)
             if (!bounds) return false
             const first = this.point(bounds[0])
             // bounds[1] is the next paragraph's first offset (or the text
@@ -302,23 +334,26 @@ export class LineEditor {
             case "brackets": return bracketPair(text, caret)
             case "quotes": return quotePair(text, caret)
             case "single_quotes": return quotePair(text, caret, "'")
-            case "backticks": return quotePair(text, caret, "`")
+            case "backticks":
+            case "code_span": return quotePair(text, caret, "`")
             default: return null
         }
     }
 
     selectLines(count = 1, extend = false): boolean {
-        const focus = this.selectionKind === "line" || extend
+        const existing = this.selectionShape() !== "none"
+        const focus = this.selectionKind === "line"
             ? this.head.line
             : this.caret.line
-        const anchor = extend && this.selectionShape() !== "none"
-            ? this.anchor.line
-            : this.caret.line
+        // V from a character selection takes the anchor's line too, as Vim
+        // does; a collapsed caret starts on its own line.
+        const anchor = existing ? this.anchor.line : this.caret.line
         const last = Math.min(
             this.lines.length - 1,
             Math.max(0, focus + Math.max(1, count) - 1),
         )
         this.selectionKind = "line"
+        this.lineReversed = false
         this.anchor = { line: anchor, column: 0 }
         this.head = { line: last, column: 0 }
         this.caret = this.head
@@ -331,6 +366,7 @@ export class LineEditor {
             const first = Math.min(this.anchor.line, this.head.line)
             const last = Math.max(this.anchor.line, this.head.line)
             this.selectionKind = "line"
+            this.lineReversed = false
             this.anchor = { line: first, column: 0 }
             this.head = { line: last, column: 0 }
             this.caret = this.head
@@ -348,16 +384,34 @@ export class LineEditor {
 
     swapSelectionEnds(): boolean {
         if (this.selectionShape() === "none") return false
+        if (this.selectionKind === "line" &&
+            this.anchor.line === this.head.line) {
+            // `o` on one selected line flips the rendered direction.
+            this.lineReversed = !this.lineReversed
+            this.caret = this.head
+            return true
+        }
         const anchor = this.anchor
         this.anchor = this.head
         this.head = anchor
+        this.lineReversed = false
         this.caret = this.head
         return true
     }
 
-    collapseSelection(to: "start" | "end"): boolean {
+    collapseSelection(to: "start" | "end" | "focus"): boolean {
         if (this.selectionShape() === "none") return false
-        this.collapse(to === "start" ? this.anchor : this.head)
+        if (to === "focus") {
+            this.collapse(this.head)
+            return true
+        }
+        const lower = this.selectionKind === "line"
+            ? { line: Math.min(this.anchor.line, this.head.line), column: 0 }
+            : ordered(this.anchor, this.head).first
+        const upper = this.selectionKind === "line"
+            ? { line: Math.max(this.anchor.line, this.head.line), column: 0 }
+            : ordered(this.anchor, this.head).last
+        this.collapse(to === "start" ? lower : upper)
         return true
     }
 
@@ -417,17 +471,43 @@ export class LineEditor {
         return true
     }
 
-    replaceSelection(text: string): boolean {
+    replaceSelection(text: string, registerLinewise = false): boolean {
         if (this.selectionShape() === "none") return false
-        if (this.selectionKind === "line") {
+        if (this.selectionKind === "line" || registerLinewise) {
             const first = Math.min(this.anchor.line, this.head.line)
             const last = Math.max(this.anchor.line, this.head.line)
-            const range = this.lineRange(first, last)
-            const replacement = text.replace(/\n$/, "")
+            if (registerLinewise) {
+                // A linewise register replaces the whole line units it
+                // touches, whether the selection was charwise or linewise.
+                const range = this.lineRange(first, last)
+                const replacement = text.replace(/\n$/, "")
+                const inserted = last + 1 < this.lines.length
+                    ? replacement + "\n"
+                    : first > 0 ? "\n" + replacement : replacement
+                this.applyEdit(range.from, range.to, inserted, () => ({
+                    line: first,
+                    column: 0,
+                }))
+                return true
+            }
+            if (first === last) {
+                // A charwise register over selected lines makes the first
+                // line its text and keeps the line itself.
+                const start = this.offset({ line: first, column: 0 })
+                const end = start + this.lines[first].length
+                this.applyEdit(start, end, text,
+                    editor => editor.point(start + text.length))
+                return true
+            }
+            const starts = this.starts()
+            const from = starts[first]
+            const to = last + 1 < this.lines.length
+                ? starts[last + 1]
+                : this.text().length
             const inserted = last + 1 < this.lines.length
-                ? replacement + "\n"
-                : first > 0 ? "\n" + replacement : replacement
-            this.applyEdit(range.from, range.to, inserted, () => ({
+                ? text + "\n"
+                : text
+            this.applyEdit(from, to, inserted, () => ({
                 line: first,
                 column: 0,
             }))

@@ -1,6 +1,6 @@
 # Rearchitecture plan: adapter v2
 
-Status: in progress (Phases 0–2 and 3.0–3.6 landed; 3.7/resolver and the first command family are in progress, 2026-12-13). This plan
+Status: in progress (Phases 0–2, 3.0–3.6 and 3.7's visual/operator/find migration landed, 2026-12-13). This plan
 supersedes the contract layer described in
 [EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md) and the follow-ups
 deferred by the closed [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). The
@@ -544,31 +544,40 @@ Metrics so far: substrate checks in command modules **257 → 241**,
 Full matrix 710/710, all 58 e2e suites / 317 tests and production smoke 16/16
 are green.
 
-**Visual/operator retry checklist (a first port was attempted and reverted).**
-Porting the visual family and operator onto the adapter exposed 43 failures
-across 14 suites, all real old-behaviour quirks. The family is back on the
-proven session/surface path; the verified slices above stay. Extend the
-contract and conformance **before** retrying:
+**Visual, operator and find are landed on the adapter (2026-12-13).** A first
+port exposed 43 real old-behaviour quirks; the five contract extensions it
+needed are now in place and the family was retried successfully:
 
-1. **Rich code-span object.** `i\``/`a\`` on Jira `<code>`/`span.code` is a
-   DOM element, not a text pair; the rich adapter needs a narrow code-span
-   hook (reuse `visualBackticks`'s span path).
-2. **Operator-inclusive find.** `dfx`/`dtx`/`dFx`/`dTx` include different
-   endpoints than a plain motion; carry `operator: true` on the find motion
-   and implement the inclusive/exclusive range in the adapter.
-3. **Line-selection direction.** `o` on a single visual line must flip the
-   textarea/DOM selection direction; the line model needs a `reversed` flag.
-4. **Linewise visual put.** A linewise register over a char selection replaces
-   the touched lines; a charwise register over several lines keeps the first
-   line's text and removes the rest; the only-line case keeps the block.
-5. **Change caret.** `ci\``/`dd` restore the caret at the change start after
-   an asynchronous page delete.
+1. **Rich code-span object.** `code_span` is a `TextObject`; the rich adapter
+   reuses `visualBackticks`'s `<code>`/`tt`/`span.code` path, while line
+   substrates read a literal backtick pair.
+2. **Operator-inclusive find.** A find motion carries `operator: true`; the
+   shared line model selects the inclusive/exclusive range (`f`/`t` end after
+   the target, `F`/`T` before the caret character).
+3. **Line-selection direction.** The line model has a `reversed` flag, so `o`
+   on one line flips the textarea direction and the rich selection; adapters
+   persist it with the line endpoints.
+4. **Linewise visual put.** `replaceSelection(text, registerLinewise)` keeps
+   the first line's block: a linewise register replaces the touched units, a
+   charwise register becomes the first line's text, and the whole-document
+   case still leaves an insertion point.
+5. **Change caret.** `deleteSelection(..., keepCaret)` restores the exact
+   change start (including an inline-mark boundary) after a page-settled
+   delete; plain deletes leave the page's caret.
 
-The gate is the previous failing set: `editor_operator`,
-`editor_operator_change_word`, `editor_visual*`, `editor_quote_objects`,
-`editor_find_operator`, `editor_change_caret`, `editor_visual_put`,
-`editor_visual_swap`, `editor_visual_line*`, `editor_mouse_visual`,
-`editor_yank_*` and `editor_mode_recovery`.
+The migration also pinned the site quirks the first retry found: Docs'
+key-only mirror renders line selections with text endpoints, Notion's
+multi-root scope shares visual-line state across leaf adapters, pill/token
+selections use the native atom delete, and `dd` keeps a block's hard-break
+line inside its paragraph. The gate set is now green: all 30 operator/visual/
+find/change suites (152 tests), the full 58-suite / 317-test e2e tier, the
+710-case sandbox matrix and the 16-test production smoke.
+
+The next families are find/search (find already uses the adapter through
+`vim/find_commands.ts`; search remains on its site-pinned prompt path) and
+indent/history. The rich adapter now implements `indent` (list Tab/Shift-Tab,
+bottom-up indent, top-down outdent), so the visual `>`/`<` commands run
+through the adapter too.
 
 **3.7 Resolution + deletion (1–2 PRs).**
 `src/editor/resolve.ts` (`element → adapter`) with the old driver ordering and
