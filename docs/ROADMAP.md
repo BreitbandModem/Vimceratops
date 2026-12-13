@@ -31,6 +31,11 @@ history.
 - **Page-recipe coverage.** The extracted rich modules have focused jsdom
   suites. Keep adding a case there whenever a site quirk moves out of e2e-only
   coverage.
+- **CodeMirror 6 model adapter.** The first dedicated model-adapter
+  experiment after Ace: direct `EditorState` reads and transactions, with a
+  conservative probe and rich fallback. The implementation plan, contract
+  mapping, bridge design and gates are in
+  [CODEMIRROR6_PLAN.md](CODEMIRROR6_PLAN.md).
 - **Windowed text inputs.** CodeMirror 5 and similar hidden-textarea editors
   remain deferred. A new windowed adapter should be built against a real
   target; the retired mirror is not a stopgap.

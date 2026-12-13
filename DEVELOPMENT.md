@@ -213,6 +213,7 @@ in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
 | --- | --- |
 | [README.md](README.md) | Users: install, quick start, settings, theming |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contributors: full runtime and test architecture |
+| [docs/CODEMIRROR6_PLAN.md](docs/CODEMIRROR6_PLAN.md) | Contributors: planned CodeMirror 6 model adapter |
 | `DEVELOPMENT.md` | Contributors: build, test, architecture, release |
 | [COMMANDS.md](COMMANDS.md) | Users: keymap command and motion reference |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors: open work and deferred items |
