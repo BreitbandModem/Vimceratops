@@ -4,11 +4,9 @@
  * module boundaries that the runtime cannot express in the type system, and
  * they fail with the offending file list so the fix is obvious.
  *
- * The `DEBT` tables are the Phase 0 baseline of
- * docs/REARCHITECTURE_PLAN.md. They are a ratchet: a new file or a larger
- * count fails immediately, while fixing a file only requires deleting its
- * entry. The migration is complete when every table is empty; the metrics
- * script (`npm run metrics`) reports the live numbers.
+ * The `DEBT` tables are a ratchet: a new substrate check or a larger count
+ * fails immediately, while fixing a file only requires deleting its entry.
+ * `npm run metrics` reports the live numbers.
  */
 import * as fs from "fs"
 import * as path from "path"
@@ -271,7 +269,7 @@ describe("source architecture", () => {
         ])
     })
 
-    // --- adapter-v2 ratchets (docs/REARCHITECTURE_PLAN.md, Phase 0) --------
+    // --- adapter-v2 ratchets ---------------------------------------------
 
     test("command modules do not gain new substrate checks", () => {
         ratchet("command substrate checks", perFile(SUBSTRATE_CHECKS, commandModules))

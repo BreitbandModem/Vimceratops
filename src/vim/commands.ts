@@ -1,15 +1,12 @@
 /** The opt-in Vim command surface, exposed as `vim.*`.
  *
  * This file is the command layer: each entry receives a `CommandContext` and
- * returns an `Outcome` (register, clipboard, mode). The engine functions in
- * this directory still do the actual work and are substrate-aware; the
- * adapter-v2 migration (docs/REARCHITECTURE_PLAN.md, Phase 3) moves that work
- * into the editor adapters and lets these wrappers disappear.
+ * returns an `Outcome` (register, clipboard, mode). Commands are
+ * substrate-agnostic and call `EditorAdapter` verbs; see
+ * `docs/ARCHITECTURE.md`.
  *
- * What lives here that used to live in `vimCommandMeta`: the mode a command
- * enters, whether it takes the register, what it returns to the register, and
- * the native-key fallback for key-only targets. Keeping it in the command
- * entry means the dispatch layer has no command vocabulary.
+ * Each entry owns its mode transition, register/clipboard intent and repeat
+ * behaviour, so the dispatch layer carries no command vocabulary.
  */
 
 import type { CommandContext, CommandFn, Outcome } from "./command"

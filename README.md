@@ -149,9 +149,8 @@ no clipboard read. Password and payment fields are excluded by default.
 
 Build, test and release instructions live in [DEVELOPMENT.md](DEVELOPMENT.md).
 
-Open work is tracked in [docs/ROADMAP.md](docs/ROADMAP.md); the ordered
-engineering plan is in
-[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+Open work is tracked in [docs/ROADMAP.md](docs/ROADMAP.md); the as-built
+architecture is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 The release checklist is in [docs/RELEASING.md](docs/RELEASING.md).
 

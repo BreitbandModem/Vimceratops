@@ -49,11 +49,11 @@ suite has 58 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
 CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
 hostile fixtures and the commandline.
 
-The architecture ratchet in `tests/architecture.test.ts` pins the debt counts
-that [docs/REARCHITECTURE_PLAN.md](docs/REARCHITECTURE_PLAN.md) removes: a new
-file that touches a substrate from a command module, or a larger count in a
-listed file, fails CI. `npm run metrics` prints the live numbers; fixing a file
-means deleting its entry from the `DEBT` tables. The lists may only shrink.
+The architecture ratchet in `tests/architecture.test.ts` pins the command-layer
+boundary: a new substrate check in a command module, a retired-layer import, or
+a larger count in a listed file fails CI. `npm run metrics` prints the live
+numbers; fixing a file means deleting its entry from the `DEBT` tables. The
+lists may only shrink.
 
 `HEADED=1` watches either suite. The smoke test installs the production zip in
 a fresh headless profile, serves `tests/fixture.html`, and drives real
@@ -213,9 +213,6 @@ in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
 | --- | --- |
 | [README.md](README.md) | Users: install, quick start, settings, theming |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contributors: full runtime and test architecture |
-| [docs/EDITOR_MODEL_ADAPTERS.md](docs/EDITOR_MODEL_ADAPTERS.md) | Contributors: historical proposal for an editor-model lane |
-| [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md) | Contributors: design record, migration history and native-channel boundary |
-| [docs/REARCHITECTURE_PLAN.md](docs/REARCHITECTURE_PLAN.md) | Contributors: the adapter-v2 migration record and final architecture decisions |
 | `DEVELOPMENT.md` | Contributors: build, test, architecture, release |
 | [COMMANDS.md](COMMANDS.md) | Users: keymap command and motion reference |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors: open work and deferred items |

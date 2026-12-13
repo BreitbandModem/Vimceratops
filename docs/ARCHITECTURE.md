@@ -10,11 +10,8 @@ for contributors making design decisions; user-facing behaviour lives in
 
 Current as of 2026-12-13. This is the **as-built** architecture after the
 adapter-v2 rearchitecture: one `EditorAdapter` contract in `src/editor/`
-sits between the Vim commands and the editing substrates. The migration
-record and the contract extensions it needed live in
-[REARCHITECTURE_PLAN.md](REARCHITECTURE_PLAN.md). The pre-adapter design
-record remains in [EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md) for
-history.
+sits between the Vim commands and the editing substrates. Earlier design and
+migration records are in git history.
 
 Vocabulary used throughout, matching the code comments:
 
@@ -610,11 +607,9 @@ the global default is `soft` because chat composers send on Enter.
 
 `sites/policies.ts` carries the unit walk for Notion-shaped multi-root
 editors, the edit hooks and the settle policy; the generic semantic-key table
-lives in `sites/keys.ts`. The C1
-goal of one page-truth mechanism holds because no second `SurfaceProfile`
-vocabulary was introduced
-([EDITING_SURFACE_TARGET.md §4.5](EDITING_SURFACE_TARGET.md#45-what-sitests-became)).
-Narrowing the module's public surface remains a cleanup opportunity.
+lives in `sites/keys.ts`. Site knowledge has one owner: there is no second adapter or
+command-level profile vocabulary. Narrowing the module's public surface
+remains a cleanup opportunity.
 
 ### 4.7 UI layer
 
@@ -858,8 +853,8 @@ delegates every text change to the page") is solved by
 
 Suites pick only the shims they need. The **adapter conformance suite** is the
 executable spec for `EditorAdapter`: `tests/adapter_conformance.ts` runs the
-same Vim-verb cases, and `adapter_fake`, `adapter_flat`, `adapter_rich`,
-`adapter_ace` and the rich/flat adapters point them at each substrate. `FakeAdapter`
+same Vim-verb cases, and `adapter_fake`, `adapter_flat`, `adapter_rich` and
+`adapter_ace` point them at each substrate. `FakeAdapter`
 wraps the shared line model, so the semantics are tested without a browser;
 the site-specific page behaviour is covered by the e2e matrix and smoke tier.
 
@@ -1072,9 +1067,7 @@ scripts/            e2e-run.mjs (sharding), package-source.mjs (AMO archive)
 build.mjs           esbuild wrapper, prod/test variants
 amo/                 listing metadata, reviewer notes, screenshots
 contrib/            tridactylrc (coexistence config), example stylesheet
-docs/               this file, EDITING_SURFACE_TARGET, EDITOR_MODEL_ADAPTERS,
-                    IMPLEMENTATION_PLAN, ROADMAP, RELEASING,
-                    TRIDACTYL_INTERFACE
+docs/               this file, ROADMAP, RELEASING, TRIDACTYL_INTERFACE
 .opencode/skills/   amo-release automation skill
 ```
 
@@ -1122,9 +1115,9 @@ order.
 
 ## 10. Current state and next steps
 
-Properties worth knowing when making design decisions. The ordered work plan
-lives in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); this section is the
-architectural rationale for it.
+Properties worth knowing when making design decisions. Open work lives in
+[ROADMAP.md](ROADMAP.md); this section is the architectural rationale behind
+the current shape.
 
 - **CI is green.** `.github/workflows/ci.yml` runs `typecheck`, the unit suite,
   the production build, `web-ext lint`, and the headless e2e matrix. The e2e
