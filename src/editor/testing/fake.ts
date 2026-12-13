@@ -121,7 +121,7 @@ export class FakeAdapter implements EditorAdapter {
         return Promise.resolve({
             ...OK,
             ...(change && change.text === ""
-                ? { text: text.slice(change.from, change.to) }
+                ? { text: change.removed ?? text.slice(change.from, change.to) }
                 : {}),
         })
     }

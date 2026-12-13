@@ -170,7 +170,7 @@ export class FlatAdapter implements EditorAdapter {
         return {
             ok: true,
             ...(change.text === ""
-                ? { text: before.slice(change.from, change.to) }
+                ? { text: change.removed ?? before.slice(change.from, change.to) }
                 : {}),
         }
     }

@@ -21,9 +21,9 @@ Vocabulary used throughout, matching the code comments:
   guest "borrows" the keyboard while an editor is focused.
 - **Engine** — `src/vim/`, the extracted Vim command implementations.
 - **Adapter** — the `EditorAdapter` contract in `src/editor/contract.ts`
-  plus the flat, rich and Ace adapters and the shared `LineEditor`
-  model. Verbs are Vim operations (`move`, `selectObject`, `deleteLine`,
-  `put`), never document offsets.
+  plus the flat, rich, Ace and CodeMirror 6 adapters and the shared
+  `LineEditor` model. Verbs are Vim operations (`move`, `selectObject`,
+  `deleteLine`, `put`), never document offsets.
 - **Integration layer** — the rest of `src/`, which finds editors, parses keys,
   resolves adapters, dispatches commands and draws UI.
 
@@ -66,13 +66,13 @@ Vocabulary used throughout, matching the code comments:
 | Manifest | MV2, Firefox desktop only, `strict_min_version` 142. Content script injected at `document_start`, `all_frames`, `match_about_blank`, `<all_urls>` |
 | Runtime surface | Content script in every frame plus an options page. **No background script in production.** |
 | Permissions | `clipboardWrite`, `storage` |
-| Source | TypeScript; ~15.0k lines in `src/` — ~4.8k engine, ~5.1k adapter layer, ~5.1k integration |
-| Editor adapter | One `EditorAdapter` contract (`src/editor/contract.ts`) with flat, rich and Ace adapters, a shared line model and a 31-case conformance suite; the legacy surface/session/key-only layer and the obsolete mirror adapter are gone |
+| Source | TypeScript; ~15.6k lines in `src/` — ~4.8k engine, ~5.5k adapter layer, ~5.3k integration |
+| Editor adapter | One `EditorAdapter` contract (`src/editor/contract.ts`) with flat, rich, Ace and CodeMirror 6 adapters, a shared line model and a 31-case conformance suite; the legacy surface/session/key-only layer and the obsolete mirror adapter are gone |
 | Bundler | esbuild → two IIFE bundles: `content.js`, `options.js` |
 | Command surface | 82 registered `vim.*` commands over a typed `CommandContext`/`Outcome` layer (`src/vim/commands.ts`, `src/vim/command.ts`), no native-key fallbacks |
 | Modes | `insert`, `normal`, `visual`, `visualline`, `operator`, `char` |
 | Settings | `browser.storage.local`, key `"settings"`; per-site rules; live update without reload |
-| Tests | Unit: jsdom, 36 files / 456 tests (6 adapter capability skips). E2E: Selenium + headless Firefox, 58 suite files plus the 710-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
+| Tests | Unit: jsdom, 38 files / 496 tests (7 adapter capability skips). E2E: Selenium + headless Firefox, 60 suite files plus the 710-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
 | Lineage | Engine extracted from Tridactyl's `feature/vim-edit` branch; Docs key recipe adapted from Vim-For-Docs; both Apache-2.0 ([NOTICE.md](../NOTICE.md)) |
 | Distribution | AMO listing; reviewer source archive because esbuild bundles the extension |
 
@@ -334,7 +334,7 @@ handles them (`all_frames: true`).
 
 The engine (`src/vim/`, extracted from Tridactyl) holds the Vim algorithms,
 the command layer and the site seam. The adapters live beside it in
-`src/editor/`. The engine is ~4.8k lines; the adapter layer is ~5.1k.
+`src/editor/`. The engine is ~4.8k lines; the adapter layer is ~5.5k.
 
 | Module | Lines | Role |
 | --- | --- | --- |
@@ -378,7 +378,9 @@ The adapter layer:
 | `rich_soft_line.ts` | 176 | Empty soft-line promotion |
 | `ace.ts` | 293 | Ace session/selection projection |
 | `ace_surface.ts` | 443 | Ace's page-realm bridge |
-| `resolve.ts` | 55 | Element → adapter resolution and cache |
+| `cm6.ts` | 340 | CodeMirror 6 document/selection projection |
+| `cm6_bridge.ts` | 339 | CM6's page-realm probe, state and transaction bridge |
+| `resolve.ts` | 73 | Element → adapter resolution and cache |
 | `testing/fake.ts` | — | In-memory adapter used by the conformance suite |
 
 #### Document model
@@ -533,6 +535,7 @@ because one Vim command must work on very different editors:
 | `contenteditable` | `RichAdapter` | the block model (`dom/model.ts`) | the page-first cascade: site hook → synthetic key → `beforeinput` → `execCommand` |
 | Docs key-only mirror | `RichAdapter` (`keyOnly`) | the block model with text-level line endpoints | native keys and the `beforeinput` DataTransfer channel |
 | Ace | `AceAdapter` | the page-realm `AceSurface` bridge | `session` range replacement inside Ace's undo manager |
+| CodeMirror 6 | `CM6Adapter` | the page-realm `CM6Bridge` (`view.state.doc` + selection) | one `view.dispatch` transaction, CM6's own history |
 
 ```mermaid
 flowchart LR
@@ -540,8 +543,10 @@ flowchart LR
     AD --> FLAT["FlatAdapter"]
     AD --> RICH["RichAdapter"]
     AD --> ACE["AceAdapter"]
+    AD --> CM6["CM6Adapter"]
     AD --> LINE["LineEditor<br/>shared Vim semantics"]
     RICH --> MODEL["dom/model.ts<br/>block read + page-first write"]
+    CM6 --> VIEW["page-realm bridge<br/>EditorState + transactions"]
 ```
 
 **Contract.** `src/editor/contract.ts` speaks Vim verbs, not offsets:
@@ -556,20 +561,22 @@ structural verbs a substrate supports (`multiline`, `linewise`, `search`,
 capabilities.
 
 **Shared semantics.** `src/editor/line_editor.ts` implements the Vim
-operations once over a logical-line document. Flat, Ace and the fake adapter
-synchronise a value/session into it and apply the recorded `TextEdit` through
-their own channel; the rich adapter projects `editorLines` into it and maps
-points back through `blockPointToDom`. `textdoc.ts` owns the offset/line math.
-The old parallel visual-line state machine is gone: a line selection is
-`selectionKind: "line"` on the same model, with a `reversed` flag for `o` on a
-single line.
+operations once over a logical-line document. Flat, Ace, CodeMirror 6 and the
+fake adapter synchronise a value/session/document into it and apply the
+recorded `TextEdit` through their own channel; the rich adapter projects
+`editorLines` into it and maps points back through `blockPointToDom`.
+`textdoc.ts` owns the offset/line math. The old parallel visual-line state
+machine is gone: a line selection is `selectionKind: "line"` on the same
+model, with a `reversed` flag for `o` on a single line.
 
 **Resolution.** `src/editor/resolve.ts` caches one adapter per element in a
 `WeakMap`, in the old fail-closed order: Ace (only when the page-realm bridge
-proves the session), the rich adapter for a readable contenteditable caret
-(including Docs' key-only target), then flat. A key-only text input declines:
+proves the session), then CodeMirror 6 for an element inside `.cm-editor`
+(only when the page-realm probe proves the view; otherwise it falls through),
+then the rich adapter for a readable contenteditable caret (including Docs'
+key-only target), then flat. A key-only text input declines:
 its visible value is a window, not the document. Line selections have no text caret on
-flat/Ace, so the adapter remembers their endpoints; the rich adapter keys its
+flat/Ace/CM6, so the adapter remembers their endpoints; the rich adapter keys its
 line state by the shared editing root so Notion's leaf-to-wrapper swaps keep
 the selection.
 
@@ -580,9 +587,12 @@ paragraph objects. These are DOM-shape recipes rather than the generic insert
 cascade, and they preserve site behaviour byte-for-byte.
 
 **History and search.** The rich adapter owns the history cascade (site hook →
-model chord → `execCommand`); the handler in `vim/history.ts` only adds the
-restored-selection guard. Search selects through the adapter; `vim/search.ts`
-keeps prompt-match pinning for pages that re-assert their own selection.
+model chord → `execCommand`); CodeMirror's history stays in CM6, reached by a
+proven page-realm chord. This requires the page to include CM6's history
+extension; a page without it has no model history and `u`/`<C-r>` decline.
+The handler in `vim/history.ts` only adds the restored-selection guard.
+Search selects through the adapter; `vim/search.ts` keeps prompt-match
+pinning for pages that re-assert their own selection.
 
 ### 4.6 Site policies
 
@@ -816,7 +826,7 @@ flowchart TB
     subgraph T2["Tier 2 — e2e matrix, npm run test:e2e"]
         SBX["13 editor sandboxes<br/>esbuild IIFE bundles"]
         HAR["harness page test.html<br/>window.tri + storage config shim"]
-        MX["59 Jest files via Selenium:<br/>~680 generated matrix tests<br/>+ behaviour suites + model assertions"]
+        MX["60 Jest files (59 suites) via Selenium:<br/>710 generated matrix tests<br/>+ behaviour suites + model assertions"]
     end
     subgraph T3["Tier 3 — smoke, npm run e2e"]
         SM["16 checks (19 with Tridactyl)<br/>production zip, fresh profile,<br/>real WebDriver keys"]
@@ -853,8 +863,8 @@ delegates every text change to the page") is solved by
 
 Suites pick only the shims they need. The **adapter conformance suite** is the
 executable spec for `EditorAdapter`: `tests/adapter_conformance.ts` runs the
-same Vim-verb cases, and `adapter_fake`, `adapter_flat`, `adapter_rich` and
-`adapter_ace` point them at each substrate. `FakeAdapter`
+same Vim-verb cases, and `adapter_fake`, `adapter_flat`, `adapter_rich`,
+`adapter_ace` and `adapter_cm6` point them at each substrate. `FakeAdapter`
 wraps the shared line model, so the semantics are tested without a browser;
 the site-specific page behaviour is covered by the e2e matrix and smoke tier.
 
@@ -865,7 +875,7 @@ asserts every external bind uses the manifest client ID;
 
 ### 7.3 E2E tier (Selenium)
 
-The suite was ported from the author's Tridactyl fork; all 59 files are named
+The suite was ported from the author's Tridactyl fork; all 60 files are named
 `*.local.test.ts` to mark them as **Vimceratops-local guards**, not candidates
 for upstream contribution. The Tridactyl vocabulary survives deliberately
 (`tri.config`, `inputmaps`, mode names) and is translated by the session layer.
@@ -1059,7 +1069,7 @@ src/                 guest layer + engine (TypeScript, esbuild-bundled)
                      adapters, rich page recipes, resolver + conformance double
 extension/           manifest (MV2), icons, options.html, playground.html,
                     test harness pages (not all copied into every build)
-e2e/                58 local e2e suites, session/pooling helpers,
+e2e/                60 local e2e files (59 suites), session/pooling helpers,
                     sandboxes/ (13 editors, capabilities, cases, registry)
 tests/              36 unit suites, jsdom shims, adapter conformance,
                     fixture.html, smoke.cjs, screenshots.cjs, coverage gate

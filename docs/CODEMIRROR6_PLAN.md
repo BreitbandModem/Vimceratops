@@ -1,6 +1,11 @@
 # CodeMirror 6 adapter — implementation plan
 
-Status: **proposed**. This is the first dedicated model-adapter experiment
+Status: **implemented for the CM6 sandbox** (Phases 0–4, except the
+real-site manual probe). The adapter and bridge are in `src/editor/cm6.ts`
+and `src/editor/cm6_bridge.ts`; the full sandbox matrix, the focused CM6 e2e
+suite and the production smoke pass. The real-site discovery check remains.
+
+This is the first dedicated model-adapter experiment
 after `AceAdapter`. It is deliberately scoped to CM6 and to the existing
 `EditorAdapter` contract; it does not introduce a new command or document
 model.
@@ -108,13 +113,19 @@ document. The cache must be invalidated on any transaction/update.
 
 ### 4.3 History
 
-CM6 owns history, but the `undo`/`redo` commands are not properties of
-`EditorView`; they come from `@codemirror/commands`. The first implementation
-will dispatch the standard history chords to `view.contentDOM` in the page
-realm (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl+Y`), verify that the document
-or selection changed, and return the result. If the chord cannot be proven,
-declare `history: "keys"` and leave the conformance undo case skipped until a
-reliable channel is found.
+CM6 owns history, but history is an **extension** (`@codemirror/commands`),
+not part of the base editor. The standard `basicSetup` includes it; a page
+that builds CM6 without that extension has no history to drive. There is no
+reliable public "does this state have history?" probe exposed to the bridge,
+so the adapter cannot detect this without attempting a mutation.
+
+The implementation dispatches the standard history chords to
+`view.contentDOM` in the page realm (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`,
+`Ctrl+Y`), verifies that the document or selection changed, and returns the
+result. If the page did not install the history extension, the chord does
+nothing and `undo`/`redo` decline. That is a documented limitation, not a
+silent fallback: the adapter does not pretend browser history can undo a CM6
+model edit.
 
 ## 5. Adapter mapping
 
@@ -296,12 +307,100 @@ green.
 
 ## 11. Open questions
 
-1. Can the current CM6 version expose a reliable view without `cmTile` on real
-   sites, or is it fixture-only?
-2. Is there a supported way to call CM6's history commands from the page realm,
-   or is the synthetic chord the only channel?
-3. How does `openLine` interact with CM6 indentation/autoindent extensions?
-4. What is the acceptable first-read cost for large documents, and does the
-   version cache remove enough of it?
-5. Does any real target use multiple selections in a way that Vim commands
-   should preserve?
+1. **View discovery on real sites.** The sandbox exposes `window.view`;
+   `findFromDOM` and `cmTile` are covered by unit fakes. The manual real-site
+   probe is still open.
+2. **History channel.** CM6's history commands are not on the view, but the
+   page-realm chords (`Ctrl+Z` / `Ctrl+Shift+Z`) work in the real sandbox and
+   are proven by a state change. This requires the page to include CM6's
+   history extension; there is no reliable public probe for that, so sites
+   without it simply decline `u`/`<C-r>`. Keep the synthetic-chord channel
+   and this documented limitation.
+3. **`openLine` and autoindent.** Still open for a language-aware target; the
+   sandbox has no indentation extension.
+4. **Large-document cost.** The version cache removes repeated
+   `doc.toString()` calls; measurement is recorded below. The remaining cost
+   is the `LineEditor` projection.
+5. **Multiple selections.** Not observed on the sandbox; v1 follows the main
+   range and collapses secondary ranges on the first edit.
+
+## 12. Implementation record
+
+Implemented as designed, with these concrete decisions:
+
+- **Bridge lifetime.** The eval'd source is an IIFE that returns the bridge
+  function, so the page-realm `WeakMap<Text, number>` is created once per
+  realm rather than once per call. A first implementation that declared the
+  map inside the bridge function reported the same version for every edit and
+  never refreshed the text cache; the tests caught it.
+- **Probe order.** `window.view` → `EditorView.findFromDOM(root)` →
+  `.cm-content.cmTile.root.view`. The CM6 sandbox exposes `window.view`, so
+  the sandbox exercises the first channel; unit tests cover the other two.
+- **History.** The bridge dispatches the platform history chord, proves a
+  document or selection change, then tries the alternate chord. On Linux the
+  CM6 sandbox undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`) restores both text and
+  caret. The extension ignores untrusted key events, so the synthetic chord
+  cannot re-enter the Vim layer.
+- **Version cache.** `state` takes the adapter's known version and omits
+  `text` when it matches. Selection-only commands transfer no document; the
+  first read after a transaction refreshes the cache.
+- **Multi-range selections.** Reads use `selection.main`; an edit dispatches
+  one final selection, collapsing secondary ranges. Documented on
+  `CM6Adapter` rather than silently pretending the extra ranges do not exist.
+- **Recycled line targets.** CM6 destroys and recreates rendered line
+  elements. The bridge binds to the stable `.cm-content` host and the
+  resolver shares one adapter across line targets, so a click on a
+  re-rendered line does not lose line-selection state.
+- **Fallback.** With `window.view`, `EditorView` and `cmTile` removed from the
+  sandbox, the probe declines and the page still edits through the rich path.
+  The unit probe test pins the same resolution result against
+  `RichAdapter`.
+
+### 12.1 Verification
+
+- `npm run typecheck`, `npm test`: green (38 suites / 496 tests, 7 skips).
+- CM6 adapter conformance: green with the shared `LineEditor`, including
+  editor-owned undo/redo and register text for `dd`/`cc`/linewise deletes;
+  `indent` is the only skipped write case.
+- CM6 matrix shard: **61/61** cases pass with the model adapter, with no
+  `knownFailures` or exclusions added.
+- Full sandbox matrix: **710/710 cases pass** across the shards. The
+  per-shard "skipped" counts are capability exclusions for that sandbox, not
+  globally skipped cases; no case regressed outside CM6.
+- Production smoke: 16/16 green against the built zip.
+- `e2e/editor_cm6.local.test.ts`: motions, `dd`/`cc`/`p`/`P`, visual-line
+  delete, the direct and commandline `/` search paths, linewise `o`/`k`
+  direction, `y` caret restore, undo/redo and the no-view fallback all pass
+  against the real CodeMirror 6 sandbox (9 cases).
+- `npm run metrics` and `tests/architecture.test.ts`: no command-layer
+  substrate checks added; the new files live under `src/editor/`.
+
+### 12.2 Measurement
+
+Ad hoc measurement on the jsdom double, with the document text read once
+(not a checked-in benchmark):
+
+| Document | First read | 100 × `j` |
+| --- | --- | --- |
+| 10k lines | ~1.1 ms | ~66 ms |
+| 100k lines | ~10.2 ms | ~737 ms |
+
+The bridge transfers the text once per document version. The per-command cost
+is now dominated by projecting the full document into `LineEditor` (line
+array clone and repeated joins), not by `Text.toString()`. This is acceptable
+for the sandbox and typical files; a windowed projection for very large code
+files is the natural follow-up if a real target reproduces the lag.
+
+### 12.3 Remaining work
+
+1. **Real-site probe (Phase 4 manual step).** Confirm `window.view`,
+   `EditorView.findFromDOM` or `cmTile` on one real CM6 site, and record the
+   channel in the PR. The sandbox proves the bridge, not the wild.
+2. **Indent.** `indent: false` in v1. Use CM6's model indent commands when a
+   reliable page-realm channel is available; do not synthesize tab keys over
+   a virtualised DOM.
+3. **Multi-cursor.** Preserve or decline explicitly when a real target uses
+   secondary ranges. v1 collapses them on the first edit.
+4. **`openLine` and autoindent.** CM6 extensions may re-indent the inserted
+   break. The sandbox has no language indentation; a language-aware target
+   needs a measurement before changing the recipe.

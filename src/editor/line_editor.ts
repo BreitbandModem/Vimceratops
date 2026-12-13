@@ -44,6 +44,10 @@ export interface TextEdit {
     to: number
     text: string
     selection: { anchor: number; head: number }
+    /** The removed register text for a delete/change. Whole-line deletes
+     * carry each selected line with its newline, which can differ from the
+     * raw replaced range at the end of the document. */
+    removed?: string
 }
 
 export interface LineEditorState {
@@ -433,6 +437,7 @@ export class LineEditor {
         to: number,
         text: string,
         caret: (editor: LineEditor) => Point,
+        removed?: string,
     ): void {
         const value = this.text()
         const next = value.slice(0, from) + text + value.slice(to)
@@ -449,6 +454,7 @@ export class LineEditor {
                 anchor: this.offset(this.anchor),
                 head: this.offset(this.head),
             },
+            removed: removed ?? value.slice(from, to),
         }
     }
 
@@ -459,10 +465,13 @@ export class LineEditor {
             const first = Math.min(this.anchor.line, this.head.line)
             const last = Math.max(this.anchor.line, this.head.line)
             const range = this.lineRange(first, last)
+            const removed = this.lines.slice(first, last + 1)
+                .map(line => line + "\n")
+                .join("")
             this.applyEdit(range.from, range.to, "", editor => ({
                 line: Math.max(0, Math.min(first, editor.lines.length - 1)),
                 column: 0,
-            }))
+            }), removed)
             return true
         }
         const { first, last } = ordered(this.anchor, this.head)
@@ -565,7 +574,8 @@ export class LineEditor {
             this.lastEdit = null
             return true
         }
-        this.applyEdit(start, end, "", () => ({ line, column: 0 }))
+        const removed = this.lines[line] + "\n"
+        this.applyEdit(start, end, "", () => ({ line, column: 0 }), removed)
         return true
     }
 

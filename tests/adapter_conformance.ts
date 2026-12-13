@@ -242,19 +242,22 @@ export function runAdapterConformance(harness: AdapterHarness): void {
 
         only(writes)("dd removes whole lines, including the last line", async () => {
             const middle = make(["one", "two", "three"], at(1, 1))
-            expect((await middle.adapter.deleteLine(1)).ok).toBe(true)
+            expect(await middle.adapter.deleteLine(1))
+                .toMatchObject({ ok: true, text: "two\n" })
             expect(middle.lines()).toEqual(["one", "three"])
             expect(middle.caret()).toEqual(at(1, 0))
 
             const last = make(["one", "two"], at(1, 0))
-            expect((await last.adapter.deleteLine(1)).ok).toBe(true)
+            expect(await last.adapter.deleteLine(1))
+                .toMatchObject({ ok: true, text: "two\n" })
             expect(last.lines()).toEqual(["one"])
             expect(last.caret()).toEqual(at(0, 0))
         })
 
         only(writes)("cc empties the line but keeps it", async () => {
             const fixture = make(["one", "two"], at(0, 1))
-            expect((await fixture.adapter.clearLine()).ok).toBe(true)
+            expect(await fixture.adapter.clearLine())
+                .toMatchObject({ ok: true, text: "one\n" })
             expect(fixture.lines()).toEqual(["", "two"])
             expect(fixture.caret()).toEqual(at(0, 0))
         })
@@ -311,13 +314,15 @@ export function runAdapterConformance(harness: AdapterHarness): void {
         only(writes)("visual delete and change", async () => {
             const chars = make(["foo bar"], at(0, 0))
             chars.adapter.selectObject("word", false)
-            expect((await chars.adapter.deleteSelection(false)).ok).toBe(true)
+            expect(await chars.adapter.deleteSelection(false))
+                .toMatchObject({ ok: true, text: "foo" })
             expect(chars.lines()).toEqual([" bar"])
             expect(chars.caret()).toEqual(at(0, 0))
 
             const lines = make(["one", "two", "three"], at(0, 0))
             lines.adapter.selectLines(2, false)
-            expect((await lines.adapter.deleteSelection(true)).ok).toBe(true)
+            expect(await lines.adapter.deleteSelection(true))
+                .toMatchObject({ ok: true, text: "one\ntwo\n" })
             expect(lines.lines()).toEqual(["three"])
             expect(lines.caret()).toEqual(at(0, 0))
         })

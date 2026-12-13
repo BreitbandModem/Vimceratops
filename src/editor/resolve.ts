@@ -6,19 +6,25 @@
  *
  * 1. Ace: a textarea inside `.ace_editor` resolves only when the page-realm
  *    bridge proves the session; otherwise it declines.
- * 2. Rich: a contenteditable whose caret the block model can read. Docs'
+ * 2. CodeMirror 6: a contenteditable inside `.cm-editor` resolves only when
+ *    the page-realm probe proves the view; otherwise it falls through to the
+ *    rich path.
+ * 3. Rich: a contenteditable whose caret the block model can read. Docs'
  *    accessibility target is contenteditable and runs through this path with
  *    key-only endpoints.
- * 3. Flat: any other input/textarea. A key-only windowed text input declines:
+ * 4. Flat: any other input/textarea. A key-only windowed text input declines:
  *    its visible value is not the document, so a flat edit would be wrong.
  *
  * Adapters are per element and cached: a whole-line selection has no text
- * caret on flat/Ace, so the adapter remembers its endpoints between commands.
- * A failed resolution is not cached, so a caret that appears later resolves.
+ * caret on flat/Ace/CM6, so the adapter remembers its endpoints between
+ * commands. CM6's recycled line targets share the adapter cached for their
+ * content host. A failed resolution is not cached, so a caret that appears
+ * later resolves.
  */
 import type { EditorAdapter } from "./contract"
 import { isTextInput } from "../editor_utils"
 import { AceAdapter } from "./ace"
+import { CM6Adapter } from "./cm6"
 import { FlatAdapter } from "./flat"
 import { RichAdapter } from "./rich"
 import { blockCaret } from "../vim/dom/model"
@@ -31,8 +37,23 @@ export function adapterFor(element: HTMLElement | null | undefined): EditorAdapt
     if (!element) return null
     const cached = adapters.get(element)
     if (cached) return cached
+    // CM6 recycles rendered line elements while scrolling. Once an adapter is
+    // cached for the editor's content host, a new line target reuses it
+    // instead of starting with fresh line-selection state.
+    const content = codeMirrorContent(element)
+    if (content) {
+        const shared = adapters.get(content)
+        if (shared) {
+            adapters.set(element, shared)
+            return shared
+        }
+    }
     const adapter = resolve(element)
-    if (adapter) adapters.set(element, adapter)
+    if (adapter) {
+        adapters.set(element, adapter)
+        if (content && adapter.id === "cm6")
+            adapters.set(content, adapter)
+    }
     return adapter
 }
 
@@ -43,8 +64,33 @@ function resolve(element: HTMLElement): EditorAdapter | null {
         return new FlatAdapter(element)
     }
     if (!isDomEditor(element)) return null
+    // A CM6 document lives in the view's state, not in the virtualised DOM
+    // the element belongs to. Try the model probe first; a failed probe
+    // falls through to the rich path, so a real CM6 editor is never parsed
+    // as ordinary rich text while a readable contenteditable still works.
+    if (inCodeMirror(element)) {
+        const adapter = CM6Adapter.for(element)
+        if (adapter) return adapter
+    }
     try {
         return blockCaret(element) ? new RichAdapter(element) : null
+    } catch (_) {
+        return null
+    }
+}
+
+function inCodeMirror(element: HTMLElement): boolean {
+    try {
+        return !!element.closest(".cm-editor")
+    } catch (_) {
+        return false
+    }
+}
+
+/** The stable content host CM6 keeps across line re-renders. */
+function codeMirrorContent(element: HTMLElement): HTMLElement | null {
+    try {
+        return element.closest(".cm-content") as HTMLElement | null
     } catch (_) {
         return null
     }
@@ -53,4 +99,6 @@ function resolve(element: HTMLElement): EditorAdapter | null {
 /** Drop a cached adapter (tests and a re-resolved element). */
 export function forgetAdapter(element: HTMLElement): void {
     adapters.delete(element)
+    const content = codeMirrorContent(element)
+    if (content) adapters.delete(content)
 }
