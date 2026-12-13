@@ -12,7 +12,7 @@ import {
     textarea,
 } from "./test_helpers"
 
-import { dispatchExstr, setHostBindingHandler } from "../src/router"
+import { dispatchExstr, setHostBindingHandler, setRouterEffects } from "../src/router"
 
 const { state } = require("../src/state")
 const { runCommand } = require("../src/router")
@@ -39,6 +39,7 @@ afterEach(() => {
     state.register = null
     state.editor = null
     setHostBindingHandler(null)
+    setRouterEffects(null)
     document.body.innerHTML = ""
 })
 
@@ -117,4 +118,23 @@ test("an explicit yank still copies to the clipboard", async () => {
 
     expect(state.register).toMatchObject({ text: "alp", linewise: false })
     expect(writeText).toHaveBeenCalledWith("alp")
+})
+
+test("clipboard, badge and test-hook writes go through the effect adapter", async () => {
+    const editor = textarea("alpha", 0, 3)
+    state.editor = editor
+    state.mode = "visual"
+    const render = jest.fn()
+    const recordClip = jest.fn()
+    const copy = jest.fn()
+    setRouterEffects({ render, recordClip, copy })
+
+    await runCommand("visual_yank")
+
+    expect(state.register).toMatchObject({ text: "alp", linewise: false })
+    expect(recordClip).toHaveBeenCalledWith("alp")
+    expect(copy).toHaveBeenCalledWith("alp")
+    expect(render).toHaveBeenCalled()
+    // The default browser clipboard path is not used once an adapter is set.
+    expect(writeText).not.toHaveBeenCalled()
 })

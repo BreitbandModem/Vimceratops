@@ -10,9 +10,9 @@
  */
 import {
     FlatSurface,
-    FlatSurfaceProbe,
     flatSurfaceFor,
 } from "../src/vim/surface/drivers/flat"
+import { FlatSurfaceProbe } from "../src/vim/surface/testing/driver_probes"
 import { runSurfaceConformance, runWriteConformance } from "./surface_conformance"
 
 interface ResolvedState {
@@ -33,7 +33,9 @@ function make(): { surface: FlatSurface; probe: FlatSurfaceProbe } {
 }
 
 runSurfaceConformance("FlatSurface", () => make())
-runWriteConformance("FlatSurface", () => make())
+// The flat driver keeps no ledger: the browser owns undo, so the
+// history-grouping conformance is modelled by FakeSurface instead.
+runWriteConformance("FlatSurface", () => make(), { history: false })
 
 function installFlatExecCommand(doc: Document = document): jest.Mock {
     const undoStack: ResolvedState[] = []
@@ -216,5 +218,22 @@ describe("FlatSurface specifics", () => {
             anchor: 3,
             head: 3,
         })
+    })
+
+    test("undo and redo drive the browser's own command", () => {
+        const { surface } = make()
+        const element = document.getElementById("editor") as HTMLTextAreaElement
+        surface.apply({
+            from: 0,
+            to: 0,
+            text: "a",
+            select: { anchor: 1 },
+        })
+        expect(element.value).toBe("a")
+
+        expect(surface.undo()).toBe(true)
+        expect(element.value).toBe("")
+        expect(surface.redo()).toBe(true)
+        expect(element.value).toBe("a")
     })
 })

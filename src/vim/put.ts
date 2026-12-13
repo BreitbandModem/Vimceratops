@@ -2,18 +2,16 @@
  * `putOverUnits` and `selectUnitContent` are shared with visual mode.
  * Re-exported by `editor.ts`. */
 
-import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
+import { isTextInput, isTextArea } from "../editor_utils"
 import { Snapshot } from "./surface/contract"
-import { surfaceFor } from "./surface/resolver"
+import { sessionFor } from "./editor_session"
+import { keyOnlyInput } from "./native_lane"
 import { inputCaret } from "./caret"
 import {
     EditorLine,
     EditorLineCaret,
     blockBoundary,
     caretBlock,
-    deleteRichSelection,
-    dispatchSyntheticInsert,
-    dispatchSyntheticKey,
     editorLineAtCaret,
     editorLines,
     firstEditorBlock,
@@ -22,9 +20,14 @@ import {
     lineContentStart,
     previousLineBlock,
     unitContentEnd,
+} from "./dom/model"
+import {
+    deleteRichSelection,
+    dispatchSyntheticInsert,
+    dispatchSyntheticKey,
     waitForEditorChange,
-} from "./dom"
-import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteKeyOnly, siteOpenLine, siteSettleMs } from "./sites"
+} from "./dom/keys"
+import { openLineKeyFor, openLineNewlineFor, siteInsertText, siteOpenLine, siteSettleMs } from "./sites/policies"
 
 /** An insertion at an offset, plus where the caret lands after it. */
 export interface InsertPlan {
@@ -361,20 +364,19 @@ function openLine(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
             return true
         })()
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextArea(input) || input.selectionStart === null) return false
-            const caret = inputCaret(input)
-            const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
-            const newline = input.value.indexOf("\n", caret)
-            const position = before ? lineStart : newline < 0 ? input.value.length : newline
-            input.setSelectionRange(position, position)
-            if (!input.ownerDocument.execCommand("insertText", false, "\n")) return false
-            input.setSelectionRange(position + (before ? 0 : 1), position + (before ? 0 : 1))
-            return true
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextArea(input) || input.selectionStart === null) return false
+        const caret = inputCaret(input)
+        const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+        const newline = input.value.indexOf("\n", caret)
+        const position = before ? lineStart : newline < 0 ? input.value.length : newline
+        input.setSelectionRange(position, position)
+        if (!input.ownerDocument.execCommand("insertText", false, "\n")) return false
+        input.setSelectionRange(position + (before ? 0 : 1), position + (before ? 0 : 1))
+        return true
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     // An input has no logical lines to open.
     if (!isTextArea(e)) return false
@@ -420,7 +422,7 @@ function put(e: HTMLElement, text?: string, linewise = false, before = false): b
         // break per line), not the selection-then-insert cascade. Recorded
         // deferral (EDITING_SURFACE_TARGET §5.1); stays module-side.
         if (linewise) return putRichLinewise(e, text, before)
-        const surface = surfaceFor(e)
+        const surface = sessionFor(e).surface
         if (!surface) {
             // A contenteditable whose block model cannot read the caret keeps
             // the pre-surface channel: collapse at the focus and insert.
@@ -443,24 +445,23 @@ function put(e: HTMLElement, text?: string, linewise = false, before = false): b
         if (!result.applied) return false
         return result.settled ? result.settled.then(() => true) : true
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            const caret = inputCaret(input)
-            let position = caret
-            let insertion = text
-            if (linewise) {
-                const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
-                const newline = input.value.indexOf("\n", caret)
-                position = before ? lineStart : newline < 0 ? input.value.length : newline + 1
-                if (!before && newline < 0) insertion = "\n" + text.replace(/\n$/, "")
-            }
-            input.setSelectionRange(position, position)
-            return input.ownerDocument.execCommand("insertText", false, insertion)
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        let position = caret
+        let insertion = text
+        if (linewise) {
+            const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+            const newline = input.value.indexOf("\n", caret)
+            position = before ? lineStart : newline < 0 ? input.value.length : newline + 1
+            if (!before && newline < 0) insertion = "\n" + text.replace(/\n$/, "")
+        }
+        input.setSelectionRange(position, position)
+        return input.ownerDocument.execCommand("insertText", false, insertion)
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const plan = putPlan(surface.snapshot(), text, linewise, before)
     const result = surface.apply({

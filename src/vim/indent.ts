@@ -4,11 +4,13 @@
 import {
     blockBoundary,
     caretEditor,
-    dispatchSyntheticKey,
     editorBlocks,
     editorLines,
     lineUnitFor,
-} from "./dom"
+} from "./dom/model"
+import {
+    dispatchSyntheticKey,
+} from "./dom/keys"
 import {
     lineSelectionBounds,
     lineSelectionFor,

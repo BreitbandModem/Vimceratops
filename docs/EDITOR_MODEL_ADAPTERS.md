@@ -1,6 +1,8 @@
 # Editor model adapters
 
-Status: proposal, not implemented. Snapshot: 2026-12-12.
+Status: historical proposal, superseded as the design response by
+[EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md). Snapshot: 2026-12-12.
+Kept as the original problem statement and option analysis.
 
 This document decides whether Vimceratops should build on
 [editor-adapter](https://github.com/tridactyl/editor-adapter), and defines the

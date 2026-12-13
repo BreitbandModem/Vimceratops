@@ -151,9 +151,6 @@ class FakeAceProbe implements SurfaceProbe {
         ;(this.surface as any).versionValue++
     }
 
-    nativeKeys(): [] {
-        return []
-    }
 
     focused(): boolean {
         return this.fake.focused
@@ -179,3 +176,13 @@ function makeAce(): SurfaceFixture {
 }
 
 runSurfaceConformance("AceSurface", () => makeAce())
+
+test("declares the model capability profile", () => {
+    const { surface } = makeAce()
+    expect(surface.capabilities).toMatchObject({
+        substrate: "model",
+        identity: "probed",
+        history: "editor",
+        nativeInput: "hidden",
+    })
+})

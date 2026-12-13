@@ -244,19 +244,13 @@ describe("FakeSurface specifics", () => {
         expect(probe.undoSteps()).toBe(steps)
     })
 
-    test("records nativeKey specs, focus and reveal calls", () => {
+    test("records focus and reveal calls", () => {
         const { surface, probe } = make()
 
-        expect(surface.nativeKey({ key: "a", ctrlKey: true })).toBe(true)
-        expect(surface.nativeKey({ key: "Enter", keypress: false })).toBe(true)
         surface.focus()
         surface.reveal(3)
         surface.reveal(1)
 
-        expect(probe.nativeKeys()).toEqual([
-            { key: "a", ctrlKey: true },
-            { key: "Enter", keypress: false },
-        ])
         expect(probe.focused()).toBe(true)
         expect(probe.reveals()).toEqual([3, 1])
     })

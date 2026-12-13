@@ -329,7 +329,7 @@ export class AceSurface implements EditingSurface {
      * until its inform-undo timer runs. `startNewGroup()` is the one-call
      * boundary: open before the sequence and close after it, so the next
      * command does not join. M3 exercises real grouping (3p, dot-repeat). */
-    transaction<T>(label: string, fn: () => T): T {
+    transaction<T>(_label: string, fn: () => T): T {
         this.call("group")
         try {
             return fn()

@@ -36,7 +36,7 @@ import {
 import { runHostAction } from "./host_action"
 import { isTextInput } from "./editor_utils"
 import { isEditorBlockableKey } from "./vim/modes"
-import { dispatchSyntheticKey } from "./vim/dom"
+import { dispatchSyntheticKey } from "./vim/dom/keys"
 import { canPromoteSoftLine, promoteSoftLine } from "./vim/soft_line"
 import {
     applyStored,

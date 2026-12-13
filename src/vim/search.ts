@@ -2,12 +2,14 @@
  * Re-exported by `editor.ts`, which keeps the `text.*` command surface
  * unchanged. */
 
-import { applyToElem, isTextInput } from "../editor_utils"
+import { isTextInput } from "../editor_utils"
 import { Snapshot } from "./surface/contract"
-import { surfaceFor } from "./surface/resolver"
+import { sessionFor } from "./editor_session"
+import { keyOnlyInput } from "./native_lane"
 import { searchWrapIndex, wordTextBounds } from "./text"
-import { siteKeyOnly } from "./sites"
-import { blockCaret } from "./dom"
+import {
+    blockCaret,
+} from "./dom/model"
 import { revealSelection } from "./reveal"
 
 /** The last editor search per editor, for n and N. */
@@ -179,7 +181,7 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
         const selection = e.ownerDocument.getSelection()
         if (!selection?.anchorNode || !selection.focusNode ||
             !e.contains(selection.anchorNode) || !e.contains(selection.focusNode)) return false
-        const surface = surfaceFor(e)
+        const surface = sessionFor(e).surface
         if (!surface) return false
         const index = searchMatch(surface.snapshot(), query, backward)
         if (index === null) return false
@@ -187,21 +189,20 @@ function searchEditor(e: HTMLElement, query: string, backward: boolean): boolean
         revealSelection(e)
         return true
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            const value = input.value
-            const collapsed = input.selectionStart === input.selectionEnd
-            const from = backward ? input.selectionStart
-                : collapsed ? input.selectionEnd + 1 : input.selectionEnd
-            const index = searchWrapIndex(value, query, from, backward)
-            if (index === null) return false
-            input.setSelectionRange(index, index + query.length)
-            return true
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const value = input.value
+        const collapsed = input.selectionStart === input.selectionEnd
+        const from = backward ? input.selectionStart
+            : collapsed ? input.selectionEnd + 1 : input.selectionEnd
+        const index = searchWrapIndex(value, query, from, backward)
+        if (index === null) return false
+        input.setSelectionRange(index, index + query.length)
+        return true
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const index = searchMatch(surface.snapshot(), query, backward)
     if (index === null) return false
@@ -225,15 +226,14 @@ function wordUnderCaret(e: HTMLElement): string | null {
         const bounds = wordTextBounds(model.text, model.textOffset, false)
         return bounds ? model.text.slice(bounds[0], bounds[1]) : null
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return null
-            if (input.selectionStart === null) return null
-            const bounds = wordTextBounds(input.value, input.selectionStart, false)
-            return bounds ? input.value.slice(bounds[0], bounds[1]) : null
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return null
+        if (input.selectionStart === null) return null
+        const bounds = wordTextBounds(input.value, input.selectionStart, false)
+        return bounds ? input.value.slice(bounds[0], bounds[1]) : null
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return null
     return wordUnderCaretText(surface.snapshot())
 }

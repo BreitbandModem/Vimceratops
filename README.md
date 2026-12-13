@@ -147,8 +147,12 @@ no clipboard read. Password and payment fields are excluded by default.
 
 ## Development
 
-Build, test and release instructions live in [DEVELOPMENT.md](DEVELOPMENT.md).  
-Open work is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).  
+Build, test and release instructions live in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+Open work is tracked in [docs/ROADMAP.md](docs/ROADMAP.md); the ordered
+engineering plan is in
+[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+
 The release checklist is in [docs/RELEASING.md](docs/RELEASING.md).
 
 For a quick temporary install:

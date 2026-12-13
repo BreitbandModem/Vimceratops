@@ -2,9 +2,10 @@
  * moves that keep the browser's own rich-text caret, plus the block-model
  * motions shared with visual mode. Re-exported by `editor.ts`. */
 
-import { applyToElem, isTextInput } from "../editor_utils"
+import { isTextInput } from "../editor_utils"
 import { EditingSurface, Snapshot } from "./surface/contract"
-import { surfaceFor } from "./surface/resolver"
+import { sessionFor } from "./editor_session"
+import { keyOnlyInput } from "./native_lane"
 import { inputCaret } from "./caret"
 import { lineBounds, motionTarget, vimMotions, vimWordTarget } from "./text"
 import {
@@ -12,17 +13,18 @@ import {
     blockMotionTarget,
     blockPointToDom,
     blockWordStartTarget,
-    dispatchSyntheticKey,
     setBlockCaret,
-} from "./dom"
+} from "./dom/model"
+import {
+    dispatchSyntheticKey,
+} from "./dom/keys"
 import {
     dispatchPreferredSiteKey,
     dispatchSiteBoundaryKey,
-    semanticKeyForMotion,
     setSiteCaret,
-    siteKeyOnly,
     siteMotionTarget,
-} from "./sites"
+} from "./sites/policies"
+import { semanticKeyForMotion } from "./sites/keys"
 import { revealCaret } from "./reveal"
 
 /** Move a mirror input's real caret to a text-model offset. Ace keeps its
@@ -142,17 +144,16 @@ export function vim_motion(e: HTMLElement, motion?: string): boolean {
     // selection. Move their real caret by arrows while the target is on the
     // mirrored line; otherwise let the router send the page's own key. An
     // Ace model surface takes precedence and answers from the real document.
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            const caret = inputCaret(input)
-            const target = motionTarget(input.value, caret, motion)
-            if (target === null || target === caret) return false
-            return moveMirrorTo(e, input, target)
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        const target = motionTarget(input.value, caret, motion)
+        if (target === null || target === caret) return false
+        return moveMirrorTo(e, input, target)
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const snap = surface.snapshot()
     const target = motionOffset(snap, motion)
@@ -174,17 +175,16 @@ function moveWordStart(e: HTMLElement, direction: "forward" | "backward"): boole
         revealCaret(e)
         return true
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            const caret = inputCaret(input)
-            const target = vimWordTarget(input.value, caret, direction)
-            if (target === caret) return false
-            return moveMirrorTo(e, input, target)
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        const target = vimWordTarget(input.value, caret, direction)
+        if (target === caret) return false
+        return moveMirrorTo(e, input, target)
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const snap = surface.snapshot()
     const target = wordStartOffset(snap, direction)
@@ -229,7 +229,7 @@ function moveBlockChar(
         ? Math.min(lineEnd, model.textOffset + 1)
         : Math.max(lineStart, model.textOffset - 1)
     if (target === model.textOffset) return false
-    const [node, offset] = blockPointToDom(model.block, target)
+    const [node] = blockPointToDom(model.block, target)
     if (!node || !e.contains(node)) return false
     setBlockCaret(e, { block: model.block, offset: target })
     revealCaret(e)
@@ -245,22 +245,21 @@ function moveCaret(
     plain: (surface: EditingSurface) => boolean,
 ): boolean {
     if (!e?.isContentEditable) {
-        const surface = surfaceFor(e)
-        if (siteKeyOnly(e) && !surface) {
-            return applyToElem(e, input => {
-                if (!isTextInput(input))
-                    return false
-                if (input.selectionStart === null || input.selectionEnd === null) return false
-                // The mirrored value cannot represent a line move, so let
-                // the page's own ArrowDown/ArrowUp keep the column.
-                if (granularity === "line")
-                    return dispatchSyntheticKey(e,
-                        direction === "forward" ? "ArrowDown" : "ArrowUp")
-                return moveMirrorTo(e, input,
-                    Math.max(0, Math.min(input.value.length,
-                        inputCaret(input) + (direction === "forward" ? 1 : -1))))
-            })
-        }
+        const native = keyOnlyInput(e, input => {
+            if (!isTextInput(input))
+                return false
+            if (input.selectionStart === null || input.selectionEnd === null) return false
+            // The mirrored value cannot represent a line move, so let
+            // the page's own ArrowDown/ArrowUp keep the column.
+            if (granularity === "line")
+                return dispatchSyntheticKey(e,
+                    direction === "forward" ? "ArrowDown" : "ArrowUp")
+            return moveMirrorTo(e, input,
+                Math.max(0, Math.min(input.value.length,
+                    inputCaret(input) + (direction === "forward" ? 1 : -1))))
+        })
+        if (native.handled) return native.value
+        const surface = sessionFor(e).surface
         if (!surface) return false
         return plain(surface)
     }

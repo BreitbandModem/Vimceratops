@@ -6,10 +6,10 @@
  */
 import {
     DomSurface,
-    DomSurfaceProbe,
     domDriver,
     domSurfaceFor,
 } from "../src/vim/surface/drivers/dom"
+import { DomSurfaceProbe } from "../src/vim/surface/testing/driver_probes"
 import { Offset } from "../src/vim/surface/contract"
 import { editorBlocks, editorText, globalOffset, globalPointToDom } from "../src/vim/dom"
 import { siteSettleMs } from "../src/vim/sites"
@@ -170,7 +170,7 @@ function makeDom(): SurfaceFixture {
 runSurfaceConformance("DomSurface", () => makeDom())
 // The driver declares `history: "none"`: undo/redo are the browser's stack
 // behind a terminal passthrough, and apply keeps no ledger to group, so the
-// harness's undo-ledger group does not apply to this driver.
+// harness's undo-history group does not apply to this driver.
 runWriteConformance("DomSurface", () => makeDom(), { history: false })
 
 describe("DomSurface specifics", () => {

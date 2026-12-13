@@ -24,7 +24,6 @@ import {
     ApplyFailureReason,
     ApplyResult,
     EditingSurface,
-    KeySpec,
     Offset,
 } from "../src/vim/surface/contract"
 
@@ -39,8 +38,6 @@ export interface SurfaceProbe {
     /** Replace the whole text without an EditPlan, simulating a page
      * mutation; bumps the version and invalidates outstanding snapshots. */
     externalMutate(text: string): void
-    /** KeySpecs passed to nativeKey(), in call order. */
-    nativeKeys(): KeySpec[]
     /** Whether focus() has been called on the surface. */
     focused(): boolean
     /** Offsets passed to reveal(), in call order. */
@@ -379,7 +376,7 @@ export function runSurfaceConformance(
 /** The write half of the conformance suite. Seeding goes through the
  * fixture's direct seed when it has one (the DOM substrate's multi-block
  * form), otherwise through `apply`, because a driver in this tier must have
- * an honest write channel. `options.history: false` skips the undo-ledger
+ * an honest write channel. `options.history: false` skips the undo-history
  * group for a driver that delegates history to the page (`history: "none"`). */
 export function runWriteConformance(
     displayName: string,

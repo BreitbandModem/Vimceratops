@@ -14,7 +14,7 @@ import * as put from "./put"
 import * as search from "./search"
 import * as visual from "./visual"
 import * as yank from "./yank"
-import { SemanticKey, semanticKeyForMotion } from "./sites"
+import { SemanticKey, semanticKeyForMotion } from "./sites/keys"
 
 /** How the Vim command proxy treats one command. */
 export interface CommandMeta {

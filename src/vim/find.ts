@@ -1,17 +1,18 @@
 /** Vim's one-character motions and replacements: f/t/F/T, ; and ,, r,
  * and the dfx/ctx operator forms via the editorchar capture mode. */
 
-import { applyToElem, isTextInput } from "../editor_utils"
+import { isTextInput } from "../editor_utils"
 import { Snapshot } from "./surface/contract"
-import { surfaceFor } from "./surface/resolver"
+import { sessionFor } from "./editor_session"
+import { keyOnlyInput } from "./native_lane"
 import { inputCaret } from "./caret"
 import { vimFindTarget } from "./text"
 import {
     blockCaret,
     blockPointToDom,
     setBlockCaret,
-} from "./dom"
-import { siteKeyOnly, siteReplaceText } from "./sites"
+} from "./dom/model"
+import { siteReplaceText } from "./sites/policies"
 import { moveMirrorTo } from "./motion"
 import {
     applyOperatorSelection,
@@ -33,8 +34,7 @@ function armChar(e: HTMLElement, kind: "f" | "t" | "F" | "T" | "r"): boolean {
     if (e.isContentEditable) {
         const selection = e.ownerDocument.getSelection()
         if (!selection?.focusNode || !e.contains(selection.focusNode)) return false
-    } else if (!applyToElem(e, input =>
-        isTextInput(input))) {
+    } else if (!isTextInput(e)) {
         return false
     }
     pendingCharKind = kind
@@ -120,7 +120,7 @@ export function vim_char_apply(
             // back through the surface's `setCaretInBlock`, so it never pays a
             // whole-editor pass. The operator range below stays on its native
             // BlockPoint channel by the M3b decision.
-            const surface = surfaceFor(e)
+            const surface = sessionFor(e).surface
             if (!surface) return abort()
             const block = surface.snapshot().caretBlock
             const target = move(block.text, block.caret, false)
@@ -144,22 +144,21 @@ export function vim_char_apply(
         return applyOperatorSelection(e, operator, () =>
             setBlockCaret(e, { block: model.block, offset: model.textOffset }))
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null) return false
-            const caret = inputCaret(input)
-            const target = move(input.value, caret, false)
-            if (target === null) return abort()
-            if (!operator) return moveMirrorTo(e, input, target)
-            const range = findOperatorRange(caret, target, kind4)
-            if (!range) return abort()
-            input.setSelectionRange(range[0], range[1])
-            return applyOperatorSelection(e, operator, () =>
-                input.setSelectionRange(caret, caret))
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null) return false
+        const caret = inputCaret(input)
+        const target = move(input.value, caret, false)
+        if (target === null) return abort()
+        if (!operator) return moveMirrorTo(e, input, target)
+        const range = findOperatorRange(caret, target, kind4)
+        if (!range) return abort()
+        input.setSelectionRange(range[0], range[1])
+        return applyOperatorSelection(e, operator, () =>
+            input.setSelectionRange(caret, caret))
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const snap = surface.snapshot()
     const caret = snap.selection.head
@@ -216,17 +215,16 @@ function findRepeat(e: HTMLElement, reverse: boolean): boolean {
         revealCaret(e)
         return true
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null) return false
-            const caret = inputCaret(input)
-            const target = vimFindTarget(input.value, caret, find.char, kind, true)
-            if (target === null) return false
-            return moveMirrorTo(e, input, target)
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null) return false
+        const caret = inputCaret(input)
+        const target = vimFindTarget(input.value, caret, find.char, kind, true)
+        if (target === null) return false
+        return moveMirrorTo(e, input, target)
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const target = findOffset(surface.snapshot(), find.char, kind, true)
     if (target === null) return false
@@ -273,17 +271,16 @@ function replaceChar(
         if (site !== null) return site
         return e.ownerDocument.execCommand("insertText", false, char)
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null) return false
-            const caret = inputCaret(input)
-            if (caret >= input.value.length || input.value[caret] === "\n") return false
-            input.setSelectionRange(caret, caret + 1)
-            return input.ownerDocument.execCommand("insertText", false, char)
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null) return false
+        const caret = inputCaret(input)
+        if (caret >= input.value.length || input.value[caret] === "\n") return false
+        input.setSelectionRange(caret, caret + 1)
+        return input.ownerDocument.execCommand("insertText", false, char)
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const plan = replaceCharPlan(surface.snapshot(), char)
     if (!plan) return false

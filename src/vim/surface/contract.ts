@@ -21,7 +21,11 @@ export interface EditingSurface {
     snapshot(): Snapshot
 
     /** One engine edit, applied through the profile's best channel,
-     * undo-grouped, with the selection from plan.select. */
+     * undo-grouped, with the selection from plan.select.
+     *
+     * `expect` is the future stale guard for a versioned model surface: no
+     * production command passes it today, because flat/DOM are always fresh
+     * and Ace re-reads per snapshot. Drivers still implement the check. */
     apply(plan: EditPlan, expect?: number): ApplyResult
 
     setSelection(anchor: Offset, head?: Offset): boolean
@@ -38,10 +42,11 @@ export interface EditingSurface {
     reveal(offset: Offset): void
     undo(): boolean
     redo(): boolean
-    /** One undo unit across several applies (3p; dot-repeat later). */
+    /** One undo unit across several applies (3p; dot-repeat later).
+     * Drivers that delegate undo to the browser implement this as a
+     * pass-through; FakeSurface models real grouping for the future. No
+     * production command calls it yet. */
     transaction<T>(label: string, fn: () => T): T
-    /** Native-key escape hatch: the page's own handler must apply it. */
-    nativeKey?(spec: KeySpec): boolean
 }
 
 export interface Snapshot {
@@ -106,19 +111,6 @@ export type ApplyResult =
 /** The failure arm of ApplyResult, named for test probes and drivers. */
 export type ApplyFailureReason = "stale" | "unsupported" | "rejected"
 
-/** One native key to hand to the page's own handler. A deliberately small
- * subset of `dom.ts`'s `SyntheticKey`: only what a key recipe needs. */
-export interface KeySpec {
-    key: string
-    code?: string
-    keyCode?: number
-    ctrlKey?: boolean
-    altKey?: boolean
-    shiftKey?: boolean
-    metaKey?: boolean
-    keypress?: boolean
-}
-
 export interface SurfaceCapabilities {
     substrate: "flat" | "dom" | "model"
     /** Model drivers maintain a version from the editor's change signal;
@@ -136,6 +128,6 @@ export interface SurfaceCapabilities {
     units: boolean
     /** Soft-wrapped rendering; logical lines are still lines(). */
     wrapping: boolean
-    /** Where insert mode and nativeKey land. */
+    /** Where insert mode and native key dispatches land. */
     nativeInput: "element" | "hidden" | "none"
 }

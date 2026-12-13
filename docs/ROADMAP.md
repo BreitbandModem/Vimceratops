@@ -2,39 +2,59 @@
 
 Open work for Vimceratops, consolidated from the earlier planning documents.
 Those documents were removed once their completed phases had landed; the
-detailed history is available in git. See [DEVELOPMENT.md](../DEVELOPMENT.md)
-for the build and test workflow.
+detailed history is available in git. See
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the ordered engineering
+plan, [ARCHITECTURE.md](ARCHITECTURE.md) for the as-built runtime, and
+[DEVELOPMENT.md](../DEVELOPMENT.md) for the build and test workflow.
 
 ## Done — editing surface
 
-The surface migration (M0–M3d-i) is complete: every cascade-shaped channel
+The surface migration (M0–M4) is complete: every cascade-shaped channel
 on every substrate is surface-served, all of Ace runs on its model surface,
 and the DOM's unmigrated lanes are a recorded native-channel boundary, not
 pending work. M3d-ii is removed from the plan; revisit with a fresh design
 only if dot-repeat (or another feature) ever wants every edit to flow
 through `apply`. The design, decisions and boundary are in
-[docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
+[EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md).
 
 ## Done — continuous integration
 
-GitHub Actions is green: 317/317 e2e tests, 572 unit tests and `web-ext lint`
-on every push. Both preflights the first run was meant to watch were fine (the
-runner's Firefox is 161; Selenium Manager fetched the matching geckodriver).
-Getting there took a systemic test fix: under the four-core runner, three
-suites across two runs sent F8 before the content script had applied its test
-config, and the frame-reload test matched the outgoing document. Every F8 now
-waits for the guest's readiness signal, the reload test waits for a new
-document marker, and the e2e lane runs its matrix and worker lanes
-sequentially. The workflow is in `.github/workflows/ci.yml`; the known-flakes
-note is in [DEVELOPMENT.md](../DEVELOPMENT.md).
+GitHub Actions is green: the e2e lane’s 317 non-matrix tests plus 710
+generated matrix cases, 593 unit tests and `web-ext lint` on every push. Both
+preflights the first run was meant to watch were fine (the runner's Firefox is
+161; Selenium Manager fetched the matching geckodriver). Getting there took a
+systemic test fix: under the four-core runner, three suites across two runs
+sent F8 before the content script had applied its test config, and the
+frame-reload test matched the outgoing document. Every F8 now waits for the
+guest's readiness signal, the reload test waits for a new document marker, and
+the e2e lane runs its matrix and worker lanes sequentially. The workflow is in
+`.github/workflows/ci.yml`; the known-flakes note is in
+[DEVELOPMENT.md](../DEVELOPMENT.md).
 
-## Next up
+## Done — implementation hardening
 
-- **Vim feature parity.** The roadmap's feature list (`:` ex command line,
-  marks, macros, dot-repeat) now lands on the surface-clean engine;
-  dot-repeat in particular deserves a fresh design (see the M3d-ii removal
-  note in
-  [docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md)).
+The surface migration is complete, but the command-facing seam is not. The
+ordered workstreams, acceptance criteria and gates are in
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). WS1–WS6 have landed:
+commands resolve through the session, the key-only lane is centralized, the
+platform modules are split, surfaces are stateless, the router has typed
+outcomes plus an effect adapter, and the test/property backfill is in. The
+only deferred item is WS1 Slice C (explicit session arguments), kept out of
+the command registry to avoid churn.
+
+- **EditorSession.** Resolve the editor, surface and policy once per command;
+  stop re-resolving in every command body.
+- **Key-only lane.** Centralize the Docs native-key path so `siteKeyOnly` leaves
+  the command modules and the router.
+- **Module boundaries.** Split `dom.ts` and `visual.ts` and narrow the site
+  layer into `sites/policies.ts` + `sites/keys.ts`, so command modules stop
+  depending on whole platform modules.
+- **Contract lifecycle.** Decide per-element cache vs stateless surfaces, and
+  remove or implement the members with no production consumer.
+- **Router outcomes.** Type the command result and isolate clipboard/UI/test
+  effects ahead of `:` and macros.
+- **Tests.** Run command-level conformance over `FakeSurface` and add
+  offset-mapping property tests.
 
 ## Parked — Notion, may come back around
 
@@ -43,7 +63,7 @@ outcomes of this work and reserved slots for all of them (settle signal,
 `windowed` profiles, boundary-key channels, an async-capable contract), so
 the dependency runs one way: picking this back up gets easier after the
 surface lands — which it has. See decision D1 in
-[docs/EDITING_SURFACE_TARGET.md](docs/EDITING_SURFACE_TARGET.md).
+[EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md).
 
 - **Notion measurement gate.** Run the long-page protocol against a hostile
   Notion page (virtualised blocks, tables, code blocks, side peek) with real
@@ -70,6 +90,11 @@ See [e2e/sandboxes/README.md](../e2e/sandboxes/README.md) for the sandbox
 contract and how to add an editor.
 
 ## Feature parity
+
+The feature list below now lands on the surface-clean engine. Dot-repeat in
+particular deserves a fresh design against the current engine rather than a
+revival of the removed M3d-ii lane (see
+[EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md)).
 
 - `:` ex command line and a guest command registry.
 - Dot-repeat, macros (`q`/`@`), marks (`m` and `` ` ``) and `gv`.

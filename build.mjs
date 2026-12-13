@@ -34,8 +34,9 @@ for (const size of [16, 32, 48, 96, 128])
   )
 
 /** Replace the test harness with a no-op in production. Keeping the real
- * module out of the bundle also removes its browser.storage references; the
- * production manifest does not request the storage permission. */
+ * module out of the bundle also removes its test-storage references. The
+ * production manifest does request `storage` (for settings); the win is that
+ * the test-only keys and config plumbing never reach the shipped bundle. */
 const productionTesthook = {
   name: "production-testhook",
   setup(build) {

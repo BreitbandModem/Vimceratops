@@ -5,14 +5,18 @@
 import { applyToElem, isTextInput } from "../editor_utils"
 import type { Register } from "../state"
 import { Snapshot } from "./surface/contract"
-import { surfaceFor } from "./surface/resolver"
+import { sessionFor } from "./editor_session"
+import { keyOnlyInput } from "./native_lane"
 import {
     changeWordTarget,
     parenPair,
     quotePair,
     vimMotions,
 } from "./text"
-import { blockCaret, blockPointToDom } from "./dom"
+import {
+    blockCaret,
+    blockPointToDom,
+} from "./dom/model"
 import {
     keepChangeCaret,
     rangeStartPoint,
@@ -42,7 +46,6 @@ import {
 } from "./visual"
 import { change_line, delete_line } from "./edit"
 import { yankWholeLine } from "./yank"
-import { siteKeyOnly } from "./sites"
 
 /** Only one editor can be operator-pending at a time: the content
  * state's mode is global, so a single pending operator is enough. */
@@ -141,13 +144,13 @@ export function operator_start(
         if (!selection?.anchorNode || !e.contains(selection.anchorNode) || !selection.isCollapsed)
             return false
     } else {
-        const surface = surfaceFor(e)
-        if (siteKeyOnly(e) && !surface) {
-            if (!applyToElem(e, input =>
-                isTextInput(input) &&
-                input.selectionStart !== null && input.selectionStart === input.selectionEnd))
-                return false
+        const native = keyOnlyInput(e, input =>
+            isTextInput(input) &&
+            input.selectionStart !== null && input.selectionStart === input.selectionEnd)
+        if (native.handled) {
+            if (!native.value) return false
         } else {
+            const surface = sessionFor(e).surface
             if (!surface) return false
             const { anchor, head } = surface.snapshot().selection
             if (anchor !== head) return false
@@ -176,18 +179,17 @@ function selectChangeWord(e: HTMLElement): boolean {
         selection.setBaseAndExtent(model.focusNode, model.focusOffset, node, offset)
         return true
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null) return false
-            const start = input.selectionStart
-            const end = changeWordTarget(input.value, start)
-            if (end === start) return false
-            input.setSelectionRange(start, end)
-            return true
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null) return false
+        const start = input.selectionStart
+        const end = changeWordTarget(input.value, start)
+        if (end === start) return false
+        input.setSelectionRange(start, end)
+        return true
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const range = changeWordRange(surface.snapshot())
     return range ? surface.setSelection(range[0], range[1]) : false
@@ -301,7 +303,7 @@ export function operator_apply(
         return null
     }
     const selection = e.isContentEditable ? e.ownerDocument.getSelection() : null
-    const surface = selection ? null : surfaceFor(e)
+    const surface = selection ? null : sessionFor(e).surface
     const originalNode = selection?.anchorNode
     const originalOffset = selection?.anchorOffset
     const originalPosition = selection

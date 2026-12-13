@@ -77,13 +77,15 @@ import {
     EditorText,
     blockCaret,
     blockPointToDom,
-    deleteRichSelection,
-    dispatchSyntheticInsert,
     editorText,
     globalOffset,
     globalPointToDom,
-} from "../../dom"
-import { siteInsertText, siteSettleMs } from "../../sites"
+} from "../../dom/model"
+import {
+    deleteRichSelection,
+    dispatchSyntheticInsert,
+} from "../../dom/keys"
+import { siteInsertText, siteSettleMs } from "../../sites/policies"
 import { revealRange } from "../../reveal"
 import { lineSpans } from "../textspans"
 
@@ -108,8 +110,8 @@ const domCapabilities: SurfaceCapabilities = {
     // `apply` now writes through the page's native editing commands, but the
     // browser still owns the undo stack: the driver keeps no ledger and
     // `undo`/`redo` remain the terminal passthrough. So no execCommand
-    // *history* channel is declared (flat owns one because it records and
-    // replays a ledger).
+    // *history* channel is declared (flat owns one because it edits through
+    // execCommand and replays the browser's history).
     history: "none",
     selectionDirection: true,
     units: true,
@@ -685,73 +687,4 @@ export function domSurfaceFor(
     }
     if (!model) return null
     return new DomSurface(elem, model)
-}
-
-/** Test-only instrumentation for DomSurface, shaped like the other probes.
- * The driver owns no undo ledger, so `undoSteps` stays zero; apply labels are
- * recorded for the write conformance's label check. */
-export class DomSurfaceProbe {
-    constructor(private readonly surface: DomSurface) {}
-
-    version(): number {
-        return this.state().versionValue
-    }
-
-    undoSteps(): number {
-        return 0
-    }
-
-    /** Replace the editable content directly, as a page mutation would, and
-     * leave the caret at the new content's start. Snapshots taken earlier
-     * keep their captured text and caret. */
-    externalMutate(text: string): void {
-        const state = this.state()
-        const doc = state.element.ownerDocument
-        const block = doc.createElement("p")
-        block.textContent = text
-        state.element.replaceChildren(block)
-        state.versionValue++
-        const range = doc.createRange()
-        range.setStart(block, 0)
-        range.collapse(true)
-        const selection = doc.getSelection()
-        if (!selection) return
-        selection.removeAllRanges()
-        selection.addRange(range)
-    }
-
-    nativeKeys(): { key: string }[] {
-        return []
-    }
-
-    focused(): boolean {
-        return this.state().focusedValue
-    }
-
-    reveals(): Offset[] {
-        return [...this.state().revealLog]
-    }
-
-    applyLabels(): string[] {
-        return [...this.state().applyLabelLog]
-    }
-
-    computeCounts(): ComputeCounts {
-        return { ...this.state().computeCounts }
-    }
-
-    private state(): DomSurfaceState {
-        return this.surface as unknown as DomSurfaceState
-    }
-}
-
-/** The private shape DomSurfaceProbe reads. Kept next to the probe so the
- * surface itself exposes no test hooks on its public type. */
-interface DomSurfaceState {
-    element: HTMLElement
-    versionValue: number
-    focusedValue: boolean
-    revealLog: Offset[]
-    applyLabelLog: string[]
-    computeCounts: ComputeCounts
 }

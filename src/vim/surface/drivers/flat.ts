@@ -30,7 +30,6 @@ import {
     BlockView,
     EditPlan,
     EditingSurface,
-    KeySpec,
     LineSpan,
     Offset,
     Snapshot,
@@ -38,23 +37,15 @@ import {
     UnitSpan,
 } from "../contract"
 import { blockAt, lineSpans } from "../textspans"
-import { siteKeyOnly } from "../../sites"
+import { siteKeyOnly } from "../../sites/policies"
 
 interface Selection {
     anchor: Offset
     head: Offset
 }
 
-/** One driver-side undo unit. `applies` is the number of native execCommand
- * edits the unit spans (more than one inside a transaction). `before`/`after`
- * are the selections the engine saw around the unit: browser undo selection
- * shaping is not observable from here, so the ledger carries them. */
-interface LedgerUnit {
-    label: string
-    applies: number
-    before: Selection
-    after: Selection
-}
+/** One driver-side undo unit is deliberately absent: the browser owns the
+ * flat undo stack and the engine resolves a fresh surface per dispatch. */
 
 const flatCapabilities: SurfaceCapabilities = {
     substrate: "flat",
@@ -155,14 +146,6 @@ export class FlatSurface implements EditingSurface {
 
     private readonly element: HTMLInputElement | HTMLTextAreaElement
     private versionValue = 0
-    private readonly ledger: LedgerUnit[] = []
-    private redoLedger: LedgerUnit[] = []
-    private transactionDepth = 0
-    private transactionLabel: string | null = null
-    private transactionApplies = 0
-    private transactionBefore: Selection | null = null
-    private transactionAfter: Selection | null = null
-    private readonly nativeKeyLog: KeySpec[] = []
     private focusedValue = false
     private readonly revealLog: Offset[] = []
     private readonly applyLabelLog: string[] = []
@@ -224,7 +207,6 @@ export class FlatSurface implements EditingSurface {
         }
 
         const doc = this.element.ownerDocument
-        const before = this.readSelection()
         applyToElem(this.element, (input: HTMLInputElement | HTMLTextAreaElement) => {
             input.setSelectionRange(plan.from, plan.to)
             let executed = false
@@ -247,19 +229,7 @@ export class FlatSurface implements EditingSurface {
         this.versionValue++
         this.setSelection(select.anchor, head)
 
-        const label =
-            this.transactionDepth > 0
-                ? this.transactionLabel ?? ""
-                : plan.label ?? ""
-        const after = { anchor: select.anchor, head }
-        this.applyLabelLog.push(label)
-        if (this.transactionDepth > 0) {
-            this.transactionApplies++
-            this.transactionAfter = after
-        } else {
-            this.ledger.push({ label, applies: 1, before, after })
-            this.redoLedger = []
-        }
+        this.applyLabelLog.push(plan.label ?? "")
 
         return { applied: true, version: this.versionValue }
     }
@@ -316,94 +286,29 @@ export class FlatSurface implements EditingSurface {
         }
     }
 
+    /** The browser owns the flat undo stack. No per-surface ledger exists:
+     * the engine resolves a fresh surface per dispatch, so the terminal
+     * command is both the channel and the grouping the browser recorded. */
     undo(): boolean {
-        const unit = this.ledger.pop()
-        if (!unit) return this.replayTerminal("undo")
-        if (!this.replay("undo", unit.applies)) {
-            this.ledger.push(unit)
-            return false
-        }
-        this.versionValue++
-        this.setSelection(unit.before.anchor, unit.before.head)
-        this.redoLedger.push(unit)
-        return true
+        return this.replayTerminal("undo")
     }
 
     redo(): boolean {
-        const unit = this.redoLedger.pop()
-        if (!unit) return this.replayTerminal("redo")
-        if (!this.replay("redo", unit.applies)) {
-            this.redoLedger.push(unit)
-            return false
-        }
-        this.versionValue++
-        this.setSelection(unit.after.anchor, unit.after.head)
-        this.ledger.push(unit)
-        return true
+        return this.replayTerminal("redo")
     }
 
-    /** The browser owns the flat undo stack across commands, and the engine
-     * resolves a fresh surface per command. With no ledger unit for this
-     * instance, the terminal command itself is both the channel and the
-     * grouping the browser already recorded. */
     private replayTerminal(command: "undo" | "redo"): boolean {
         const done = this.replay(command, 1)
         if (done) this.versionValue++
         return done
     }
 
-    /** No extra native call: the browser already gives each execCommand edit
-     * one undo unit. The ledger records how many units a transaction spans so
-     * undo()/redo() replay the whole group; real undo shaping is asserted in
-     * the e2e suite, not here. */
-    transaction<T>(label: string, fn: () => T): T {
-        const outermost = this.transactionDepth === 0
-        if (outermost) {
-            this.transactionLabel = label
-            this.transactionApplies = 0
-            this.transactionBefore = this.readSelection()
-            this.transactionAfter = null
-        }
-        this.transactionDepth++
-        try {
-            return fn()
-        } finally {
-            this.transactionDepth--
-            if (outermost) {
-                if (this.transactionApplies > 0) {
-                    const before = this.transactionBefore ?? { anchor: 0, head: 0 }
-                    const after = this.transactionAfter ?? before
-                    this.ledger.push({
-                        label,
-                        applies: this.transactionApplies,
-                        before,
-                        after,
-                    })
-                    this.redoLedger = []
-                }
-                this.transactionLabel = null
-                this.transactionApplies = 0
-                this.transactionBefore = null
-                this.transactionAfter = null
-            }
-        }
-    }
-
-    nativeKey(spec: KeySpec): boolean {
-        this.nativeKeyLog.push({ ...spec })
-        return true
-    }
-
-    private readSelection(): Selection {
-        let selection: Selection = { anchor: 0, head: 0 }
-        applyToElem(this.element, (input: HTMLInputElement | HTMLTextAreaElement) => {
-            const start = input.selectionStart ?? 0
-            const end = input.selectionEnd ?? 0
-            selection = input.selectionDirection === "backward"
-                ? { anchor: end, head: start }
-                : { anchor: start, head: end }
-        })
-        return selection
+    /** Pass-through: the browser already gives each execCommand edit one
+     * undo unit. Real multi-apply grouping is modelled by `FakeSurface` and
+     * would need a cached surface (or a native transaction channel) before
+     * the engine can rely on it. No production command calls this today. */
+    transaction<T>(_label: string, fn: () => T): T {
+        return fn()
     }
 
     private replay(command: "undo" | "redo", times: number): boolean {
@@ -421,66 +326,4 @@ export class FlatSurface implements EditingSurface {
         }
         return ok
     }
-}
-
-/** Test-only instrumentation for FlatSurface, shaped like FakeSurfaceProbe.
- * Failure injection and async settle are deliberately absent: this driver
- * cannot honestly simulate them. */
-export class FlatSurfaceProbe {
-    constructor(private readonly surface: FlatSurface) {}
-
-    version(): number {
-        return this.state().versionValue
-    }
-
-    undoSteps(): number {
-        return this.state().ledger.length
-    }
-
-    /** Replace the value without an EditPlan, as a page mutation would. The
-     * version bumps, invalidating outstanding snapshots. */
-    externalMutate(text: string): void {
-        const state = this.state()
-        state.element.value = text
-        state.versionValue++
-    }
-
-    nativeKeys(): KeySpec[] {
-        return this.state().nativeKeyLog.map((spec) => ({ ...spec }))
-    }
-
-    focused(): boolean {
-        return this.state().focusedValue
-    }
-
-    reveals(): Offset[] {
-        return [...this.state().revealLog]
-    }
-
-    applyLabels(): string[] {
-        return [...this.state().applyLabelLog]
-    }
-
-    computeCounts(): ComputeCounts {
-        return { ...this.state().computeCounts }
-    }
-
-    private state(): FlatSurfaceState {
-        return this.surface as unknown as FlatSurfaceState
-    }
-}
-
-/** The private shape FlatSurfaceProbe reads. Kept next to the probe so the
- * surface itself exposes no test hooks on its public type. */
-interface FlatSurfaceState {
-    element: HTMLInputElement | HTMLTextAreaElement
-    versionValue: number
-    ledger: LedgerUnit[]
-    transactionLabel: string | null
-    transactionApplies: number
-    nativeKeyLog: KeySpec[]
-    focusedValue: boolean
-    revealLog: Offset[]
-    applyLabelLog: string[]
-    computeCounts: ComputeCounts
 }

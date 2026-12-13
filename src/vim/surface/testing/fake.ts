@@ -15,7 +15,6 @@ import {
     BlockView,
     EditPlan,
     EditingSurface,
-    KeySpec,
     LineSpan,
     Offset,
     Snapshot,
@@ -146,7 +145,6 @@ export class FakeSurface implements EditingSurface {
     private transactionDepth = 0
     private transactionStart: EditorState | null = null
     private transactionLabel: string | null = null
-    private readonly nativeKeyLog: KeySpec[] = []
     private focusedValue = false
     private readonly revealLog: Offset[] = []
     private readonly applyLabelLog: string[] = []
@@ -325,11 +323,6 @@ export class FakeSurface implements EditingSurface {
         }
     }
 
-    nativeKey(spec: KeySpec): boolean {
-        this.nativeKeyLog.push({ ...spec })
-        return true
-    }
-
     private captureState(): EditorState {
         return {
             text: this.textValue,
@@ -387,10 +380,6 @@ export class FakeSurfaceProbe {
         }
     }
 
-    nativeKeys(): KeySpec[] {
-        return this.state().nativeKeyLog.map((spec) => ({ ...spec }))
-    }
-
     focused(): boolean {
         return this.state().focusedValue
     }
@@ -421,7 +410,6 @@ interface FakeSurfaceState {
     pendingFailure: ApplyFailureReason | null
     textValue: string
     selectionValue: FakeSelection
-    nativeKeyLog: KeySpec[]
     focusedValue: boolean
     revealLog: Offset[]
     applyLabelLog: string[]

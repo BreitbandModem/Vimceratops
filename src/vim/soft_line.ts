@@ -12,14 +12,17 @@ import {
     blockIsEmpty,
     blockLines,
     caretBlock,
-    deleteRichSelection,
-    dispatchSyntheticKey,
     lineBreakBounds,
     lineCaretAt,
     lineContentStart,
     previousLineBlock,
-} from "./dom"
-import { openLineNewlineFor, siteKeyOnly, siteLineBlocks, siteSettleMs } from "./sites"
+} from "./dom/model"
+import {
+    deleteRichSelection,
+    dispatchSyntheticKey,
+} from "./dom/keys"
+import { openLineNewlineFor, siteLineBlocks, siteSettleMs } from "./sites/policies"
+import { sessionFor } from "./editor_session"
 import { waitForEdit } from "./put"
 
 function pageTurn(): Promise<void> {
@@ -60,7 +63,7 @@ function softLineAtCaret(e: HTMLElement): SoftLineTarget | null {
 /** True when Enter at the caret should commit the empty soft line to a block
  * boundary. Only soft open-line mode treats a soft line as provisional. */
 export function canPromoteSoftLine(e: HTMLElement): boolean {
-    if (!e || !e.isContentEditable || siteKeyOnly(e)) return false
+    if (!e || !e.isContentEditable || sessionFor(e).keyOnly) return false
     if (openLineNewlineFor(e) !== "soft") return false
     return softLineAtCaret(e) !== null
 }
@@ -120,7 +123,7 @@ function caretToBlockAbove(e: HTMLElement): boolean {
  * makes soft `o`/`O` usable inside lists, where Enter would otherwise leave
  * the hard break behind as an empty line. */
 export async function promoteSoftLine(e: HTMLElement): Promise<boolean> {
-    if (!e || !e.isContentEditable || siteKeyOnly(e)) return false
+    if (!e || !e.isContentEditable || sessionFor(e).keyOnly) return false
     if (openLineNewlineFor(e) !== "soft") return false
     const target = softLineAtCaret(e)
     if (!target) return false

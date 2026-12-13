@@ -1,10 +1,11 @@
 /** Delete and change commands for the opt-in Vim editor layer.
  * Re-exported by `editor.ts`. */
 
-import { applyToElem, isTextInput, isTextArea } from "../editor_utils"
+import { isTextInput, isTextArea } from "../editor_utils"
 import type { Register } from "../state"
 import { ApplyResult, Snapshot } from "./surface/contract"
-import { surfaceFor } from "./surface/resolver"
+import { sessionFor } from "./editor_session"
+import { keyOnlyInput } from "./native_lane"
 import { inputCaret } from "./caret"
 import { lineBounds } from "./text"
 import {
@@ -12,8 +13,6 @@ import {
     blockIsEmpty,
     caretLine,
     clearEmptyInlineMarks,
-    deleteRichSelection,
-    deletionOutcome,
     editorBlocks,
     firstEditorBlock,
     lastEditorBlock,
@@ -21,8 +20,12 @@ import {
     lineContentStart,
     lineUnitFor,
     unitContentEnd,
-} from "./dom"
-import { siteDeleteLine, siteKeyOnly } from "./sites"
+} from "./dom/model"
+import {
+    deleteRichSelection,
+    deletionOutcome,
+} from "./dom/keys"
+import { siteDeleteLine } from "./sites/policies"
 
 /** Turn a driver result into the lane's register shape: a synchronous
  * register when the cascade was synchronous, the settled promise chained to
@@ -90,7 +93,7 @@ export function delete_under_caret(
         // gives the register and the range, mapped to whole-editor offsets.
         // The block model already declines a caret at the line end (including
         // an editor placeholder line), so no selection-shape guard is needed.
-        const surface = surfaceFor(e)
+        const surface = sessionFor(e).surface
         if (!surface) return false
         const block = surface.snapshot().caretBlock
         const [, lineEnd] = lineBounds(block.text, block.caret)
@@ -107,21 +110,20 @@ export function delete_under_caret(
         })
         return applyRegister(result, text, false)
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            const caret = inputCaret(input)
-            const [, lineEnd] = lineBounds(input.value, caret)
-            if (caret >= lineEnd) return false
-            const end = Math.min(caret + repeat, lineEnd)
-            const text = input.value.slice(caret, end)
-            input.setSelectionRange(caret, end)
-            const deleted = input.ownerDocument.execCommand("insertText", false, "")
-            return deleted ? { text, linewise: false } : false
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        const [, lineEnd] = lineBounds(input.value, caret)
+        if (caret >= lineEnd) return false
+        const end = Math.min(caret + repeat, lineEnd)
+        const text = input.value.slice(caret, end)
+        input.setSelectionRange(caret, end)
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: false } : false
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const snap = surface.snapshot()
     const caret = snap.selection.head
@@ -142,7 +144,7 @@ export function delete_under_caret(
 export function delete_to_line_end(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
-        const surface = surfaceFor(e)
+        const surface = sessionFor(e).surface
         if (!surface) return false
         const block = surface.snapshot().caretBlock
         const [, lineEnd] = lineBounds(block.text, block.caret)
@@ -158,20 +160,19 @@ export function delete_to_line_end(e: HTMLElement): Register | false | Promise<R
         })
         return applyRegister(result, text, false)
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextInput(input)) return false
-            if (input.selectionStart === null || input.selectionEnd === null) return false
-            const caret = inputCaret(input)
-            const [, lineEnd] = lineBounds(input.value, caret)
-            if (caret >= lineEnd) return false
-            const text = input.value.slice(caret, lineEnd)
-            input.setSelectionRange(caret, lineEnd)
-            const deleted = input.ownerDocument.execCommand("insertText", false, "")
-            return deleted ? { text, linewise: false } : false
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextInput(input)) return false
+        if (input.selectionStart === null || input.selectionEnd === null) return false
+        const caret = inputCaret(input)
+        const [, lineEnd] = lineBounds(input.value, caret)
+        if (caret >= lineEnd) return false
+        const text = input.value.slice(caret, lineEnd)
+        input.setSelectionRange(caret, lineEnd)
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: false } : false
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     const snap = surface.snapshot()
     const caret = snap.selection.head
@@ -191,7 +192,7 @@ export function delete_to_line_end(e: HTMLElement): Register | false | Promise<R
 export function delete_line(e: HTMLElement): Register | false | Promise<Register | false> {
     if (!e) return false
     if (e.isContentEditable) {
-        const surface = surfaceFor(e)
+        const surface = sessionFor(e).surface
         if (!surface) return false
         const caretBlock = surface.snapshot().caretBlock
         const caret = caretBlock.caret
@@ -276,29 +277,28 @@ export function delete_line(e: HTMLElement): Register | false | Promise<Register
             return true
         }))
     }
-    const surface = surfaceFor(e)
-    if (siteKeyOnly(e) && !surface) {
-        return applyToElem(e, input => {
-            if (!isTextArea(input) || input.selectionStart === null) return false
-            const caret = inputCaret(input)
-            const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
-            let start = lineStart
-            const newline = input.value.indexOf("\n", caret)
-            const end = newline < 0 ? input.value.length : newline + 1
-            if (newline < 0 && start > 0) start -= 1
-            const text = input.value.slice(
-                lineStart, newline < 0 ? input.value.length : newline,
-            ) + "\n"
-            // A key-only mirror owns the whole document behind the textarea,
-            // so the windowed value cannot select a line boundary. Give the
-            // site its own line-delete key before the textarea edit.
-            const siteDeletion = siteDeleteLine(input)
-            if (siteDeletion !== null) return deletionOutcome(text, true, siteDeletion)
-            input.setSelectionRange(start, end)
-            const deleted = input.ownerDocument.execCommand("insertText", false, "")
-            return deleted ? { text, linewise: true } : false
-        })
-    }
+    const native = keyOnlyInput(e, input => {
+        if (!isTextArea(input) || input.selectionStart === null) return false
+        const caret = inputCaret(input)
+        const lineStart = input.value.lastIndexOf("\n", caret - 1) + 1
+        let start = lineStart
+        const newline = input.value.indexOf("\n", caret)
+        const end = newline < 0 ? input.value.length : newline + 1
+        if (newline < 0 && start > 0) start -= 1
+        const text = input.value.slice(
+            lineStart, newline < 0 ? input.value.length : newline,
+        ) + "\n"
+        // A key-only mirror owns the whole document behind the textarea,
+        // so the windowed value cannot select a line boundary. Give the
+        // site its own line-delete key before the textarea edit.
+        const siteDeletion = siteDeleteLine(input)
+        if (siteDeletion !== null) return deletionOutcome(text, true, siteDeletion)
+        input.setSelectionRange(start, end)
+        const deleted = input.ownerDocument.execCommand("insertText", false, "")
+        return deleted ? { text, linewise: true } : false
+    })
+    if (native.handled) return native.value
+    const surface = sessionFor(e).surface
     if (!surface) return false
     // An input has no logical lines; deleting one is a text edit, not dd.
     if (!isTextArea(e)) return false
@@ -319,25 +319,24 @@ export function delete_line(e: HTMLElement): Register | false | Promise<Register
 export function change_line(e: HTMLElement): Register | false {
     if (!e) return false
     if (!e.isContentEditable) {
-        const surface = surfaceFor(e)
-        if (siteKeyOnly(e) && !surface) {
-            return applyToElem(e, input => {
-                if (!isTextInput(input)) return false
-                if (input.selectionStart === null) return false
-                const caret = inputCaret(input)
-                const start = input.value.lastIndexOf("\n", caret - 1) + 1
-                const newline = input.value.indexOf("\n", caret)
-                const end = newline < 0 ? input.value.length : newline
-                const text = input.value.slice(start, end) + "\n"
-                if (start === end) {
-                    input.setSelectionRange(start, start)
-                    return { text, linewise: true }
-                }
-                input.setSelectionRange(start, end)
-                const changed = input.ownerDocument.execCommand("insertText", false, "")
-                return changed ? { text, linewise: true } : false
-            })
-        }
+        const native = keyOnlyInput(e, input => {
+            if (!isTextInput(input)) return false
+            if (input.selectionStart === null) return false
+            const caret = inputCaret(input)
+            const start = input.value.lastIndexOf("\n", caret - 1) + 1
+            const newline = input.value.indexOf("\n", caret)
+            const end = newline < 0 ? input.value.length : newline
+            const text = input.value.slice(start, end) + "\n"
+            if (start === end) {
+                input.setSelectionRange(start, start)
+                return { text, linewise: true }
+            }
+            input.setSelectionRange(start, end)
+            const changed = input.ownerDocument.execCommand("insertText", false, "")
+            return changed ? { text, linewise: true } : false
+        })
+        if (native.handled) return native.value
+        const surface = sessionFor(e).surface
         if (!surface) return false
         const range = lineChangeRange(surface.snapshot())
         if (range.from === range.to) {
@@ -376,7 +375,7 @@ export function change_line(e: HTMLElement): Register | false {
         // content only, keeping the block and the hard break that ends it).
         // `kind: "block"` keeps the direct native clear synchronous, because
         // insert mode starts on cc's result.
-        const surface = surfaceFor(e)
+        const surface = sessionFor(e).surface
         const snap = surface?.snapshot()
         if (surface && snap && snap.caretBlock.id === line.block) {
             const from = snap.caretBlock.from + line.start

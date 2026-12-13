@@ -3,9 +3,12 @@
 
 import { isTextInput } from "../editor_utils"
 import { state } from "../state"
-import { dispatchSyntheticKey, SyntheticKey } from "./dom"
-import { siteHistory } from "./sites"
-import { surfaceFor } from "./surface/resolver"
+import {
+    dispatchSyntheticKey,
+    SyntheticKey,
+} from "./dom/keys"
+import { siteHistory } from "./sites/policies"
+import { sessionFor } from "./editor_session"
 
 /** How long an undo/redo may take to publish its restored selection on a
  * page that owns its own history. A trusted key or click ends the wait
@@ -154,7 +157,7 @@ function historyCommand(
     // The surface owns the terminal channel: execCommand for a flat field,
     // the session's undo manager for a model editor. Key-only mirror pages
     // (Docs) returned from their site hook above and never reach this.
-    const surface = surfaceFor(e)
+    const surface = sessionFor(e).surface
     if (surface) {
         const changed = operation === "undo" ? surface.undo() : surface.redo()
         guardRestoredSelection(e)

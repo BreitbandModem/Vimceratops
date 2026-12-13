@@ -8,16 +8,13 @@ for contributors making design decisions; user-facing behaviour lives in
 [COMMANDS.md](../COMMANDS.md), and the optional host interface contract in
 [TRIDACTYL_INTERFACE.md](TRIDACTYL_INTERFACE.md).
 
-> **Snapshot note (2026-12-12):** this document describes the engine as it
-> stood before the editing-surface migration (M0–M4). The migration put an
-> `EditingSurface` contract between the engine and its substrates — all of
-> the flat and Ace-model channels now flow through it, the DOM's
-> contract-shaped lanes do, and the rest of the DOM is a recorded
-> native-channel boundary. The contract, the drivers, the recorded
-> decisions and the boundary are in
-> [EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md); read §4.5 there
-> alongside §4.5 here. A full refresh of this document is due at the next
-> documentation pass.
+Current as of 2026-12-13. This is the **as-built** architecture after the
+editing-surface migration (M0–M4): an `EditingSurface` contract sits between
+the engine and its substrates. The design record, migration history and the
+recorded native-channel boundary live in
+[EDITING_SURFACE_TARGET.md](EDITING_SURFACE_TARGET.md). The remaining
+implementation weaknesses and their ordered plan are in
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 Vocabulary used throughout, matching the code comments:
 
@@ -26,8 +23,11 @@ Vocabulary used throughout, matching the code comments:
 - **Host** — Tridactyl, when installed. It owns the page's normal mode; the
   guest "borrows" the keyboard while an editor is focused.
 - **Engine** — `src/vim/`, the extracted Vim command implementations.
-- **Integration layer** — the rest of `src/`, which finds editors, parses keys
-  and draws UI.
+- **Surface** — the `EditingSurface` contract in `src/vim/surface/` plus the
+  flat, DOM and Ace drivers. `surface/testing/fake.ts` is the in-memory driver
+  the unit tier uses as an executable spec.
+- **Integration layer** — the rest of `src/`, which finds editors, parses keys,
+  resolves surfaces, dispatches commands and draws UI.
 
 ## Contents
 
@@ -40,6 +40,7 @@ Vocabulary used throughout, matching the code comments:
   - [4.3 The key pipeline](#43-the-key-pipeline)
   - [4.4 Editor targeting](#44-editor-targeting)
   - [4.5 The engine](#45-the-engine)
+    - [The editing surface](#the-editing-surface)
   - [4.6 Site policies](#46-site-policies)
   - [4.7 UI layer](#47-ui-layer)
   - [4.8 The commandline prompt](#48-the-commandline-prompt)
@@ -57,7 +58,7 @@ Vocabulary used throughout, matching the code comments:
   - [7.6 What each tier is for](#76-what-each-tier-is-for)
 - [8. Repository map](#8-repository-map)
 - [9. Reference tables](#9-reference-tables)
-- [10. Observations for next steps](#10-observations-for-next-steps)
+- [10. Current state and next steps](#10-current-state-and-next-steps)
 
 ## 1. At a glance
 
@@ -67,12 +68,13 @@ Vocabulary used throughout, matching the code comments:
 | Manifest | MV2, Firefox desktop only, `strict_min_version` 142. Content script injected at `document_start`, `all_frames`, `match_about_blank`, `<all_urls>` |
 | Runtime surface | Content script in every frame plus an options page. **No background script in production.** |
 | Permissions | `clipboardWrite`, `storage` |
-| Source | TypeScript; ~11.7k lines in `src/` — ~6.8k engine (`src/vim/`), ~0.4k shared engine support (`router`, `state`, `selection`, `editor_utils`), ~4.5k integration | |
+| Source | TypeScript; ~15.2k lines in `src/` — ~10.1k engine including the ~2.2k editing-surface layer, ~5.0k integration |
+| Editing surface | One `EditingSurface` contract (`src/vim/surface/`) with flat, DOM and Ace drivers plus an in-memory fake; key-only Docs remains a native channel |
 | Bundler | esbuild → two IIFE bundles: `content.js`, `options.js` |
 | Command surface | 124 registered `vim.*` commands (`src/vim/commands.ts`), 42 with declarative `CommandMeta` |
 | Modes | `insert`, `normal`, `visual`, `visualline`, `operator`, `char` |
 | Settings | `browser.storage.local`, key `"settings"`; per-site rules; live update without reload |
-| Tests | Unit: jsdom, 25 files / ~365 tests. E2E: Selenium + headless Firefox, 59 suite files plus a 13-sandbox × 65-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
+| Tests | Unit: jsdom, 38 files / 593 tests. E2E: Selenium + headless Firefox, 59 suite files plus a 13-sandbox × 65-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
 | Lineage | Engine extracted from Tridactyl's `feature/vim-edit` branch; Docs key recipe adapted from Vim-For-Docs; both Apache-2.0 ([NOTICE.md](../NOTICE.md)) |
 | Distribution | AMO listing; reviewer source archive because esbuild bundles the extension |
 
@@ -90,7 +92,7 @@ flowchart LR
     subgraph FF["Firefox 142+ (MV2)"]
         subgraph PAGE["Any web page, any frame"]
             ED["input / textarea / contenteditable<br/>rich editors in iframes and shadow roots"]
-            CS["Vimceratops content script<br/>keys, motions, operators, badge"]
+            CS["Vimceratops content script<br/>keys, modes, operators,<br/>surface drivers, badge"]
         end
         OPT["options.html<br/>settings form + playground"]
         ST[("browser.storage.local<br/>key: settings")]
@@ -120,14 +122,14 @@ Two properties of this context shape everything else:
 
 ## 3. Design philosophy
 
-Five principles, visible as comments in the source and consistent throughout:
+Six principles, visible as comments in the source and consistent throughout:
 
 1. **Delegate, don't mutate.** The only write primitive for rich text is the
    DOM *selection*: commands select a range and then let the page apply the
    edit (synthetic key, `beforeinput`, `execCommand`, or a site hook). There is
    no engine-owned document model and no engine-owned undo stack.
 2. **Quarantine site knowledge.** All site-specific behaviour lives behind the
-   `SitePolicy` seam in `src/vim/sites.ts`. Commands and the router stay
+   `SitePolicy` seam in `src/vim/sites/policies.ts`. Commands and the router stay
    site-agnostic; they call `siteXxx()` null-or-result hooks.
 3. **Data-driven commands.** Command implementations return
    `boolean | Register | EditorOutcome`. Registers, counts and mode
@@ -140,6 +142,16 @@ Five principles, visible as comments in the source and consistent throughout:
 5. **Minimal, honest surface.** Two permissions, no network access, no
    background script, no clipboard read. Cross-frame channels are documented as
    forgeable by page scripts and carry no privileged data.
+6. **One editing-surface seam.** Commands consume snapshots and produce edit
+   plans; drivers own the substrate. Where a lane is genuinely page-native
+   (block-local motions, `selection.modify` visual moves, the visual edit
+   family, and key-only Docs), the boundary is recorded in
+   [EDITING_SURFACE_TARGET.md §5.1](EDITING_SURFACE_TARGET.md#the-native-channel-boundary-discovered-m3d-i-2026-12-12)
+   rather than hidden inside command code. **As-built adoption is partial**:
+   command modules still carry substrate and key-only branches for those
+   native lanes. Finishing the command-facing seam is the first workstream in
+   [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); new code should go
+   through the surface unless it is an explicit boundary entry.
 
 ## 4. Runtime architecture
 
@@ -288,6 +300,11 @@ Details worth knowing:
   check enters visual mode on the browser's native selection extension.
 - Alt/Meta chords are always left to the browser; counts start with `[1-9]`
   and cap at 1000.
+- Command dispatch returns a typed `CommandResult`; `repeatCommand` and
+  `applyCommandMeta` own count repetition and mode/register transitions.
+  Clipboard, badge rendering and test-hook writes go through the
+  `RouterEffects` adapter, so the dispatch pipeline is testable without the
+  browser APIs.
 
 ### 4.4 Editor targeting
 
@@ -318,26 +335,53 @@ handles them (`all_frames: true`).
 ### 4.5 The engine
 
 The engine (`src/vim/`, extracted from Tridactyl) is the largest part of the
-codebase. Its shape:
+codebase: 7,868 lines of commands and DOM algorithms plus a 2,245-line
+editing-surface layer. Its shape:
 
 | Module | Lines | Role |
 | --- | --- | --- |
-| `dom.ts` | 1472 | Block model for contenteditable; text↔DOM offset mapping; synthetic key/beforeinput dispatchers |
-| `visual.ts` | 1359 | Visual/visual-line selection engine, text objects, visual d/c/y/p |
+| `dom/model.ts` | 1049 | Block model, caret mapping and block-local motion targets |
 | `text.ts` | 563 | **Pure** string/offset Vim algorithms — no DOM at all |
-| `put.ts` | 369 | `o`/`O` open-line and `p`/`P` put |
-| `motion.ts` | 332 | Normal-mode caret motions |
-| `operator.ts` | 320 | Pending d/c/y operator state machine |
-| `edit.ts` | 271 | `x`, `D`, `dd`, `cc` |
-| `search.ts` | 263 | Literal `/` `?` `n` `N` `*` `#` search with wrapscan |
-| `find.ts` | 218 | `f`/`t`/`F`/`T`, `;`/`,`, `r` — the one-char capture family |
+| `sites/policies.ts` | 539 | Site policies: match predicates, unit walk, edit hooks, settle |
+| `visual/edits.ts` | 528 | Visual delete/yank/change/deselect/put and linewise variants |
+| `dom/keys.ts` | 524 | Synthetic key/beforeinput dispatch, settle signal, rich delete cascade |
+| `put.ts` | 485 | `o`/`O` open-line and `p`/`P` put |
+| `visual/objects.ts` | 468 | Code spans, paragraphs, words and quote/paren objects |
+| `edit.ts` | 409 | `x`, `D`, `dd`, `cc` |
+| `motion.ts` | 384 | Normal-mode caret motions |
+| `operator.ts` | 355 | Pending d/c/y operator state machine |
+| `search.ts` | 298 | Literal `/` `?` `n` `N` `*` `#` search with wrapscan |
+| `find.ts` | 296 | `f`/`t`/`F`/`T`, `;`/`,`, `r` — the one-char capture family |
+| `visual/line.ts` | 295 | Visual-line state, rendering and line motions |
 | `commands.ts` | 190 | The `vimCommands` registry + `CommandMeta` |
-| `soft_line.ts` | 174 | Promote an empty soft line to a block boundary |
-| `history.ts` | 166 | Native undo/redo + restored-selection guard |
+| `editor_session.ts` | 188 | Command-scoped surface/policy resolution |
+| `history.ts` | 179 | Native undo/redo + restored-selection guard |
+| `soft_line.ts` | 177 | Promote an empty soft line to a block boundary |
+| `visual.ts` | 171 | Visual motion orchestration + the public visual barrel |
 | `modes.ts` | 165 | Key policy + default visual/operator/char maps |
-| `indent.ts` | 125 | `>>`/`<<` and visual `>`/`<` |
+| `visual/selection.ts` | 133 | Pure snapshot/selection math for visual mode |
+| `indent.ts` | 127 | `>>`/`<<` and visual `>`/`<` |
 | `reveal.ts` | 98 | Keep the caret and matches scrolled into view |
-| Others (`caret`, `yank`, `sites`) | ~685 | Input caret helpers, `Y`, the site-policy seam |
+| `sites/keys.ts` | 82 | Neutral semantic-key vocabulary and generic key table |
+| `yank.ts` | 60 | `Y` register text |
+| `native_lane.ts` | 43 | Key-only mirror decision + `applyToElem` plumbing |
+| `visual/mirror.ts` | 27 | Key-only mirror selection extension |
+| `caret.ts` | 19 | Input caret helpers |
+| `dom.ts` | 14 | Compatibility barrel; source modules use the narrow files |
+
+The editing-surface layer under `src/vim/surface/` is separate from the engine
+commands and serves every substrate:
+
+| Module | Lines | Role |
+| --- | --- | --- |
+| `contract.ts` | 133 | `EditingSurface`, `Snapshot`, `EditPlan`, `ApplyResult`, `SurfaceCapabilities` |
+| `resolver.ts` | 60 | Driver ordering and fail-closed resolution |
+| `textspans.ts` | 38 | Shared block/line math for string-backed surfaces |
+| `drivers/flat.ts` | 329 | `input`/`textarea` value + selection; terminal execCommand history |
+| `drivers/dom.ts` | 690 | Contenteditable through the block model and the page-first write cascade |
+| `drivers/ace.ts` | 443 | Ace's session/selection through the page-realm bridge |
+| `testing/fake.ts` | 417 | In-memory surface and probe used as the executable spec |
+| `testing/driver_probes.ts` | 135 | Test-only probes for FlatSurface/DomSurface |
 
 #### Document model
 
@@ -349,7 +393,7 @@ There is no persistent abstract document. Two on-demand projections:
   `text.ts`, pure and DOM-free, and are applied via `setSelectionRange`.
   Non-text inputs (`email`, `number`) are temporarily retyped by
   `applyToElem` so the selection API works.
-- **Contenteditable**: the "block model" in `dom.ts`, rebuilt per command.
+- **Contenteditable**: the "block model" in `dom/model.ts`, rebuilt per command.
   `editorBlocks` finds leaf blocks (`p, h1..h6, div, li, pre, blockquote`),
   `buildBlockText` makes one TreeWalker pass per block producing text plus
   segments that map text offsets back to DOM nodes. Caret state is
@@ -441,7 +485,7 @@ flowchart TD
 
 Consequences: framework models stay authoritative, native undo gets one step
 per edit, and the guest never corrupts a page. The synthetic-key dispatcher
-lives in `dom.ts` and stays site-neutral; it runs in the **page realm** via
+lives in `dom/keys.ts` and stays site-neutral; it runs in the **page realm** via
 `wrappedJSObject`/`eval` so page handlers (`Notion`'s full-event-shape checks,
 Jira's ProseMirror keymap) accept the events.
 
@@ -480,22 +524,119 @@ Deletes and changes fill it without touching the system clipboard; explicit
 yanks also copy to the clipboard. `p`/`P` paste the register; named registers
 and marks are explicitly out of scope.
 
+#### The editing surface
+
+The surface is the seam between the engine and the substrate. It exists because
+the same Vim command must work on three very different editors:
+
+| Substrate | Driver | Reads | Writes |
+| --- | --- | --- | --- |
+| `input` / `textarea` | `FlatSurface` | `value` + `selectionStart/End` | `execCommand("insertText")`, with a value splice + `input` event fallback |
+| `contenteditable` | `DomSurface` | the block model (`dom/model.ts`) | the page-first cascade: site hook → synthetic key → `beforeinput` → `execCommand` |
+| Ace | `AceSurface` | Ace `session` / `selection` over the page-realm bridge | `session` range replacement inside Ace's own undo manager |
+
+```mermaid
+flowchart LR
+    CMD["engine command"] --> SNAP["surface.snapshot()"]
+    SNAP -->|"caretBlock"| HOT["one O(block) read"]
+    SNAP -->|"text() / lines() / units()"| LAZY["memoised whole-editor pass"]
+    CMD -->|"apply(EditPlan)"| DRV["selected driver"]
+    DRV --> FLAT["value + setSelectionRange"]
+    DRV --> DOM["Selection + page-first cascade"]
+    DRV --> ACE["Ace session.replace"]
+```
+
+**Contract.** `EditingSurface` exposes one immutable read per command
+(`snapshot()`), one undo-grouped edit (`apply(plan)`), a direction-aware
+`setSelection`, an optional block-local `setCaretInBlock` for the hot path, and
+the terminal `focus`/`reveal`/`undo`/`redo`/`transaction` methods. Offsets are
+UTF-16 code units everywhere, matching `selectionStart`, `text.ts` and CM6. A
+`BlockRef` is opaque to the engine: only the driver that produced it interprets
+it. `apply` returns `{ applied: true, version, settled? }` or
+`{ applied: false, reason: "stale" | "unsupported" | "rejected" }`, so every
+layer can decline instead of guessing.
+
+**Lazy snapshot.** The caret's block is materialised eagerly (the O(block) hot
+path); `text()`, `lines()` and `units()` memoise one whole-editor projection on
+first access. The engine touches those only for cross-block semantics such as
+search, `%` and quote/paren matching. This is the C2 invariant from
+[EDITING_SURFACE_TARGET.md §3](EDITING_SURFACE_TARGET.md#c2-the-universal-snapshot-prices-the-dom-substrate-by-the-model-substrates-economics):
+a block-local motion must not pay a whole-editor TreeWalker pass.
+
+**Resolution.** `src/vim/surface/resolver.ts` tries model drivers first, then
+the substrate drivers, and falls back to `flatSurfaceFor`. A throwing driver
+declines rather than escaping into the key loop. `flatSurfaceFor` structurally
+refuses a key-only site profile and a `.ace_editor` mirror, so a code editor
+whose model cannot be reached declines instead of editing its windowed
+textarea. `DomSurface` refuses a caret the block model cannot read.
+
+**Lifecycle.** Flat and DOM surfaces are constructed per call; the engine's
+commands read the element afresh, so there is no per-element cache to
+invalidate. `AceSurface` is cached per textarea in a `WeakMap` and dropped on
+any page-realm failure. This is a deliberate divergence from the target
+design's per-element cache (§4.6 there); replacing it with a command-scoped
+session is the first workstream in
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
+**What flows through it.** All flat and all Ace reads and writes; the DOM's
+contract-shaped reads (search's whole-document lane, find's DOM move) and
+writes (`x`, `D`, `dd`, `cc`, charwise `o`/`O`/`p`/`P`, and the terminal
+history step). The remaining DOM lanes are **native channels by design**, not
+unfinished migrations:
+
+1. block-local motions (`vim_motion`, `moveWordStart`) in `BlockPoint` space;
+2. browser visual char/line moves (`selection.modify`);
+3. block-local word objects and element-level ranges (code spans, paragraphs);
+4. page-native key recipes (`openLine`, linewise put, `dd`'s whole-block path,
+   the history cascade, `indent`'s Tab/Shift-Tab, `soft_line`'s Enter
+   promotion, and all of Docs);
+5. the visual edit family and operator application, which operate on live DOM
+   selections.
+
+See
+[EDITING_SURFACE_TARGET.md §5.1](EDITING_SURFACE_TARGET.md#the-native-channel-boundary-discovered-m3d-i-2026-12-12)
+for the reasoning behind each entry.
+
+**As-built gap.** The surface is now the resolution point, but command bodies
+still choose between rich, flat and key-only arms. After WS1 and WS2,
+`surfaceFor` appears only inside `editor_session.ts`, every command resolves
+through `sessionFor`, and the key-only decision and mirror plumbing live in
+`session.keyOnly` / `native_lane.ts`. `isContentEditable` still appears ~67
+times in `src/vim/`; `applyToElem` is down to two command call sites (the
+operator's flat selection restore), and eight key-only checks remain for
+selection shape in `visual.ts`/`soft_line.ts`. The surface migration made every
+**cascade-shaped write channel** surface-served, but the command-level
+substrate branches for rich/flat editors remain the main abstraction debt,
+tracked in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
 ### 4.6 Site policies
 
-The `SitePolicy` seam (`src/vim/sites.ts`) quarantines all site knowledge:
+The `SitePolicy` seam (`src/vim/sites/policies.ts`) quarantines all site knowledge.
+There are three policies; Ace is no longer one of them — its model driver owns
+that surface, and the flat driver refuses the mirror structurally.
 
 | Policy | Match | What it does |
 | --- | --- | --- |
 | `jira` | `.ProseMirror` on `atlassian.net` | Redo via Jira's own `Ctrl+Y` chord; history hook bypasses `execCommand` |
 | `notion` | `[data-block-id]` | `settleMs: 80` (edits apply after the event returns); editing `units` per block for paragraph/document motions and whole-document visual-line; boundary keys (`j`/`k` via ArrowUp/Down preserve the column); `deleteLine` clears the block then Backspace so the page removes it |
 | `docs` | `.docs-texteventtarget-iframe` | **key-only**: the accessibility mirror only accepts native keys; Home/End, newline, page-turn open-line recipe; insert/replace via the `beforeinput` DataTransfer channel; undo/redo via the Edit menu clicks. Adapted from Vim-For-Docs |
-| `ace` | textarea inside `.ace_editor` | **key-only**: Ace keeps its caret in its own model; `deleteLine` via Ace's `Ctrl+D` |
 
 `keyOnly: true` means the DOM model is unusable and native keys are the only
-channel — the router's `CommandMeta.native` + `dispatchSiteKey` fallback
-serves those targets. The per-site `openLineNewline` override (soft
-Shift+Enter vs paragraph Enter) resolves through the settings rules; the
-global default is `soft` because chat composers send on Enter.
+channel. Docs is the sole member: its accessibility mirror is a window, not the
+document, so it has no surface. The session's `nativeKey` lane serves those
+targets; the router's `CommandMeta.native` fallback calls it. The per-site
+`openLineNewline` override (soft Shift+Enter vs paragraph Enter) resolves
+through the settings rules; the global default is `soft` because chat
+composers send on Enter.
+
+`sites/policies.ts` carries the unit walk for Notion-shaped multi-root
+editors, the edit hooks and the settle policy; the generic semantic-key table
+lives in `sites/keys.ts`. The C1
+goal of one page-truth mechanism holds because no second `SurfaceProfile`
+vocabulary was introduced
+([EDITING_SURFACE_TARGET.md §4.5](EDITING_SURFACE_TARGET.md#45-what-sitests-became)).
+Narrowing the module's public surface is tracked in
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ### 4.7 UI layer
 
@@ -623,20 +764,22 @@ back to plain blur if no host answers.
 
 ## 5. Design invariants
 
-The contracts that keep ~12k lines coherent — breaking one of these should be
+The contracts that keep ~15.2k lines coherent — breaking one of these should be
 a deliberate decision:
 
 1. **The page's model is the source of truth.** Edits are delegated; there is
    no shadow document, no engine undo stack. Anything that mutates text
    directly is a bug.
-2. **Selection is the write primitive.** Commands compute ranges
-   (pure `text.ts` + block model `dom.ts`) and delegate mutation.
+2. **Selection is the write primitive.** Commands compute ranges (pure
+   `text.ts` + the caret-block snapshot) and delegate mutation through
+   `EditingSurface.apply`; the recorded native lanes select and dispatch page
+   keys directly.
 3. **`CommandMeta` is the command contract.** Implementations return
    `boolean | Register | EditorOutcome`; registers, counts and mode
    transitions are declarative metadata in `router.ts`.
-4. **Site knowledge lives only in `sites.ts`.** The router knows
-   `meta.native` + `siteKeyOnly`; commands call null-or-result `siteXxx()`
-   hooks.
+4. **Site knowledge lives only in `sites/policies.ts`.** The router knows
+   `meta.native`; the session decides whether the target is key-only and runs
+   the recipe; commands call null-or-result `siteXxx()` hooks.
 5. **`text.ts` is pure.** No DOM in it; both the input path and the block
    model consume the same algorithms.
 6. **Other key listeners are respected.** `defaultPrevented` short-circuits
@@ -647,6 +790,9 @@ a deliberate decision:
    deliberately out of scope.
 8. **Production carries no test code.** The `./testhook` import resolves to a
    no-op in release builds; the test build adds its own harness files.
+9. **Substrates are mediated by the editing surface.** New read/write paths go
+   through `EditingSurface`; native channels are explicit, listed boundary
+   entries. Command-level substrate branches are debt, not precedent.
 
 ## 6. Build system
 
@@ -670,9 +816,9 @@ flowchart LR
 Notable:
 
 - The `productionTesthook` esbuild plugin rewrites `./testhook` imports to a
-  7-line no-op, so the shipped bundle has no test code and no test-storage
-  references. A compile-time `__VIM_EXTENSION_TEST__` constant (esbuild
-  `define`) gates the remaining in-file test hooks.
+  small no-op module, so the shipped bundle has no test code and no
+  test-storage references. A compile-time `__VIM_EXTENSION_TEST__` constant
+  (esbuild `define`) gates the remaining in-file test hooks.
 - Release builds are deliberately source-map-free; `build:dev` and `--watch`
   turn maps back on.
 - Version bumps must stay in sync across `package.json`,
@@ -690,7 +836,7 @@ browser tier protects exactly what jsdom cannot:
 ```mermaid
 flowchart TB
     subgraph T1["Tier 1 — unit, npm test"]
-        UT["jsdom, 25 files / ~365 tests<br/>engine + guest layer,<br/>execCommand and Selection.modify shims"]
+        UT["jsdom, 38 files / 593 tests<br/>engine + guest layer + surface conformance,<br/>execCommand and Selection.modify shims"]
         GATE["tests/matrix_coverage.test.ts<br/>coverage gate, browser-free"]
     end
     subgraph T2["Tier 2 — e2e matrix, npm run test:e2e"]
@@ -731,10 +877,18 @@ delegates every text change to the page") is solved by
 - `installContentEditable()` — jsdom does not compute `isContentEditable`;
 - `textarea(...)`, `rich(markup)`, `caretAt(...)` — focused-editor factories.
 
-Suites pick only the shims they need. Two notable suites:
-`tridactylrc.test.ts` parses `contrib/tridactylrc` and asserts every external
-bind uses the manifest client ID; `matrix_coverage.test.ts` (below) fails CI on
-unexplained e2e coverage gaps *without a browser*.
+Suites pick only the shims they need. The **surface conformance suite** is the
+executable spec for the editing-surface contract: `tests/surface_conformance.ts`
+runs the same driver-agnostic cases, and `surface_fake`, `surface_flat`,
+`surface_dom` and `surface_ace` point them at each driver; `surface_writes` adds
+the `apply`/undo conformance. The fake surface is a real in-memory
+implementation, so the engine's snapshot and edit-plan semantics are tested
+without a browser or a DOM.
+
+Other notable suites: `tridactylrc.test.ts` parses `contrib/tridactylrc` and
+asserts every external bind uses the manifest client ID;
+`matrix_coverage.test.ts` (below) fails CI on unexplained e2e coverage gaps
+*without a browser*.
 
 ### 7.3 E2E tier (Selenium)
 
@@ -923,17 +1077,25 @@ src/                 guest layer + engine (TypeScript, esbuild-bundled)
   host_action.ts     snapshot → suspend → run → restore-or-stand-down
   testhook.ts        test-build config plumbing (prod: no-op)
   vim/               the extracted engine (see §4.5)
+    dom/             model.ts (block model/caret) + keys.ts (synthetic dispatch)
+    sites/           policies.ts (page truths) + keys.ts (semantic vocabulary)
+    visual/          selection.ts, objects.ts, line.ts, edits.ts, mirror.ts
+    surface/         EditingSurface contract, resolver, drivers (flat, dom,
+                     ace), shared span math, in-memory fake + probes
+    native_lane.ts   key-only mirror decision + applyToElem plumbing
 extension/           manifest (MV2), icons, options.html, playground.html,
                     test harness pages (not all copied into every build)
 e2e/                59 local e2e suites, session/pooling helpers,
                     sandboxes/ (13 editors, capabilities, cases, registry)
-tests/              25 unit suites, jsdom shims, fixture.html,
-                    smoke.cjs, screenshots.cjs, coverage gate
+tests/              38 unit suites, jsdom shims, surface conformance,
+                    fixture.html, smoke.cjs, screenshots.cjs, coverage gate
 scripts/            e2e-run.mjs (sharding), package-source.mjs (AMO archive)
 build.mjs           esbuild wrapper, prod/test variants
 amo/                 listing metadata, reviewer notes, screenshots
 contrib/            tridactylrc (coexistence config), example stylesheet
-docs/               this file, ROADMAP, RELEASING, TRIDACTYL_INTERFACE
+docs/               this file, EDITING_SURFACE_TARGET, EDITOR_MODEL_ADAPTERS,
+                    IMPLEMENTATION_PLAN, ROADMAP, RELEASING,
+                    TRIDACTYL_INTERFACE
 .opencode/skills/   amo-release automation skill
 ```
 
@@ -977,46 +1139,75 @@ Notion `settleMs` 80 (site policy).
 contexts `normal`, `visual`, `visualline` (discovered) and reserved `host`
 (used only by the release path); host IDs tried in order: dev fork → stable →
 beta variants; the bind is the grant, namespaced
-`external<context>@{12592dde-4ffd-491c-bd88-4d144050e12f}maps`.
+`external<context>@{12592dde-4ffd-491c-bd88-4d144050e12f}maps`. The four IDs
+tried are the development fork, stable, beta and beta-without-new-tab, in that
+order.
 
-## 10. Observations for next steps
+## 10. Current state and next steps
 
-Decision-relevant properties of the current state, with no judgement implied:
+Properties worth knowing when making design decisions. The ordered work plan
+lives in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); this section is the
+architectural rationale for it.
 
-- **No CI yet.** The roadmap lists a GitHub Actions workflow for `typecheck`,
-  unit tests and the headless e2e suite as "next up". Everything needed for it
-  exists as npm scripts; the open questions are runner capacity for five
-  parallel Firefox shards and sandbox-install caching.
-- **A local-machine dependency in the Tridactyl smoke.**
+- **CI is green.** `.github/workflows/ci.yml` runs `typecheck`, the unit suite,
+  the production build, `web-ext lint`, and the headless e2e matrix. The e2e
+  lane runs its matrix shards and worker lanes sequentially on a four-core
+  runner; see [DEVELOPMENT.md](../DEVELOPMENT.md) for the known-flakes note and
+  the isolation re-run protocol.
+- **A local-machine dependency remains in the Tridactyl smoke.**
   `tests/smoke.cjs --tridactyl` reads the newest Tridactyl zip from a
   hardcoded checkout (`/home/matthias/git/tridactyl/web-ext-artifacts`). The
   16-check base smoke is fully self-contained; the 19-check variant is not
   portable until that path is parameterised.
-- **A stale comment in `build.mjs`.** The `productionTesthook` comment says
-  the production manifest has no `storage` permission; the manifest *does*
-  request `storage` now (settings need it). The mechanism is still correct and
-  worth keeping — the test-only storage keys (`__vimceratopsTestConfig`,
-  `__vimceratopsTestClip`) genuinely vanish from release bundles — only the
-  comment is outdated.
-- **Engine weight is concentrated.** `dom.ts` (1472) and `visual.ts` (1359)
-  are ~40% of the engine. Any structural change to the block model or the
-  selection engine has a large blast radius; the pure core (`text.ts`) and the
-  `CommandMeta`/`SitePolicy` seams are the stable contracts to build on.
-- **MV2, Firefox-only.** The roadmap's portability plan is a `platform.ts`
-  layer (shadow-root access, `browser` vs `chrome`, page-realm key dispatch,
-  MV3 service workers). Nothing in the architecture forecloses it; the
+- **Engine weight is concentrated.** The DOM model/dispatch split is 1,573
+  lines, the visual family is 1,619 across `visual.ts` + `visual/*`, and the
+  surface drivers add another 1,462. Any structural change to the block model
+  or the selection engine has a large blast radius. The pure core (`text.ts`),
+  the surface contract and the `CommandMeta` seam are the stable contracts to
+  build on.
+- **The surface is the resolution point, but command bodies still branch.**
+  `surfaceFor` now appears only inside the session; every command resolves
+  through `sessionFor` (51 direct `surfaceFor` calls before WS1). The key-only
+  decision and mirror plumbing are centralized (`session.keyOnly`,
+  `native_lane.ts`), and `siteKeyOnly` is confined to `sites/policies.ts` and
+  the flat driver. The engine still branches on substrate: ~67
+  `isContentEditable` occurrences, two `applyToElem` calls and eight key-only
+  selection-shape checks in `src/vim/`. Flat and DOM surfaces are per-call;
+  only Ace is cached. `transaction` is a documented pass-through on flat/DOM,
+  `expect` is a future stale guard, and the unused surface `nativeKey` was
+  removed; the DOM driver declares `history: "none"` because the page owns
+  undo, and its `undo()` delegates to `execCommand`. The rich/flat command
+  branches are the main abstraction debt; the plan addresses them without
+  reopening the deliberately deferred visual/operator boundary.
+- **The platform modules are split.** `dom.ts` is a barrel over
+  `dom/model.ts` (block model/caret) and `dom/keys.ts` (synthetic dispatch,
+  settle, rich delete); `sites/index.ts` is a barrel over `sites/policies.ts` and
+  `sites/keys.ts`; `visual.ts` is a motion orchestrator and public barrel over
+  `visual/selection.ts`, `visual/objects.ts`, `visual/line.ts`,
+  `visual/edits.ts` and `visual/mirror.ts`. Source modules import the narrow
+  files, and `tests/architecture.test.ts` guards the barrels, `surfaceFor` and
+  `siteKeyOnly` boundaries.
+- **`sites/policies.ts` is broader than its name suggests.** It is the single
+  page-truth mechanism (match predicates, edit hooks, unit walk, settle), while
+  the neutral key vocabulary now lives in `sites/keys.ts`. It still also
+  carries motion targets, caret writes and dispatch helpers; narrowing that is
+  follow-up work.
+- **MV2, Firefox-only.** The portability plan is a `platform.ts` layer
+  (shadow-root access, `browser` vs `chrome`, page-realm key dispatch, MV3
+  service workers). Nothing in the architecture forecloses it; the
   content-script design is the portable part, the manifest and realm tricks
   are the Firefox-specific part.
-- **Planned seams already exist.** The roadmap items (`:` ex command line,
-  macros, marks, dot-repeat, a guest command registry) fit the existing
-  `dispatchExstr` → `router.ts` → `vimCommands` pipeline without structural
-  change; `CommandMeta` is the extension point for new register/mode
-  behaviour.
+- **Planned feature seams already exist.** `:` ex command line, macros, marks,
+  dot-repeat and a guest command registry fit the existing `dispatchExstr` →
+  `router.ts` → `vimCommands` pipeline. `CommandMeta` is the extension point
+  for new register/mode behaviour. Dot-repeat still deserves a fresh design
+  against the current engine rather than reviving the removed M3d-ii lane.
 - **The Notion path is flagged as the risky frontier.** The roadmap gates a
   typeahead queue + caret guard on a measurement protocol against a hostile
   Notion page (virtualised blocks, async `dd`/`o`/put), and plans a cheap
-  `beforeinput` safety net independent of it. That matches the code's honest
-  comments about async edit application (`settleMs`).
+  `beforeinput` safety net independent of it. The settle signal landed as
+  `waitForEditorChange`; its mutation assumption is the one Notion-specific
+  thing still unproven.
 - **Editor coverage is tiered and additive.** Tier 2 sandboxes (CKEditor 5,
   TinyMCE, Trix, Editor.js) and Tier 3 (Monaco, Draft.js, framework wrappers)
   are roadmap items; the sandbox contract (`e2e/sandboxes/README.md`), the

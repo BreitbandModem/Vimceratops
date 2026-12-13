@@ -1,8 +1,11 @@
 # Editing surface: review and target design
 
-Status: design response to [EDITOR_MODEL_ADAPTERS.md](EDITOR_MODEL_ADAPTERS.md),
-not implemented. Snapshot: 2026-12-12. The current runtime is described in
-[ARCHITECTURE.md](ARCHITECTURE.md); open work is in [ROADMAP.md](ROADMAP.md).
+Status: implemented through M4 as of 2026-12-13. This document is the design
+record and the migration history, not the current runtime description. The
+as-built architecture is in [ARCHITECTURE.md](ARCHITECTURE.md); the remaining
+implementation gaps and their ordered plan are in
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Snapshot of the original
+design: 2026-12-12.
 
 This document does four things:
 
@@ -349,6 +352,15 @@ type ApplyResult =
     | { applied: false; reason: "stale" | "unsupported" | "rejected" }
 ```
 
+As built, the contract also carries `id`, an optional
+`setCaretInBlock(block, offset)` (the block-local hot-path amendment from
+M3b), and a `BlockView.id`/`BlockRef` pair. The authoritative source is
+`src/vim/surface/contract.ts`; the snippet above is the design shape. The
+surface-level `nativeKey` was removed on 2026-12-13: the session's site-key
+lane owns the key-only fallback, and no surface driver had a production
+consumer for it. `transaction` remains as a documented pass-through on the
+stateless flat/DOM drivers; FakeSurface models real grouping for the future.
+
 ```ts
 interface SurfaceCapabilities {
     substrate: "flat" | "dom" | "model"
@@ -496,6 +508,13 @@ flowchart LR
   driver serves the editor exactly as today.
 - Per-element caching with invalidation on disconnect (and, for model
   drivers, on version-mismatch that a re-probe cannot resolve).
+- **As built (2026-12-13):** Ace caches per textarea in a `WeakMap` and drops
+  the entry on any page-realm failure. Flat and DOM surfaces are constructed
+  per call instead, because the engine's commands read the element afresh and
+  per-call construction has no invalidation problem. The per-element cache
+  above is therefore still a target, not the current lifecycle; making the
+  surface command-scoped is the first workstream in
+  [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 - `target.ts`, the key pipeline, activation and release are untouched.
 
 ### 4.7 Realm discipline
@@ -524,6 +543,32 @@ What does **not** change: the key pipeline, modes and transitions,
 `CommandMeta` as the router contract, registers, `text.ts` (the pure core),
 `target.ts`, UI/badge/keycast/commandline, the Tridactyl host interface,
 insert mode, and every invariant in [ARCHITECTURE.md §5](ARCHITECTURE.md#5-design-invariants).
+
+**As-built scorecard (2026-12-13).** The table above is the intended direction,
+not the current state. In the tree today:
+
+- Every **cascade-shaped** write channel is surface-served, and all flat and
+  Ace reads are.
+- The DOM's contract-shaped reads and writes are surface-served; the visual
+  edit family and operator application remain the recorded native lane.
+- The engine still branches on substrate: `surfaceFor` is confined to the
+  session, `siteKeyOnly` to `sites/policies.ts`/the flat driver, and the
+  key-only mirror plumbing to `native_lane.ts`, but ~67 `isContentEditable`
+  occurrences, two `applyToElem` calls and eight key-only selection-shape
+  checks remain.
+- `router.ts` no longer knows `siteKeyOnly`: its fallback calls
+  `session.nativeKey`. `CommandMeta.native` is still router metadata; search
+  already uses `snapshot().text()`.
+- `sites/policies.ts` remains the single profile mechanism and keeps the unit
+  walk, edit hooks and settle policy; the neutral key vocabulary lives in
+  `sites/keys.ts`.
+
+The implementation plan records how this gap was closed; the remaining
+follow-up is Slice C (explicit session arguments).
+
+The gap between this table and the tree is the subject of
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); it is not a hidden
+migration that is still in flight.
 
 ### 4.9 A command on the new path
 
@@ -571,6 +616,8 @@ One vocabulary: the existing capability ids.
   (the same mechanism as today's `blockUnmapped` test config) forces the
   legacy path so a regression is attributable to the lane; the registry keeps
   the `windowed` rows for as long as both lanes are possible.
+  **Status:** not built. The switch remains a proposed mechanism; no production
+  code reads it today.
 
 The smoke tier runs unchanged — it tests the shipped zip, which by
 construction exercises whichever lane the resolver picks.
@@ -580,6 +627,11 @@ construction exercises whichever lane the resolver picks.
 Reconciled with the proposal's §7: the staging keeps its user-value ordering
 (Ace early), but **every step targets the final contract** (C3), and the
 biggest risk (the DOM migration) runs last, guarded by the full matrix.
+
+**Status (2026-12-13):** M0, M1, M2, M3a–M3d-i and M4 have landed. M3d-ii was
+removed (below). M5 (CM6) has not started and is demand-gated in
+[ROADMAP.md](ROADMAP.md). The remaining work is implementation hardening, not
+migration phases; see [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ```mermaid
 flowchart TD
@@ -607,7 +659,7 @@ Two notes on ordering:
   gives the Ace driver an already-surface-shaped engine to plug into — the
   pilot then costs only the driver itself.
 - **M3 last among the big steps** because it touches the hardest code
-  (`dom.ts` 1472 lines, `visual.ts` 1359) with zero user-visible change; it
+  (`dom.ts`, `visual.ts`) with zero user-visible change; it
   should start only after the contract has survived two substrates and one
   real model driver. Per decision D2 the landings are large (reads, writes,
   `visual.ts` last) rather than a module drip, because the FakeSurface spec
@@ -737,7 +789,7 @@ regressions attributable.
 | 3 | Who owns multi-command transactions (`3p`, dot-repeat)? | The engine: `surface.transaction(label, fn)` groups engine-decided sequences; single operators group inside `apply` via `plan.label`. |
 | 4 | Accept internal finders (CM6 back-reference, Monaco global)? | Yes, with the identity probe + e2e bundle + one-file removal — the proposal's stance, plus the probe it was missing. |
 | 5 | Does `SitePolicy` keep a `model` hook? | The question dissolves: profiles *are* the site layer for edit application; `sites.ts` keeps match predicates and key recipes only (§4.5). |
-| 6 | Smallest test-only switch for fallback parity? | A `surfaceLane` flag in the existing testhook config (`"auto" | "dom"`), applied per-frame like `blockUnmapped`; no e2e doubling — run the forced lane on the affected sandboxes only. |
+| 6 | Smallest test-only switch for fallback parity? | A `surfaceLane` flag in the existing testhook config (`"auto" \| "dom"`), applied per-frame like `blockUnmapped`; no e2e doubling — run the forced lane on the affected sandboxes only. **Not built as of 2026-12-13; see IMPLEMENTATION_PLAN.md.** |
 
 ## 7. Decisions
 
