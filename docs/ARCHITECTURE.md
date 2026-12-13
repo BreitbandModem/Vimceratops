@@ -75,7 +75,7 @@ Vocabulary used throughout, matching the code comments:
 | Command surface | 82 registered `vim.*` commands over a typed `CommandContext`/`Outcome` layer (`src/vim/commands.ts`, `src/vim/command.ts`), no native-key fallbacks |
 | Modes | `insert`, `normal`, `visual`, `visualline`, `operator`, `char` |
 | Settings | `browser.storage.local`, key `"settings"`; per-site rules; live update without reload |
-| Tests | Unit: jsdom, 30 files / 448 tests (12 adapter capability skips). E2E: Selenium + headless Firefox, 58 suite files plus the 710-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
+| Tests | Unit: jsdom, 36 files / 483 tests (12 adapter capability skips). E2E: Selenium + headless Firefox, 58 suite files plus the 710-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
 | Lineage | Engine extracted from Tridactyl's `feature/vim-edit` branch; Docs key recipe adapted from Vim-For-Docs; both Apache-2.0 ([NOTICE.md](../NOTICE.md)) |
 | Distribution | AMO listing; reviewer source archive because esbuild bundles the extension |
 
@@ -372,9 +372,10 @@ The adapter layer:
 | `textdoc.ts` | 83 | Offset/line math for the shared model |
 | `flat.ts` | 339 | `input`/`textarea` value + selection |
 | `rich.ts` | 234 | Thin `EditorAdapter` facade over the rich modules |
-| `rich_state.ts` | 359 | Block projection, line state and DOM rendering |
+| `rich_state.ts` | 363 | Block projection, line state and DOM rendering |
 | `rich_motions.ts` | 378 | Motions, text objects and selection operations |
-| `rich_edits.ts` | 762 | Range edits, line deletes, visual put, open lines, indent |
+| `rich_writes.ts` | 415 | Range replacement, char/line deletes, selection delete |
+| `rich_lines.ts` | 397 | Linewise visual put, open lines, put, indent |
 | `rich_dom.ts` | 249 | Page-native open-line and linewise-put recipes |
 | `rich_objects.ts` | 278 | Code-span and structural paragraph objects |
 | `rich_soft_line.ts` | 176 | Empty soft-line promotion |
@@ -815,7 +816,7 @@ browser tier protects exactly what jsdom cannot:
 ```mermaid
 flowchart TB
     subgraph T1["Tier 1 — unit, npm test"]
-        UT["jsdom, 30 files / 448 tests<br/>engine + guest layer + adapter conformance,<br/>execCommand and Selection.modify shims"]
+        UT["jsdom, 36 files / 483 tests<br/>engine + guest layer + adapter conformance,<br/>execCommand and Selection.modify shims"]
         GATE["tests/matrix_coverage.test.ts<br/>coverage gate, browser-free"]
     end
     subgraph T2["Tier 2 — e2e matrix, npm run test:e2e"]
@@ -1066,7 +1067,7 @@ extension/           manifest (MV2), icons, options.html, playground.html,
                     test harness pages (not all copied into every build)
 e2e/                58 local e2e suites, session/pooling helpers,
                     sandboxes/ (13 editors, capabilities, cases, registry)
-tests/              30 unit suites, jsdom shims, adapter conformance,
+tests/              36 unit suites, jsdom shims, adapter conformance,
                     fixture.html, smoke.cjs, screenshots.cjs, coverage gate
 scripts/            e2e-run.mjs (sharding), package-source.mjs (AMO archive)
 build.mjs           esbuild wrapper, prod/test variants
@@ -1138,8 +1139,9 @@ architectural rationale for it.
   portable until that path is parameterised.
 - **Adapter weight is concentrated, but split by concern.** The rich adapter
   is no longer one large class: `rich.ts` is a thin contract facade over
-  `rich_state` (projection/rendering), `rich_motions`, `rich_edits` and the
-  page recipes (`rich_dom`, `rich_objects`, `rich_soft_line`). It is still the
+  `rich_state` (projection/rendering), `rich_motions`, `rich_writes`,
+  `rich_lines` and the page recipes (`rich_dom`, `rich_objects`,
+  `rich_soft_line`). It is still the
   largest adapter because that is where the page-first write cascade and site
   quirks live. The shared line model and the pure `text.ts` core are the
   stable contracts; new substrates implement the adapter verbs rather than

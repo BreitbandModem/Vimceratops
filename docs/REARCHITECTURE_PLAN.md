@@ -540,7 +540,7 @@ so the soft/paragraph newline and site behaviour stay byte-identical.
 **Final metrics.** Substrate checks in command modules **257 → 0**,
 `sessionFor` **80 → 0**, `surfaceFor` **51 → 0**, `keyOnlyInput` **21 → 0**,
 native fallbacks **11 → 0**, `execCommand` outside adapters **31 → 0**.
-Unit suite **30 files / 448 tests** (12 capability skips); full matrix
+Unit suite **36 files / 483 tests** (12 capability skips); full matrix
 710/710, all 58 e2e suites / 317 tests and production smoke 16/16 green.
 
 **Visual, operator and find are landed on the adapter (2026-12-13).** A first
@@ -578,7 +578,9 @@ history uses the rich adapter's site-hook → model-chord → native cascade.
 `src/editor/rich_dom.ts`, `rich_objects.ts` and `rich_soft_line.ts` now own
 the page-native recipes, and `mirror.ts` owns its own mirror helpers. The rich
 adapter itself is split by concern: `rich.ts` is a thin contract facade over
-`rich_state` (projection/rendering), `rich_motions` and `rich_edits`.
+`rich_state` (projection/rendering), `rich_motions`, `rich_writes` and
+`rich_lines`. Focused jsdom suites cover those modules plus `rich_objects`,
+`rich_dom` and `rich_soft_line`.
 
 The entire legacy layer is deleted: `src/vim/surface/**`,
 `editor_session.ts`, `native_lane.ts`, the old `visual/**`, `operator.ts`,

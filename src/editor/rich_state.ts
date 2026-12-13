@@ -100,7 +100,6 @@ const activeLineSelections = new WeakMap<HTMLElement, LineSelectionState>()
 
 export class RichState {
     readonly element: HTMLElement
-    readonly host: HTMLElement
     /** Docs' accessibility mirror reads the page's selection as character
      * offsets; line endpoints must stay text nodes, never element-level. */
     readonly keyOnly: boolean
@@ -113,11 +112,16 @@ export class RichState {
 
     constructor(element: HTMLElement) {
         this.element = element
-        this.host = caretEditor(element)
         this.keyOnly = siteKeyOnly(element)
         this.root = selectionRoot(element)
         this.lineBlocks = siteLineBlocks(element) ?? multiRootBlocks(this.root)
         this.multiRoot = !!this.lineBlocks
+    }
+
+    /** Resolved afresh: a multi-root page can move the caret between leaves
+     * while the same adapter is cached for the element. */
+    get host(): HTMLElement {
+        return caretEditor(this.element)
     }
 
     get lineSelection(): LineSelectionState | null {

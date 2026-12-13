@@ -34,17 +34,19 @@ import {
     restoreSelection as restoreSelectionState,
 } from "./rich_motions"
 import {
-    clearLine,
     deleteChars,
-    deleteLine,
     deleteSelection,
     deleteToLineEnd,
+    replaceChar,
+} from "./rich_writes"
+import {
+    clearLine,
+    deleteLine,
     indent,
     openLine,
     put,
-    replaceChar,
     replaceSelection,
-} from "./rich_edits"
+} from "./rich_lines"
 import { dispatchHistoryKey } from "../vim/dom/keys"
 import { siteHistory } from "../vim/sites/policies"
 import { promoteSoftLine as promoteSoftLineHelper } from "./rich_soft_line"
