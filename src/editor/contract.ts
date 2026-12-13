@@ -21,7 +21,7 @@ export interface Capabilities {
     multiline: boolean
     /** Whole-line selection and structural line edits (dd, V, linewise put). */
     linewise: boolean
-    /** Whole-document literal search. A windowed mirror declines. */
+    /** Whole-document literal search. A windowed substrate declines. */
     search: boolean
     /** > and < for the selected or caret lines. */
     indent: boolean

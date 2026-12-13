@@ -24,7 +24,7 @@ Vocabulary used throughout, matching the code comments:
   guest "borrows" the keyboard while an editor is focused.
 - **Engine** — `src/vim/`, the extracted Vim command implementations.
 - **Adapter** — the `EditorAdapter` contract in `src/editor/contract.ts`
-  plus the flat, rich, mirror and Ace adapters and the shared `LineEditor`
+  plus the flat, rich and Ace adapters and the shared `LineEditor`
   model. Verbs are Vim operations (`move`, `selectObject`, `deleteLine`,
   `put`), never document offsets.
 - **Integration layer** — the rest of `src/`, which finds editors, parses keys,
@@ -70,12 +70,12 @@ Vocabulary used throughout, matching the code comments:
 | Runtime surface | Content script in every frame plus an options page. **No background script in production.** |
 | Permissions | `clipboardWrite`, `storage` |
 | Source | TypeScript; ~15.0k lines in `src/` — ~4.8k engine, ~5.1k adapter layer, ~5.1k integration |
-| Editor adapter | One `EditorAdapter` contract (`src/editor/contract.ts`) with flat, rich, mirror and Ace adapters, a shared line model and a 31-case conformance suite; the legacy surface/session/key-only layer is gone |
+| Editor adapter | One `EditorAdapter` contract (`src/editor/contract.ts`) with flat, rich and Ace adapters, a shared line model and a 31-case conformance suite; the legacy surface/session/key-only layer and the obsolete mirror adapter are gone |
 | Bundler | esbuild → two IIFE bundles: `content.js`, `options.js` |
 | Command surface | 82 registered `vim.*` commands over a typed `CommandContext`/`Outcome` layer (`src/vim/commands.ts`, `src/vim/command.ts`), no native-key fallbacks |
 | Modes | `insert`, `normal`, `visual`, `visualline`, `operator`, `char` |
 | Settings | `browser.storage.local`, key `"settings"`; per-site rules; live update without reload |
-| Tests | Unit: jsdom, 36 files / 483 tests (12 adapter capability skips). E2E: Selenium + headless Firefox, 58 suite files plus the 710-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
+| Tests | Unit: jsdom, 36 files / 456 tests (6 adapter capability skips). E2E: Selenium + headless Firefox, 58 suite files plus the 710-case generated matrix. Smoke: 16 checks (19 with Tridactyl) against the production zip |
 | Lineage | Engine extracted from Tridactyl's `feature/vim-edit` branch; Docs key recipe adapted from Vim-For-Docs; both Apache-2.0 ([NOTICE.md](../NOTICE.md)) |
 | Distribution | AMO listing; reviewer source archive because esbuild bundles the extension |
 
@@ -379,7 +379,6 @@ The adapter layer:
 | `rich_dom.ts` | 249 | Page-native open-line and linewise-put recipes |
 | `rich_objects.ts` | 278 | Code-span and structural paragraph objects |
 | `rich_soft_line.ts` | 176 | Empty soft-line promotion |
-| `mirror.ts` | 395 | Windowed Docs/textarea mirror |
 | `ace.ts` | 293 | Ace session/selection projection |
 | `ace_surface.ts` | 443 | Ace's page-realm bridge |
 | `resolve.ts` | 55 | Element → adapter resolution and cache |
@@ -537,14 +536,12 @@ because one Vim command must work on very different editors:
 | `contenteditable` | `RichAdapter` | the block model (`dom/model.ts`) | the page-first cascade: site hook → synthetic key → `beforeinput` → `execCommand` |
 | Docs key-only mirror | `RichAdapter` (`keyOnly`) | the block model with text-level line endpoints | native keys and the `beforeinput` DataTransfer channel |
 | Ace | `AceAdapter` | the page-realm `AceSurface` bridge | `session` range replacement inside Ace's undo manager |
-| Docs/other windowed input | `MirrorAdapter` | the mirrored textarea window | in-window arrows, otherwise the site's semantic key |
 
 ```mermaid
 flowchart LR
     CMD["Vim command"] -->|"move / select / delete / put"| AD["EditorAdapter"]
     AD --> FLAT["FlatAdapter"]
     AD --> RICH["RichAdapter"]
-    AD --> MIRROR["MirrorAdapter"]
     AD --> ACE["AceAdapter"]
     AD --> LINE["LineEditor<br/>shared Vim semantics"]
     RICH --> MODEL["dom/model.ts<br/>block read + page-first write"]
@@ -572,8 +569,9 @@ single line.
 
 **Resolution.** `src/editor/resolve.ts` caches one adapter per element in a
 `WeakMap`, in the old fail-closed order: Ace (only when the page-realm bridge
-proves the session), the Docs mirror, the rich adapter for a readable
-contenteditable caret, then flat. Line selections have no text caret on
+proves the session), the rich adapter for a readable contenteditable caret
+(including Docs' key-only target), then flat. A key-only text input declines:
+its visible value is a window, not the document. Line selections have no text caret on
 flat/Ace, so the adapter remembers their endpoints; the rich adapter keys its
 line state by the shared editing root so Notion's leaf-to-wrapper swaps keep
 the selection.
@@ -593,7 +591,8 @@ keeps prompt-match pinning for pages that re-assert their own selection.
 
 The `SitePolicy` seam (`src/vim/sites/policies.ts`) quarantines all site knowledge.
 There are three policies; Ace is no longer one of them — its adapter owns the
-page-realm bridge, and the flat adapter refuses the mirror structurally.
+page-realm bridge, and a key-only text input declines rather than editing the
+windowed value.
 
 | Policy | Match | What it does |
 | --- | --- | --- |
@@ -602,10 +601,10 @@ page-realm bridge, and the flat adapter refuses the mirror structurally.
 | `docs` | `.docs-texteventtarget-iframe` | **key-only**: the accessibility mirror only accepts native keys; Home/End, newline, page-turn open-line recipe; insert/replace via the `beforeinput` DataTransfer channel; undo/redo via the Edit menu clicks. Adapted from Vim-For-Docs |
 
 `keyOnly: true` means the DOM model is unusable and native keys are the only
-channel. Docs is the sole member: its accessibility mirror is a window, not
-the document. The rich adapter reads it with text-level line endpoints and
-serves it through the site hooks; there is no separate key-only command lane
-or native-fallback table any more. The per-site `openLineNewline` override
+channel. Docs is the sole member: its off-screen contenteditable target is a
+window, not the document. The rich adapter reads it with text-level line
+endpoints and serves it through the site hooks; there is no separate key-only
+command lane, mirror adapter or native-fallback table any more. The per-site `openLineNewline` override
 (soft Shift+Enter vs paragraph Enter) resolves through the settings rules;
 the global default is `soft` because chat composers send on Enter.
 
@@ -816,7 +815,7 @@ browser tier protects exactly what jsdom cannot:
 ```mermaid
 flowchart TB
     subgraph T1["Tier 1 — unit, npm test"]
-        UT["jsdom, 36 files / 483 tests<br/>engine + guest layer + adapter conformance,<br/>execCommand and Selection.modify shims"]
+        UT["jsdom, 36 files / 456 tests<br/>engine + guest layer + adapter conformance,<br/>execCommand and Selection.modify shims"]
         GATE["tests/matrix_coverage.test.ts<br/>coverage gate, browser-free"]
     end
     subgraph T2["Tier 2 — e2e matrix, npm run test:e2e"]
@@ -860,7 +859,7 @@ delegates every text change to the page") is solved by
 Suites pick only the shims they need. The **adapter conformance suite** is the
 executable spec for `EditorAdapter`: `tests/adapter_conformance.ts` runs the
 same Vim-verb cases, and `adapter_fake`, `adapter_flat`, `adapter_rich`,
-`adapter_mirror` and `adapter_ace` point them at each substrate. `FakeAdapter`
+`adapter_ace` and the rich/flat adapters point them at each substrate. `FakeAdapter`
 wraps the shared line model, so the semantics are tested without a browser;
 the site-specific page behaviour is covered by the e2e matrix and smoke tier.
 
@@ -1039,7 +1038,7 @@ src/                 guest layer + engine (TypeScript, esbuild-bundled)
   content.ts         entry wiring: key listeners, soft-line hook, playground, boot
   shell/             lifecycle (activation/release), pure parser, event helpers
   overlay.ts         one child↔top envelope for badge, keycast and prompt
-  editor/            adapter-v2 contract, shared line model, fake/flat/rich/ace/mirror adapters
+  editor/            adapter-v2 contract, shared line model, fake/flat/rich/ace adapters
   target.ts          editor resolution, sensitive-field exclusion, iframes/shadow
   keys.ts            KeyboardEvent → canonical key token
   keymap.ts          prefix-aware keymap matcher
@@ -1061,7 +1060,7 @@ src/                 guest layer + engine (TypeScript, esbuild-bundled)
   vim/               the extracted engine (see §4.5)
     dom/             model.ts (block model/caret) + keys.ts (synthetic dispatch)
     sites/           policies.ts (page truths) + keys.ts (semantic vocabulary)
-  editor/            adapter contract, shared line model, flat/rich/mirror/ace
+  editor/            adapter contract, shared line model, flat/rich/ace
                      adapters, rich page recipes, resolver + conformance double
 extension/           manifest (MV2), icons, options.html, playground.html,
                     test harness pages (not all copied into every build)

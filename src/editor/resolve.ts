@@ -5,10 +5,12 @@
  * window it does not own:
  *
  * 1. Ace: a textarea inside `.ace_editor` resolves only when the page-realm
- *    bridge proves the session; otherwise it declines (never the mirror).
- * 2. Key-only mirror: a Docs accessibility textarea.
- * 3. Rich: a contenteditable whose caret the block model can read.
- * 4. Flat: any other input/textarea.
+ *    bridge proves the session; otherwise it declines.
+ * 2. Rich: a contenteditable whose caret the block model can read. Docs'
+ *    accessibility target is contenteditable and runs through this path with
+ *    key-only endpoints.
+ * 3. Flat: any other input/textarea. A key-only windowed text input declines:
+ *    its visible value is not the document, so a flat edit would be wrong.
  *
  * Adapters are per element and cached: a whole-line selection has no text
  * caret on flat/Ace, so the adapter remembers its endpoints between commands.
@@ -18,7 +20,6 @@ import type { EditorAdapter } from "./contract"
 import { isTextInput } from "../editor_utils"
 import { AceAdapter } from "./ace"
 import { FlatAdapter } from "./flat"
-import { MirrorAdapter } from "./mirror"
 import { RichAdapter } from "./rich"
 import { blockCaret } from "../vim/dom/model"
 import { isDomEditor } from "../vim/native_selection"
@@ -38,7 +39,7 @@ export function adapterFor(element: HTMLElement | null | undefined): EditorAdapt
 function resolve(element: HTMLElement): EditorAdapter | null {
     if (isTextInput(element)) {
         if (element.closest(".ace_editor")) return AceAdapter.for(element)
-        if (siteKeyOnly(element)) return new MirrorAdapter(element)
+        if (siteKeyOnly(element)) return null
         return new FlatAdapter(element)
     }
     if (!isDomEditor(element)) return null

@@ -25,7 +25,7 @@ those operations once.
 | # | Decision | Consequence |
 |---|---|---|
 | D1 | **Ambitious rewrite** of the editor layer, not incremental hardening | The surface contract and `editor_session` are deleted at the end of Phase 3 |
-| D2 | **Docs/key-only becomes a real adapter** (`MirrorAdapter`) | `keyOnlyInput`, `nativeFallbacks`, `native_lane.ts` and the per-command mirror branches are deleted |
+| D2 | **Docs/key-only becomes a real adapter** (initially `MirrorAdapter`; later the rich adapter's key-only mode) | `keyOnlyInput`, `nativeFallbacks`, `native_lane.ts` and the per-command mirror branches are deleted |
 | D3 | **Visual-line is folded into visual** (`kind: "line"` on the selection) | `visual/line.ts`'s parallel state machine and ~16 `visual_line_*` commands collapse into the visual implementation |
 | D4 | **Commands branch on capabilities, never on substrate** | `isDomEditor`, `kind === "dom"` and `keyOnly` are forbidden in command modules and enforced by a test |
 | D5 | **The adapter exposes Vim verbs, not offsets** | Motions, text objects, selection shape and structural edits are adapter operations; commands never compute DOM ranges |
@@ -540,7 +540,7 @@ so the soft/paragraph newline and site behaviour stay byte-identical.
 **Final metrics.** Substrate checks in command modules **257 → 0**,
 `sessionFor` **80 → 0**, `surfaceFor` **51 → 0**, `keyOnlyInput` **21 → 0**,
 native fallbacks **11 → 0**, `execCommand` outside adapters **31 → 0**.
-Unit suite **36 files / 483 tests** (12 capability skips); full matrix
+Unit suite **36 files / 456 tests** (6 capability skips); full matrix
 710/710, all 58 e2e suites / 317 tests and production smoke 16/16 green.
 
 **Visual, operator and find are landed on the adapter (2026-12-13).** A first
@@ -576,11 +576,15 @@ find/change suites (152 tests), the full 58-suite / 317-test e2e tier, the
 through the adapter and keeps prompt-match pinning in the boundary module;
 history uses the rich adapter's site-hook → model-chord → native cascade.
 `src/editor/rich_dom.ts`, `rich_objects.ts` and `rich_soft_line.ts` now own
-the page-native recipes, and `mirror.ts` owns its own mirror helpers. The rich
-adapter itself is split by concern: `rich.ts` is a thin contract facade over
+the page-native recipes. The rich adapter itself is split by concern: `rich.ts` is a thin contract facade over
 `rich_state` (projection/rendering), `rich_motions`, `rich_writes` and
 `rich_lines`. Focused jsdom suites cover those modules plus `rich_objects`,
 `rich_dom` and `rich_soft_line`.
+
+`MirrorAdapter` was retired once Docs was confirmed to use an off-screen
+contenteditable target, which the rich adapter's key-only mode serves. A
+key-only text input now resolves to `null` rather than flat-editing its
+windowed value.
 
 The entire legacy layer is deleted: `src/vim/surface/**`,
 `editor_session.ts`, `native_lane.ts`, the old `visual/**`, `operator.ts`,

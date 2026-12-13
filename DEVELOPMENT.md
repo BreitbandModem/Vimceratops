@@ -44,7 +44,7 @@ npm run e2e              # package smoke test, 16 checks
 npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
 ```
 
-At the time of writing the unit suite has 36 files and 483 tests (12 capability skips in the adapter conformance suite). The e2e
+At the time of writing the unit suite has 36 files and 456 tests (6 capability skips in the adapter conformance suite). The e2e
 suite has 58 Jest suite files, including the ProseMirror, Quill, Slate, Lexical,
 CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
 hostile fixtures and the commandline.
