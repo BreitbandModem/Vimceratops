@@ -12,6 +12,7 @@
  * frame. Subscribers see only the topic they asked for and a validated shape.
  */
 import { IS_TOP } from "./frame"
+import { error } from "./shell/log"
 
 export const EXTERNAL_TTL = 2500
 
@@ -68,8 +69,8 @@ function install(): void {
         for (const handler of subscribers) {
             try {
                 handler(message, event.source)
-            } catch (error) {
-                console.error("[vimceratops] overlay handler failed", error)
+            } catch (failure) {
+                error("overlay handler failed", failure)
             }
         }
     })

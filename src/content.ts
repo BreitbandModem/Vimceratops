@@ -21,7 +21,11 @@ import { dispatchExstr, setMode } from "./router"
 import { editorTarget, noteEditor } from "./target"
 import { isEditorBlockableKey } from "./vim/modes"
 import { dispatchSyntheticKey } from "./vim/dom/keys"
-import { adapterFor, setResolutionReporter } from "./editor/resolve"
+import {
+    adapterFor,
+    setAdapterReporter,
+    setResolutionReporter,
+} from "./editor/resolve"
 import {
     applyStored,
     settings,
@@ -35,7 +39,7 @@ import { markReady } from "./testhook"
 import { createLifecycle } from "./shell/lifecycle"
 import { parseKey } from "./shell/parser"
 import { eventElement, isBodyTarget, isUiTarget } from "./shell/events"
-import { log } from "./shell/log"
+import { describeElement, error, log, warn } from "./shell/log"
 
 /** Keys whose Shift-modified form extends a selection in a text field. The
  * browser applies the selection after the keydown handlers finish, so the
@@ -178,6 +182,14 @@ function onKeyDown(event: KeyboardEvent): void {
             // the page a plain Enter instead of swallowing it silently.
             if (!promoted && target.isConnected)
                 dispatchSyntheticKey(target, { key: "Enter" })
+        }).catch(failure => {
+            error(
+                "soft-line promotion failed",
+                describeElement(target),
+                failure,
+            )
+            if (target.isConnected)
+                dispatchSyntheticKey(target, { key: "Enter" })
         })
         return
     }
@@ -241,10 +253,20 @@ if ((window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded
 ;(window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded =
     true
 
-// A model editor the bridge cannot prove would otherwise decline every
-// command in silence. The reporter is gated by `settings.debug`.
+// Resolution and its failures are reported to the debug log (gated by
+// `settings.debug`): which model a target loaded, and why a model editor
+// declined. Without this a bridge failure declines every command in silence.
+setAdapterReporter((element, adapter) =>
+    log(
+        "adapter",
+        adapter.id,
+        `(${adapter.kind})`,
+        "for",
+        describeElement(element),
+        adapter.capabilities,
+    ))
 setResolutionReporter((element, reason) =>
-    log("no editor adapter for", element, "-", reason))
+    warn("no editor adapter for", describeElement(element), "-", reason))
 
 lifecycle.attach()
 window.addEventListener("keydown", onKeyDown, true)

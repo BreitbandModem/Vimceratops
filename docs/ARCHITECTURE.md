@@ -596,9 +596,14 @@ Firefox applies the page's Content Security Policy to content-script
 (the AWS console, GitHub) and every command silently declines while insert
 mode keeps working. `wrappedJSObject` is the page object itself, so its
 expandos (`container.env.editor`, `window.view`, the CM5 wrapper's
-`CodeMirror` instance) and methods are reachable without evaluating a string. A probe that still fails is reported once per
-element through `setResolutionReporter` (gated by `settings.debug`) instead of
-disappearing.
+`CodeMirror` instance) and methods are reachable without evaluating a string.
+Resolved adapters are reported through `setAdapterReporter`, so the debug log
+names the loaded model and its capabilities; a probe that fails is reported
+through `setResolutionReporter` (both gated by `settings.debug`) instead of
+disappearing. The router logs each command with its adapter, warns on declined
+commands and logs caught command failures with the adapter and target element
+(`src/shell/log.ts`: `log`/`warn` follow `settings.debug`, `error` always
+logs).
 
 **Rich page recipes.** `src/editor/rich_dom.ts` owns the page-native open-line
 and linewise-put recipes (`o`/`O`, `p`/`P`), `rich_soft_line.ts` owns empty

@@ -4,6 +4,7 @@
 import {
     adapterFor,
     forgetAdapter,
+    setAdapterReporter,
     setResolutionReporter,
 } from "../src/editor/resolve"
 import { CM5Adapter } from "../src/editor/cm5"
@@ -32,6 +33,57 @@ afterEach(() => {
 test("a plain textarea resolves to the flat adapter", () => {
     const editor = textarea("alpha", 0)
     expect(adapterFor(editor)).toBeInstanceOf(FlatAdapter)
+})
+
+test("resolving an adapter reports the model once per element", () => {
+    const editor = textarea("alpha", 0)
+    const reporter = jest.fn()
+    setAdapterReporter(reporter)
+    try {
+        const first = adapterFor(editor)
+        expect(adapterFor(editor)).toBe(first)
+    } finally {
+        setAdapterReporter(null)
+    }
+    expect(reporter).toHaveBeenCalledTimes(1)
+    expect(reporter).toHaveBeenCalledWith(
+        editor,
+        expect.objectContaining({ id: "flat", kind: "flat" }),
+    )
+})
+
+test("CM5 resolution reports the CM5 model to the adapter reporter", () => {
+    const fake = makeFakeCM5()
+    fake.reset("alpha")
+    const reporter = jest.fn()
+    setAdapterReporter(reporter)
+    try {
+        expect(adapterFor(fake.input)).toBeInstanceOf(CM5Adapter)
+    } finally {
+        setAdapterReporter(null)
+    }
+    expect(reporter).toHaveBeenCalledTimes(1)
+    expect(reporter.mock.calls[0][1].id).toBe("cm5")
+})
+
+test("a key-only text input reports why it declined", () => {
+    const frame = document.createElement("iframe")
+    frame.className = "docs-texteventtarget-iframe"
+    document.body.append(frame)
+    const doc = frame.contentDocument!
+    doc.body.innerHTML = '<textarea id="mirror">alpha</textarea>'
+    const mirror = doc.getElementById("mirror") as HTMLTextAreaElement
+    const reporter = jest.fn()
+    setResolutionReporter(reporter)
+    try {
+        expect(adapterFor(mirror)).toBeNull()
+    } finally {
+        setResolutionReporter(null)
+    }
+    expect(reporter).toHaveBeenCalledWith(
+        mirror,
+        "key-only text input has no document model",
+    )
 })
 
 test("a readable contenteditable resolves to the rich adapter", () => {

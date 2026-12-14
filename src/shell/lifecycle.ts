@@ -31,7 +31,7 @@ import * as keycast from "../keycast"
 import * as ui from "../ui"
 import { isDomEditor } from "../vim/native_selection"
 import { isUiTarget } from "./events"
-import { log } from "./log"
+import { describeElement, error, log } from "./log"
 
 export interface LifecycleDeps {
     /** Drop the count and pending sequence (content owns the badge timer). */
@@ -184,9 +184,9 @@ async function startHostBinding(context: string, key: string): Promise<void> {
             onEditorLost: deactivate,
             onPageTookOver: deactivate,
         })
-    } catch (error) {
+    } catch (failure) {
         hostOwnsKeyboard = false
-        console.error("[vimceratops] host action failed", error)
+        error("host action failed", describeElement(editor), failure)
     }
 }
 
@@ -203,7 +203,7 @@ function activate(target: HTMLElement): void {
     state.suffix = ""
     keycast.setActive(true)
     ui.setActive(true)
-    log("activated", target)
+    log("activated", describeElement(target))
     void refreshExternalBindings()
 }
 
@@ -224,6 +224,7 @@ function standDown(): void {
 function deactivate(): void {
     if (!active) return
     standDown()
+    log("deactivated")
 }
 
 function release(): void {

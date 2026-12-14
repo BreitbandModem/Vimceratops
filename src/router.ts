@@ -14,6 +14,7 @@ import { adapterFor } from "./editor/resolve"
 import * as ui from "./ui"
 import { recordTestClip } from "./testhook"
 import { openCommandline } from "./commandline"
+import { describeElement, error, log, warn } from "./shell/log"
 
 /** The router's side-effect surface. Keeping clipboard, UI and test-hook
  * writes behind this adapter means the dispatch pipeline can be unit-tested
@@ -57,7 +58,7 @@ export function setHostBindingHandler(
 
 async function runHostBinding(context: string, key: string): Promise<void> {
     if (!hostBindingHandler) {
-        console.warn("[vimceratops] Tridactyl host bindings are unavailable")
+        warn("Tridactyl host bindings are unavailable")
         return
     }
     await hostBindingHandler(context, key)
@@ -76,6 +77,7 @@ export function setMode(next: Mode): void {
     }
     state.mode = next
     state.suffix = ""
+    log("mode", previous, "->", next)
     effects.render()
 }
 
@@ -105,16 +107,36 @@ async function runCommandInContext(
 ): Promise<CommandResult> {
     const fn = vimCommands[command]
     if (typeof fn !== "function") {
-        console.warn("[vimceratops] unknown command vim." + command)
+        warn("unknown command vim." + command)
         return undefined
     }
 
     let outcome: CommandResult
     try {
         outcome = await fn(ctx)
-    } catch (error) {
-        console.error("[vimceratops] command failed: vim." + command, error)
+    } catch (failure) {
+        error(
+            "command failed: vim." + command,
+            `adapter=${ctx.adapter?.id ?? "none"}`,
+            describeElement(ctx.editor),
+            failure,
+        )
         return undefined
+    }
+
+    const adapterId = ctx.adapter?.id ?? "none"
+    const details: string[] = [`adapter=${adapterId}`]
+    if (ctx.count > 1) details.push(`count=${ctx.count}`)
+    if (ctx.args.length) details.push(`args=${JSON.stringify(ctx.args)}`)
+    const declined = !!outcome && outcome.ok === false
+    if (declined) {
+        warn(
+            `vim.${command} declined`,
+            ...details,
+            describeElement(ctx.editor),
+        )
+    } else {
+        log(`vim.${command}`, ...details)
     }
 
     applyOutcome(outcome)
@@ -204,9 +226,7 @@ export async function dispatchExstr(exstr: string, count = 1): Promise<void> {
     if (name === "tridactyl.runbinding") {
         const [context, key] = args
         if (!context || !key) {
-            console.warn(
-                "[vimceratops] tridactyl.runbinding needs a context and a key",
-            )
+            warn("tridactyl.runbinding needs a context and a key")
             return
         }
         await runHostBinding(context, key)
@@ -216,5 +236,5 @@ export async function dispatchExstr(exstr: string, count = 1): Promise<void> {
         await runCommand(name.slice("vim.".length), args, count)
         return
     }
-    console.warn("[vimceratops] unknown command string", trimmed)
+    warn("unknown command string", trimmed)
 }

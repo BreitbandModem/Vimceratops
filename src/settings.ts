@@ -67,7 +67,8 @@ export interface Settings {
     keycastEnabled: boolean
     /** A user stylesheet injected into enabled pages. Empty means off. */
     customCss: string
-    /** Log activation, release and mode transitions to the console. */
+    /** Log adapter resolution, commands, mode transitions and warnings to
+     * the console. Caught exceptions are always logged. */
     debug: boolean
     /** Advanced map overrides; an empty command removes a mapping. */
     keymaps: KeymapOverrides

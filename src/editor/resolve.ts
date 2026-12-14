@@ -44,11 +44,23 @@ const adapters = new WeakMap<HTMLElement, EditorAdapter>()
 let reportResolutionFailure: (element: HTMLElement, reason: string) => void =
     () => undefined
 
+/** Installed by the guest to report each newly resolved adapter, so debug
+ * logs can name the model a target loaded. Silent by default. */
+let reportAdapter: (element: HTMLElement, adapter: EditorAdapter) => void =
+    () => undefined
+
 /** Install (or clear) the debug reporter for an unresolved editor. */
 export function setResolutionReporter(
     reporter: ((element: HTMLElement, reason: string) => void) | null,
 ): void {
     reportResolutionFailure = reporter ?? (() => undefined)
+}
+
+/** Install (or clear) the reporter for a newly resolved adapter. */
+export function setAdapterReporter(
+    reporter: ((element: HTMLElement, adapter: EditorAdapter) => void) | null,
+): void {
+    reportAdapter = reporter ?? (() => undefined)
 }
 
 export function adapterFor(element: HTMLElement | null | undefined): EditorAdapter | null {
@@ -71,6 +83,7 @@ export function adapterFor(element: HTMLElement | null | undefined): EditorAdapt
         adapters.set(element, adapter)
         if (content && adapter.id === "cm6")
             adapters.set(content, adapter)
+        reportAdapter(element, adapter)
     }
     return adapter
 }
@@ -95,10 +108,19 @@ function resolve(element: HTMLElement): EditorAdapter | null {
                 )
             return adapter
         }
-        if (siteKeyOnly(element)) return null
+        if (siteKeyOnly(element)) {
+            reportResolutionFailure(
+                element,
+                "key-only text input has no document model",
+            )
+            return null
+        }
         return new FlatAdapter(element)
     }
-    if (!isDomEditor(element)) return null
+    if (!isDomEditor(element)) {
+        reportResolutionFailure(element, "not a DOM editor")
+        return null
+    }
     // A CM6 document lives in the view's state, not in the virtualised DOM
     // the element belongs to. Try the model probe first; a failed probe
     // falls through to the rich path, so a real CM6 editor is never parsed
@@ -112,8 +134,18 @@ function resolve(element: HTMLElement): EditorAdapter | null {
         const rich = blockCaret(element) ? new RichAdapter(element) : null
         if (!rich && codeMirror)
             reportResolutionFailure(element, "CodeMirror view not reachable")
+        else if (!rich)
+            reportResolutionFailure(
+                element,
+                "contenteditable caret could not be read",
+            )
         return rich
-    } catch (_) {
+    } catch (error) {
+        reportResolutionFailure(
+            element,
+            "editor resolution failed: " +
+                (error instanceof Error ? error.message : String(error)),
+        )
         return null
     }
 }

@@ -13,6 +13,7 @@ import {
 } from "./test_helpers"
 
 import { dispatchExstr, setHostBindingHandler, setRouterEffects } from "../src/router"
+import { settings } from "../src/settings"
 
 const { state } = require("../src/state")
 const { runCommand } = require("../src/router")
@@ -41,6 +42,36 @@ afterEach(() => {
     setHostBindingHandler(null)
     setRouterEffects(null)
     document.body.innerHTML = ""
+})
+
+test("debug logging names the adapter and declined commands", async () => {
+    const previous = settings.debug
+    settings.debug = true
+    const info = jest.spyOn(console, "info").mockImplementation(() => undefined)
+    const warning = jest.spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+        const editor = textarea("alpha", 0)
+        state.editor = editor
+
+        await runCommand("forward_char")
+        expect(info).toHaveBeenCalledWith(
+            "[vimceratops]",
+            "vim.forward_char",
+            "adapter=flat",
+        )
+
+        await runCommand("indent")
+        expect(warning).toHaveBeenCalledWith(
+            "[vimceratops]",
+            "vim.indent declined",
+            "adapter=flat",
+            "<textarea#editor>",
+        )
+    } finally {
+        settings.debug = previous
+        info.mockRestore()
+        warning.mockRestore()
+    }
 })
 
 test("tridactyl.runbinding forwards its context and key to the host handler", async () => {
