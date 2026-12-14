@@ -4,15 +4,19 @@
  * The order mirrors the old driver chain so no substrate silently serves a
  * window it does not own:
  *
- * 1. Ace: a textarea inside `.ace_editor` resolves only when the page-realm
+ * 1. CodeMirror 5: an input inside `.CodeMirror` resolves only when the
+ *    page-realm bridge proves the instance; otherwise it declines. The
+ *    hidden textarea is a window, not the document, so it must never fall
+ *    through to the flat adapter.
+ * 2. Ace: a textarea inside `.ace_editor` resolves only when the page-realm
  *    bridge proves the session; otherwise it declines.
- * 2. CodeMirror 6: a contenteditable inside `.cm-editor` resolves only when
+ * 3. CodeMirror 6: a contenteditable inside `.cm-editor` resolves only when
  *    the page-realm probe proves the view; otherwise it falls through to the
  *    rich path.
- * 3. Rich: a contenteditable whose caret the block model can read. Docs'
+ * 4. Rich: a contenteditable whose caret the block model can read. Docs'
  *    accessibility target is contenteditable and runs through this path with
  *    key-only endpoints.
- * 4. Flat: any other input/textarea. A key-only windowed text input declines:
+ * 5. Flat: any other input/textarea. A key-only windowed text input declines:
  *    its visible value is not the document, so a flat edit would be wrong.
  *
  * Adapters are per element and cached: a whole-line selection has no text
@@ -25,6 +29,7 @@ import type { EditorAdapter } from "./contract"
 import { isTextInput } from "../editor_utils"
 import { AceAdapter } from "./ace"
 import { aceDeclineReason } from "./ace_surface"
+import { CM5Adapter } from "./cm5"
 import { CM6Adapter } from "./cm6"
 import { FlatAdapter } from "./flat"
 import { RichAdapter } from "./rich"
@@ -71,6 +76,15 @@ export function adapterFor(element: HTMLElement | null | undefined): EditorAdapt
 }
 
 function resolve(element: HTMLElement): EditorAdapter | null {
+    if (inCodeMirror5(element)) {
+        const adapter = CM5Adapter.for(element)
+        if (!adapter)
+            reportResolutionFailure(
+                element,
+                "CodeMirror 5 instance not reachable",
+            )
+        return adapter
+    }
     if (isTextInput(element)) {
         if (element.closest(".ace_editor")) {
             const adapter = AceAdapter.for(element)
@@ -107,6 +121,14 @@ function resolve(element: HTMLElement): EditorAdapter | null {
 function inCodeMirror(element: HTMLElement): boolean {
     try {
         return !!element.closest(".cm-editor")
+    } catch (_) {
+        return false
+    }
+}
+
+function inCodeMirror5(element: HTMLElement): boolean {
+    try {
+        return !!element.closest(".CodeMirror")
     } catch (_) {
         return false
     }

@@ -11,6 +11,7 @@
     "@lexical/rich-text": "0.54.0",
     "ace-builds": "1.45.2",
     "codemirror": "6.0.2",
+    "codemirror5": "npm:codemirror@5.65.16",
     "lexical": "0.54.0",
     "prosemirror-commands": "1.7.2",
     "prosemirror-history": "1.5.3",

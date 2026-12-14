@@ -6,8 +6,10 @@ import {
     forgetAdapter,
     setResolutionReporter,
 } from "../src/editor/resolve"
+import { CM5Adapter } from "../src/editor/cm5"
 import { FlatAdapter } from "../src/editor/flat"
 import { RichAdapter } from "../src/editor/rich"
+import { makeFakeCM5 } from "./cm5_fixture"
 import {
     caretAt,
     installContentEditable,
@@ -73,6 +75,35 @@ test("an Ace editor without a page handle reports why it declined", () => {
     expect(reporter).toHaveBeenCalledWith(
         element,
         "page object has no matching env.editor",
+    )
+})
+
+test("a CodeMirror 5 textarea resolves to the CM5 adapter", () => {
+    const fake = makeFakeCM5()
+    fake.reset("alpha")
+    expect(adapterFor(fake.input)).toBeInstanceOf(CM5Adapter)
+})
+
+test("a contenteditable CodeMirror 5 input resolves to the CM5 adapter", () => {
+    const fake = makeFakeCM5("contenteditable")
+    fake.reset("alpha")
+    expect(adapterFor(fake.input)).toBeInstanceOf(CM5Adapter)
+})
+
+test("a CodeMirror 5 wrapper without an instance declines instead of flat-editing", () => {
+    const fake = makeFakeCM5()
+    fake.reset("alpha")
+    fake.expose(false)
+    const reporter = jest.fn()
+    setResolutionReporter(reporter)
+    try {
+        expect(adapterFor(fake.input)).toBeNull()
+    } finally {
+        setResolutionReporter(null)
+    }
+    expect(reporter).toHaveBeenCalledWith(
+        fake.input,
+        "CodeMirror 5 instance not reachable",
     )
 })
 

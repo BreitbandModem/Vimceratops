@@ -21,8 +21,8 @@ Vocabulary used throughout, matching the code comments:
   guest "borrows" the keyboard while an editor is focused.
 - **Engine** — `src/vim/`, the extracted Vim command implementations.
 - **Adapter** — the `EditorAdapter` contract in `src/editor/contract.ts`
-  plus the flat, rich, Ace and CodeMirror 6 adapters and the shared
-  `LineEditor` model. Verbs are Vim operations (`move`, `selectObject`,
+  plus the flat, rich, Ace, CodeMirror 5 and CodeMirror 6 adapters and the
+  shared `LineEditor` model. Verbs are Vim operations (`move`, `selectObject`,
   `deleteLine`, `put`), never document offsets.
 - **Integration layer** — the rest of `src/`, which finds editors, parses keys,
   resolves adapters, dispatches commands and draws UI.
@@ -378,10 +378,12 @@ The adapter layer:
 | `rich_soft_line.ts` | 176 | Empty soft-line promotion |
 | `ace.ts` | 293 | Ace session/selection projection |
 | `ace_surface.ts` | 414 | Ace's page-object bridge |
+| `cm5.ts` | 329 | CodeMirror 5 document/selection projection |
+| `cm5_bridge.ts` | 237 | CM5's wrapper-expando probe, state and selection/replace bridge |
 | `cm6.ts` | 340 | CodeMirror 6 document/selection projection |
 | `cm6_bridge.ts` | 300 | CM6's page-object probe, state and transaction bridge |
 | `page_realm.ts` | 14 | `wrappedJSObject` access shared by the model bridges |
-| `resolve.ts` | 73 | Element → adapter resolution and cache |
+| `resolve.ts` | 151 | Element → adapter resolution and cache |
 | `testing/fake.ts` | — | In-memory adapter used by the conformance suite |
 
 #### Document model
@@ -538,6 +540,7 @@ because one Vim command must work on very different editors:
 | `contenteditable` | `RichAdapter` | the block model (`dom/model.ts`) | the page-first cascade: site hook → synthetic key → `beforeinput` → `execCommand` |
 | Docs key-only mirror | `RichAdapter` (`keyOnly`) | the block model with text-level line endpoints | native keys and the `beforeinput` DataTransfer channel |
 | Ace | `AceAdapter` | the page-realm `AceSurface` bridge | `session` range replacement inside Ace's undo manager |
+| CodeMirror 5 | `CM5Adapter` | the page-realm `CM5Bridge` (`wrapper.CodeMirror`: document + selection) | `setSelection` / `replaceRange` on the instance, CM5's own history |
 | CodeMirror 6 | `CM6Adapter` | the page-realm `CM6Bridge` (`view.state.doc` + selection) | one `view.dispatch` transaction, CM6's own history |
 
 ```mermaid
@@ -546,6 +549,7 @@ flowchart LR
     AD --> FLAT["FlatAdapter"]
     AD --> RICH["RichAdapter"]
     AD --> ACE["AceAdapter"]
+    AD --> CM5["CM5Adapter"]
     AD --> CM6["CM6Adapter"]
     AD --> LINE["LineEditor<br/>shared Vim semantics"]
     RICH --> MODEL["dom/model.ts<br/>block read + page-first write"]
@@ -564,22 +568,24 @@ structural verbs a substrate supports (`multiline`, `linewise`, `search`,
 capabilities.
 
 **Shared semantics.** `src/editor/line_editor.ts` implements the Vim
-operations once over a logical-line document. Flat, Ace, CodeMirror 6 and the
-fake adapter synchronise a value/session/document into it and apply the
-recorded `TextEdit` through their own channel; the rich adapter projects
+operations once over a logical-line document. Flat, Ace, CodeMirror 5,
+CodeMirror 6 and the fake adapter synchronise a value/session/document into it
+and apply the recorded `TextEdit` through their own channel; the rich adapter projects
 `editorLines` into it and maps points back through `blockPointToDom`.
 `textdoc.ts` owns the offset/line math. The old parallel visual-line state
 machine is gone: a line selection is `selectionKind: "line"` on the same
 model, with a `reversed` flag for `o` on a single line.
 
 **Resolution.** `src/editor/resolve.ts` caches one adapter per element in a
-`WeakMap`, in the old fail-closed order: Ace (only when the page-realm bridge
-proves the session), then CodeMirror 6 for an element inside `.cm-editor`
-(only when the page-realm probe proves the view; otherwise it falls through),
-then the rich adapter for a readable contenteditable caret (including Docs'
-key-only target), then flat. A key-only text input declines:
+`WeakMap`, in fail-closed order: CodeMirror 5 for an input inside `.CodeMirror`
+(only when the page-realm bridge proves the instance; otherwise it declines
+rather than flat-editing the hidden textarea), then Ace (only when the
+page-realm bridge proves the session), then CodeMirror 6 for an element inside
+`.cm-editor` (only when the page-realm probe proves the view; otherwise it
+falls through), then the rich adapter for a readable contenteditable caret
+(including Docs' key-only target), then flat. A key-only text input declines:
 its visible value is a window, not the document. Line selections have no text caret on
-flat/Ace/CM6, so the adapter remembers their endpoints; the rich adapter keys its
+flat/Ace/CM5/CM6, so the adapter remembers their endpoints; the rich adapter keys its
 line state by the shared editing root so Notion's leaf-to-wrapper swaps keep
 the selection.
 
@@ -589,8 +595,8 @@ Firefox applies the page's Content Security Policy to content-script
 `window.eval` (Bug 1591983), so an eval-built bridge throws on any strict page
 (the AWS console, GitHub) and every command silently declines while insert
 mode keeps working. `wrappedJSObject` is the page object itself, so its
-expandos (`container.env.editor`, `window.view`) and methods are reachable
-without evaluating a string. A probe that still fails is reported once per
+expandos (`container.env.editor`, `window.view`, the CM5 wrapper's
+`CodeMirror` instance) and methods are reachable without evaluating a string. A probe that still fails is reported once per
 element through `setResolutionReporter` (gated by `settings.debug`) instead of
 disappearing.
 
@@ -601,9 +607,11 @@ paragraph objects. These are DOM-shape recipes rather than the generic insert
 cascade, and they preserve site behaviour byte-for-byte.
 
 **History and search.** The rich adapter owns the history cascade (site hook →
-model chord → `execCommand`); CodeMirror's history stays in CM6, reached by a
-proven page-realm chord. This requires the page to include CM6's history
-extension; a page without it has no model history and `u`/`<C-r>` decline.
+model chord → `execCommand`); CodeMirror 6's history stays in CM6, reached by a
+proven page-realm chord, while CodeMirror 5's history is driven through
+`cm.undo()`/`cm.redo()`. The CM6 path requires the page to include CM6's
+history extension; a page without it has no model history and `u`/`<C-r>`
+decline.
 The handler in `vim/history.ts` only adds the restored-selection guard.
 Search selects through the adapter; `vim/search.ts` keeps prompt-match
 pinning for pages that re-assert their own selection.
@@ -979,6 +987,7 @@ in-process HTTP server keyed by request path.
 | `slate` | `/discord` | Slate + React 19 | Discord composer |
 | `lexical` | `/lexical` | Lexical 0.54 | history + lists |
 | `cm6` | `/codemirror` | CodeMirror 6 | virtualized contenteditable |
+| `cm5` | `/codemirror5` | CodeMirror 5 | hidden textarea mirror; instance on the `.CodeMirror` wrapper |
 | `ace` | `/ace` | Ace | hidden mirrored textarea; most `notApplicable` entries |
 | `datadog` | `/datadog` | pill-bar editor | chrome and quoted-token edge cases |
 | `textarea`, `input` | `/textarea`, `/input` | plain fields | `input` skips linewise cases |

@@ -176,6 +176,9 @@ chord, not a test-only `R` map.
 - `codemirror-basic.js` — CodeMirror 6 with the standard basic setup. Its
   document lives in state and only the visible lines are rendered into a
   contenteditable.
+- `codemirror5.js` — CodeMirror 5 with line wrapping. The document and visible
+  cursor live on the instance exposed as `wrapper.CodeMirror`; the hidden
+  textarea is only CM5's input mirror (CodePen's editor shape).
 - `ace-code.js` — Ace with `useWorker: false`. The document lives in Ace's
   session; the hidden textarea is only the input mirror. The Vim layer
   resolves the Ace model surface for every command: reads from the session,

@@ -24,6 +24,12 @@ history.
   focused CM6 e2e suite covers motions, edits, search, history and fallback.
   The real-site manual probe remains; see
   [CODEMIRROR6_PLAN.md](CODEMIRROR6_PLAN.md).
+- **CodeMirror 5 model adapter.** `CM5Adapter` resolves the instance exposed
+  on the `.CodeMirror` wrapper (the hidden textarea is only CM5's input
+  mirror), reads/writes CM5's document and selection, and drives CM5's own
+  undo/redo. A missing instance declines instead of flat-editing the hidden
+  textarea. The `cm5` sandbox runs the shared matrix and a focused e2e suite
+  covers CodePen's DOM shape.
 
 ## Engineering follow-ups
 
@@ -41,9 +47,11 @@ history.
   the discovery channel on one real CM6 site and record it. The adapter plan,
   contract mapping and bridge design are in
   [CODEMIRROR6_PLAN.md](CODEMIRROR6_PLAN.md).
-- **Windowed text inputs.** CodeMirror 5 and similar hidden-textarea editors
-  remain deferred. A new windowed adapter should be built against a real
-  target; the retired mirror is not a stopgap.
+- **CodeMirror 5 real-site probe.** The sandbox covers CM5's DOM shape; still
+  confirm `wrapper.CodeMirror` discovery on CodePen itself.
+- **Other windowed text inputs.** Any further hidden-textarea editor needs
+  its own adapter built against a real target; the retired mirror is not a
+  stopgap.
 
 ## Notion
 
@@ -98,8 +106,5 @@ out of scope.
   path; do not invest in a canvas adapter unless a concrete feature requires
   guest-owned canvas keys.
 - **Named registers.** Out of scope.
-- **CodeMirror 5 / hidden-textarea adapter.** Deferred. CodeMirror 5 is
-  archived upstream; the shape may return for another hidden-textarea editor,
-  but it is not on the roadmap.
 - **Docs claim/stand-down protocol.** Not on the roadmap; it adds persistent
   ownership state without making the canvas editor work.

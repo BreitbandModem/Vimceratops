@@ -115,6 +115,20 @@ export const SANDBOXES: Sandbox[] = [
         editor: "cm-content",
     },
     {
+        // CodeMirror 5: the hidden textarea is only the input mirror; the
+        // document and visible cursor live on the instance exposed through
+        // the `.CodeMirror` wrapper. Reads and writes go through CM5's own
+        // API, with CM5's history owning undo/redo.
+        id: "cm5",
+        page: "/codemirror5",
+        bundle: "codemirror5.js",
+        kind: "code",
+        editor: "editor",
+        // Click a rendered line: the centre of the wrapper can land below the
+        // text, where CM5 does not start a selection or focus its input.
+        focus: "#cm5-editor .CodeMirror-line",
+    },
+    {
         // Ace: the document lives in Ace's session; the hidden textarea is
         // only the input mirror. The model surface serves the whole matrix:
         // reads from the session, writes through session.replace, and undo

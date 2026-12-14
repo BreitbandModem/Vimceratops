@@ -46,7 +46,7 @@ npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
 
 At the time of writing the unit suite has 36 files and 456 tests (6 capability skips in the adapter conformance suite). The e2e
 suite has 60 Jest files (59 suites), including the ProseMirror, Quill, Slate, Lexical,
-CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
+CodeMirror 5, CodeMirror 6, Ace, Datadog and plain-field sandboxes, iframes, shadow roots,
 hostile fixtures and the commandline.
 
 The architecture ratchet in `tests/architecture.test.ts` pins the command-layer
@@ -231,5 +231,5 @@ in [amo/README.md](amo/README.md). Bump `version` in `package.json`,
   supported path.
 - Named registers are out of scope; the unnamed register is the source of
   truth for `p`/`P`.
-- CodeMirror 5 and other hidden-textarea adapters are deferred until a real
-  target appears.
+- CodeMirror 5 is supported through its `.CodeMirror` wrapper expando. Other
+  hidden-textarea editors stay deferred until a real target appears.

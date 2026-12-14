@@ -32,6 +32,9 @@ const common = {
     platform: "browser",
     target: ["firefox121"],
     define: { "process.env.NODE_ENV": '"production"' },
+    // CodeMirror 5 ships its stylesheet separately; the sandbox bundle is
+    // injected as a script, so CSS imports are inlined as text.
+    loader: { ".css": "text" },
     logLevel: "info",
 }
 
