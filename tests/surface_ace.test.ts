@@ -53,11 +53,7 @@ class FakeAceProbe implements SurfaceProbe {
 
 function makeAce(): SurfaceFixture {
     const fake = makeFakeAce()
-    const surface = new AceSurface(
-        fake.element,
-        fake.container,
-        window as Window & typeof globalThis,
-    )
+    const surface = new AceSurface(fake.element, fake.container)
     return { surface, probe: new FakeAceProbe(surface, fake) }
 }
 
@@ -71,4 +67,26 @@ test("declares the model capability profile", () => {
         history: "editor",
         nativeInput: "hidden",
     })
+})
+
+test("resolves without eval even when the page CSP blocks it", () => {
+    const fake = makeFakeAce()
+    const original = window.eval
+    const evalSpy = jest.fn(() => {
+        throw new EvalError("call to eval() blocked by CSP")
+    })
+    ;(window as any).eval = evalSpy
+    try {
+        const surface = new AceSurface(fake.element, fake.container)
+        expect(surface.probe()).toBe(true)
+        fake.text = "alpha beta"
+        expect(surface.snapshot().text()).toBe("alpha beta")
+        expect(surface.setSelection(5)).toBe(true)
+        expect(fake.anchor).toBe(5)
+    } finally {
+        ;(window as any).eval = original
+    }
+    // The page object is reached through wrappedJSObject (same realm in
+    // jsdom), so no string is ever evaluated.
+    expect(evalSpy).not.toHaveBeenCalled()
 })

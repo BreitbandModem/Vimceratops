@@ -24,6 +24,7 @@
 import type { EditorAdapter } from "./contract"
 import { isTextInput } from "../editor_utils"
 import { AceAdapter } from "./ace"
+import { aceDeclineReason } from "./ace_surface"
 import { CM6Adapter } from "./cm6"
 import { FlatAdapter } from "./flat"
 import { RichAdapter } from "./rich"
@@ -32,6 +33,18 @@ import { isDomEditor } from "../vim/native_selection"
 import { siteKeyOnly } from "../vim/sites/policies"
 
 const adapters = new WeakMap<HTMLElement, EditorAdapter>()
+
+/** Installed by the guest to surface a model editor the bridge could not
+ * prove. Silent by default so the adapter layer keeps no console policy. */
+let reportResolutionFailure: (element: HTMLElement, reason: string) => void =
+    () => undefined
+
+/** Install (or clear) the debug reporter for an unresolved editor. */
+export function setResolutionReporter(
+    reporter: ((element: HTMLElement, reason: string) => void) | null,
+): void {
+    reportResolutionFailure = reporter ?? (() => undefined)
+}
 
 export function adapterFor(element: HTMLElement | null | undefined): EditorAdapter | null {
     if (!element) return null
@@ -59,7 +72,15 @@ export function adapterFor(element: HTMLElement | null | undefined): EditorAdapt
 
 function resolve(element: HTMLElement): EditorAdapter | null {
     if (isTextInput(element)) {
-        if (element.closest(".ace_editor")) return AceAdapter.for(element)
+        if (element.closest(".ace_editor")) {
+            const adapter = AceAdapter.for(element)
+            if (!adapter)
+                reportResolutionFailure(
+                    element,
+                    aceDeclineReason(element) ?? "Ace bridge declined",
+                )
+            return adapter
+        }
         if (siteKeyOnly(element)) return null
         return new FlatAdapter(element)
     }
@@ -68,12 +89,16 @@ function resolve(element: HTMLElement): EditorAdapter | null {
     // the element belongs to. Try the model probe first; a failed probe
     // falls through to the rich path, so a real CM6 editor is never parsed
     // as ordinary rich text while a readable contenteditable still works.
-    if (inCodeMirror(element)) {
+    const codeMirror = inCodeMirror(element)
+    if (codeMirror) {
         const adapter = CM6Adapter.for(element)
         if (adapter) return adapter
     }
     try {
-        return blockCaret(element) ? new RichAdapter(element) : null
+        const rich = blockCaret(element) ? new RichAdapter(element) : null
+        if (!rich && codeMirror)
+            reportResolutionFailure(element, "CodeMirror view not reachable")
+        return rich
     } catch (_) {
         return null
     }

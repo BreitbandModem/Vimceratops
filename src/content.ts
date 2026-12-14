@@ -21,7 +21,7 @@ import { dispatchExstr, setMode } from "./router"
 import { editorTarget, noteEditor } from "./target"
 import { isEditorBlockableKey } from "./vim/modes"
 import { dispatchSyntheticKey } from "./vim/dom/keys"
-import { adapterFor } from "./editor/resolve"
+import { adapterFor, setResolutionReporter } from "./editor/resolve"
 import {
     applyStored,
     settings,
@@ -240,6 +240,11 @@ if ((window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded
     throw new Error("vimceratops already loaded")
 ;(window as unknown as { __vimceratopsLoaded?: boolean }).__vimceratopsLoaded =
     true
+
+// A model editor the bridge cannot prove would otherwise decline every
+// command in silence. The reporter is gated by `settings.debug`.
+setResolutionReporter((element, reason) =>
+    log("no editor adapter for", element, "-", reason))
 
 lifecycle.attach()
 window.addEventListener("keydown", onKeyDown, true)

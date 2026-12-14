@@ -33,6 +33,9 @@ export class EditorPages {
     constructor(
         private pages: Record<string, string>,
         private assets: Record<string, string> = {},
+        /** Response headers per page path. A strict CSP page proves the model
+         * bridges do not depend on page-realm eval. */
+        private headers: Record<string, Record<string, string>> = {},
     ) {
         this.server = createServer((request, response) => {
             void this.respond(request.url ?? "/", response)
@@ -46,6 +49,8 @@ export class EditorPages {
         const page = this.pages[url]
         if (page !== undefined) {
             response.setHeader("Content-Type", "text/html; charset=utf-8")
+            for (const [name, value] of Object.entries(this.headers[url] ?? {}))
+                response.setHeader(name, value)
             response.end(page)
             return
         }

@@ -25,6 +25,24 @@ test("an exposed page handle resolves the adapter", () => {
     expect(CM6Adapter.for(fake.content)).toBeInstanceOf(CM6Adapter)
 })
 
+test("the bridge never evaluates a string, so a page CSP cannot block it", () => {
+    const fake = makeFakeCM6()
+    fake.reset("alpha", 0, 0)
+    const original = window.eval
+    const evalSpy = jest.fn(() => {
+        throw new EvalError("call to eval() blocked by CSP")
+    })
+    ;(window as any).eval = evalSpy
+    try {
+        const adapter = CM6Adapter.for(fake.content)
+        expect(adapter).toBeInstanceOf(CM6Adapter)
+        expect(adapter!.caretLineText()).toBe("alpha")
+    } finally {
+        ;(window as any).eval = original
+    }
+    expect(evalSpy).not.toHaveBeenCalled()
+})
+
 test("EditorView.findFromDOM resolves the adapter", () => {
     const fake = makeFakeCM6()
     fake.expose("editorview")

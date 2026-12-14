@@ -377,9 +377,10 @@ The adapter layer:
 | `rich_objects.ts` | 278 | Code-span and structural paragraph objects |
 | `rich_soft_line.ts` | 176 | Empty soft-line promotion |
 | `ace.ts` | 293 | Ace session/selection projection |
-| `ace_surface.ts` | 443 | Ace's page-realm bridge |
+| `ace_surface.ts` | 414 | Ace's page-object bridge |
 | `cm6.ts` | 340 | CodeMirror 6 document/selection projection |
-| `cm6_bridge.ts` | 339 | CM6's page-realm probe, state and transaction bridge |
+| `cm6_bridge.ts` | 300 | CM6's page-object probe, state and transaction bridge |
+| `page_realm.ts` | 14 | `wrappedJSObject` access shared by the model bridges |
 | `resolve.ts` | 73 | Element → adapter resolution and cache |
 | `testing/fake.ts` | — | In-memory adapter used by the conformance suite |
 
@@ -487,7 +488,9 @@ Consequences: framework models stay authoritative, native undo gets one step
 per edit, and the guest never corrupts a page. The synthetic-key dispatcher
 lives in `dom/keys.ts` and stays site-neutral; it runs in the **page realm** via
 `wrappedJSObject`/`eval` so page handlers (`Notion`'s full-event-shape checks,
-Jira's ProseMirror keymap) accept the events.
+Jira's ProseMirror keymap) accept the events. It is the one page channel still
+built with `eval`: where a page's CSP blocks that, the synthetic-key fallbacks
+decline (the model bridges above do not depend on it).
 
 #### Undo/redo and history
 
@@ -579,6 +582,17 @@ its visible value is a window, not the document. Line selections have no text ca
 flat/Ace/CM6, so the adapter remembers their endpoints; the rich adapter keys its
 line state by the shared editing root so Notion's leaf-to-wrapper swaps keep
 the selection.
+
+**Page access and CSP.** The model adapters reach the page's own objects
+through `wrappedJSObject` (`src/editor/page_realm.ts`), never `window.eval`.
+Firefox applies the page's Content Security Policy to content-script
+`window.eval` (Bug 1591983), so an eval-built bridge throws on any strict page
+(the AWS console, GitHub) and every command silently declines while insert
+mode keeps working. `wrappedJSObject` is the page object itself, so its
+expandos (`container.env.editor`, `window.view`) and methods are reachable
+without evaluating a string. A probe that still fails is reported once per
+element through `setResolutionReporter` (gated by `settings.debug`) instead of
+disappearing.
 
 **Rich page recipes.** `src/editor/rich_dom.ts` owns the page-native open-line
 and linewise-put recipes (`o`/`O`, `p`/`P`), `rich_soft_line.ts` owns empty

@@ -26,11 +26,7 @@ runAdapterConformance({
         fake.anchor = offsetAt(lines, starts, caret)
         fake.head = offsetAt(lines, starts, head ?? caret)
         fake.backwards = fake.head < fake.anchor
-        const surface = new AceSurface(
-            fake.element,
-            fake.container,
-            window as Window & typeof globalThis,
-        )
+        const surface = new AceSurface(fake.element, fake.container)
         const adapter = new AceAdapter(surface)
         return {
             adapter,

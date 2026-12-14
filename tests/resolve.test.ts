@@ -1,7 +1,11 @@
 /// <reference types="jest" />
 /** Adapter resolution: Docs' contenteditable mirror, plain fields and the
  * fail-closed key-only text-input case. */
-import { adapterFor, forgetAdapter } from "../src/editor/resolve"
+import {
+    adapterFor,
+    forgetAdapter,
+    setResolutionReporter,
+} from "../src/editor/resolve"
 import { FlatAdapter } from "../src/editor/flat"
 import { RichAdapter } from "../src/editor/rich"
 import {
@@ -53,6 +57,23 @@ test("Docs' contenteditable event target resolves to the rich adapter", () => {
     selection.addRange(range)
 
     expect(adapterFor(mirror)).toBeInstanceOf(RichAdapter)
+})
+
+test("an Ace editor without a page handle reports why it declined", () => {
+    document.body.innerHTML =
+        '<div class="ace_editor"><textarea id="ace"></textarea></div>'
+    const element = document.getElementById("ace") as HTMLElement
+    const reporter = jest.fn()
+    setResolutionReporter(reporter)
+    try {
+        expect(adapterFor(element)).toBeNull()
+    } finally {
+        setResolutionReporter(null)
+    }
+    expect(reporter).toHaveBeenCalledWith(
+        element,
+        "page object has no matching env.editor",
+    )
 })
 
 test("a key-only text input declines instead of flat-editing the window", () => {

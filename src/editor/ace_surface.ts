@@ -1,8 +1,15 @@
 /**
  * The Ace editing surface: Ace's own `session` and `selection`, reached
- * through a page-realm bridge. The hidden textarea the engine resolves is
+ * through the page's own objects. The hidden textarea the engine resolves is
  * only Ace's input mirror; reads run against the document the editor
  * actually renders.
+ *
+ * Page access goes through `wrappedJSObject`, never `eval`. Firefox applies
+ * the page's Content Security Policy to `window.eval` from a content script,
+ * so a strict page (the AWS console, GitHub) throws an EvalError and a bridge
+ * compiled that way silently declines every command. `wrappedJSObject` is the
+ * page's object itself, so Ace's expando back-reference (`container.env.editor`)
+ * and its methods are reachable without evaluating a string.
  *
  * Offsets are UTF-16 code units. Ace documents are JavaScript strings with
  * hard breaks as `\n`, and `document.positionToIndex`/`indexToPosition` count
@@ -10,20 +17,17 @@
  * `caretBlock` uses the shared `textspans` math over `session.getValue()`.
  *
  * Freshness: this driver is `"always"` by decision for M2 - every `snapshot()`
- * performs one page-realm read of the value, selection and wrap mode, the
+ * performs one page-object read of the value, selection and wrap mode, the
  * same per-command economics the flat substrate already pays. The upgrade
  * path (when a measured long-document case demands it) is to subscribe to the
  * session's change signal, keep a version, and declare `"versioned"`.
  *
  * Fail-closed chain: `create()` returns null on any doubt - no `.ace_editor`
- * ancestor, no page realm, no `container.env.editor`, a failed identity
- * probe, or any page-realm call throwing. The resolver then falls through to
- * `flatSurfaceFor`, which structurally refuses a `.ace_editor` mirror, so a
- * real editor whose bridge fails declines rather than editing the windowed
- * mirror. Surface methods never
- * throw: a failed read degrades to an empty snapshot (so a motion declines
- * and the router's native-key fallback still fires), and the element's cache
- * entry is dropped so the next resolve re-probes or falls back.
+ * ancestor, no page object, no `container.env.editor`, a failed identity
+ * probe, or any page call throwing. The resolver then declines rather than
+ * editing the windowed mirror. Surface methods never throw: a failed read
+ * degrades to an empty snapshot (so a motion declines), and the element's
+ * cache entry is dropped so the next resolve re-probes.
  */
 import { isTextInput } from "../editor_utils"
 import {
@@ -39,6 +43,7 @@ import {
     UnitSpan,
 } from "../vim/snapshot"
 import { blockAt, lineSpans } from "../vim/textspans"
+import { pageObject } from "./page_realm"
 
 interface AceSelection {
     anchor: Offset
@@ -51,126 +56,23 @@ interface AceState {
     wrapping: boolean
 }
 
-/** Reader shape of a page-realm bridge call. It receives the page elements,
- * so no page text or state is ever interpolated into the eval'd source. Only
- * primitives (string/number/boolean/null) cross the boundary. */
-type PageBridge = (
-    container: HTMLElement,
-    elem: HTMLElement,
-    op: string,
-    a?: number,
-    b?: number,
-    c?: string,
-) => boolean | string | number | null
-
-/** One compiled bridge per window realm, as in `dom.ts`. */
-const pageBridges = new WeakMap<object, PageBridge>()
-
-/** The created surface per editor textarea. Dropped when any page-realm call
- * fails, so the next resolve re-probes or falls back to the flat lane. */
+/** The created surface per editor textarea. Dropped when any page read or
+ * write fails, so the next resolve re-probes. */
 const aceSurfaces = new WeakMap<HTMLElement, AceSurface>()
 
-/** Compile the static bridge once per window. `eval` is reached through
- * `wrappedJSObject`, so the function runs with page privileges and can see
- * Ace's expando back-reference (`container.env`), which Xray vision hides. */
-function pageBridge(win: Window & typeof globalThis): PageBridge | null {
-    const scope = (win as any).wrappedJSObject ?? win
-    const cached = pageBridges.get(scope)
-    if (cached) return cached
-    const evalInPage = scope.eval
-    if (typeof evalInPage !== "function") return null
-    try {
-        const bridge = evalInPage(`(function (container, elem, op, a, b, c) {
-            function editorFor(node) {
-                var editor = node && node.env && node.env.editor
-                if (!editor || !editor.container || editor.container !== node)
-                    return null
-                var session = editor.session
-                if (!session || typeof session.getValue !== "function" ||
-                    typeof session.getSelection !== "function" ||
-                    typeof session.getDocument !== "function")
-                    return null
-                return editor
-            }
-            var editor = null
-            switch (op) {
-                case "probe": {
-                    editor = editorFor(container)
-                    if (!editor || !container.contains(elem)) return false
-                    return true
-                }
-                case "state": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    var session = editor.session
-                    var selection = session.getSelection()
-                    var range = selection.getRange()
-                    var doc = session.getDocument()
-                    var backwards = selection.isBackwards()
-                    return JSON.stringify({
-                        text: session.getValue(),
-                        anchor: doc.positionToIndex(backwards ? range.end : range.start),
-                        head: doc.positionToIndex(backwards ? range.start : range.end),
-                        wrapping: !!session.getUseWrapMode(),
-                    })
-                }
-                case "setSelection": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    var doc = editor.session.getDocument()
-                    var head = b === undefined ? a : b
-                    var start = doc.indexToPosition(Math.min(a, head))
-                    var end = doc.indexToPosition(Math.max(a, head))
-                    editor.session.getSelection().setSelectionRange(
-                        { start: start, end: end }, head < a)
-                    return true
-                }
-                case "replace": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    var doc = editor.session.getDocument()
-                    editor.session.replace({
-                        start: doc.indexToPosition(a),
-                        end: doc.indexToPosition(b),
-                    }, c === undefined ? "" : String(c))
-                    return true
-                }
-                case "undo":
-                case "redo": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    var manager = editor.session.getUndoManager()
-                    return !!(op === "undo" ? manager.undo() : manager.redo())
-                }
-                case "focus": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    editor.focus()
-                    return true
-                }
-                case "reveal": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    var position = editor.session.getDocument().indexToPosition(a)
-                    editor.renderer.scrollCursorIntoView(position, 0.5)
-                    return true
-                }
-                case "group": {
-                    editor = editorFor(container)
-                    if (!editor) return null
-                    editor.session.getUndoManager().startNewGroup()
-                    return true
-                }
-                default:
-                    return null
-            }
-        })`)
-        if (typeof bridge !== "function") return null
-        pageBridges.set(scope, bridge)
-        return bridge
-    } catch (_) {
-        return null
-    }
+/** Why the last `create()` declined, for the debug reporter. Only written on
+ * a failed create, never read on the command path. */
+const aceDeclines = new WeakMap<HTMLElement, string>()
+
+function decline(element: HTMLElement, reason: string): null {
+    aceDeclines.set(element, reason)
+    return null
+}
+
+/** The reason `create()` last declined this element, or null. Diagnostics
+ * only: the debug reporter in `resolve.ts` prints it once per element. */
+export function aceDeclineReason(element: HTMLElement): string | null {
+    return aceDeclines.get(element) ?? null
 }
 
 const aceCapabilities: SurfaceCapabilities = {
@@ -233,24 +135,51 @@ export class AceSurface implements EditingSurface {
 
     private readonly element: HTMLElement
     private readonly container: HTMLElement
-    private readonly window: Window & typeof globalThis
     private versionValue = 0
     private wrapModeValue = false
 
-    constructor(
-        element: HTMLElement,
-        container: HTMLElement,
-        win: Window & typeof globalThis,
-    ) {
+    constructor(element: HTMLElement, container: HTMLElement) {
         this.element = element
         this.container = container
-        this.window = win
     }
 
     /** Live from the editor: the last page read refreshes the wrap flag, so a
      * page that toggles wrapping is reflected on the next command. */
     get capabilities(): SurfaceCapabilities {
         return { ...aceCapabilities, wrapping: this.wrapModeValue }
+    }
+
+    /** The page's editor object, or null when the DOM no longer proves one.
+     * The identity check is two-way: the container's own expando must point
+     * at an editor that reports the same container. */
+    private editor(): any | null {
+        if (!this.element.isConnected || !this.container.isConnected) return null
+        try {
+            const container = pageObject(this.container)
+            const editor = container?.env?.editor
+            if (!editor || !editor.container || editor.container !== container)
+                return null
+            const session = editor.session
+            if (
+                !session ||
+                typeof session.getValue !== "function" ||
+                typeof session.getSelection !== "function" ||
+                typeof session.getDocument !== "function"
+            )
+                return null
+            return editor
+        } catch (_) {
+            return null
+        }
+    }
+
+    /** Prove the back-reference both ways before the driver caches us. */
+    probe(): boolean {
+        try {
+            return !!this.editor() && this.container.contains(this.element)
+        } catch (_) {
+            return false
+        }
     }
 
     snapshot(): Snapshot {
@@ -285,7 +214,7 @@ export class AceSurface implements EditingSurface {
         )
             return { applied: false, reason: "rejected" }
 
-        if (this.call("replace", plan.from, plan.to, plan.text) !== true)
+        if (!this.replace(plan.from, plan.to, plan.text))
             return { applied: false, reason: "unsupported" }
         this.versionValue++
         this.setSelection(select.anchor, head)
@@ -293,12 +222,24 @@ export class AceSurface implements EditingSurface {
     }
 
     setSelection(anchor: Offset, head?: Offset): boolean {
+        const editor = this.editor()
+        if (!editor) return false
         const nextHead = head ?? anchor
-        return this.call("setSelection", anchor, nextHead) === true
+        try {
+            const selection = editor.session.getSelection()
+            selection.setSelectionRange(
+                this.range(editor, Math.min(anchor, nextHead), Math.max(anchor, nextHead)),
+                nextHead < anchor,
+            )
+            return true
+        } catch (_) {
+            this.invalidate()
+            return false
+        }
     }
 
     /** Ace's offsets are already global: a block id is its line-start offset,
-     * so the block-local write is the same page-realm selection call. */
+     * so the block-local write is the same page-object selection call. */
     setCaretInBlock(block: BlockRef, offset: Offset): boolean {
         if (typeof block !== "number") return false
         if (!(offset >= 0)) return false
@@ -306,23 +247,32 @@ export class AceSurface implements EditingSurface {
     }
 
     focus(): void {
-        this.call("focus")
+        const editor = this.editor()
+        if (!editor) return
+        try {
+            editor.focus()
+        } catch (_) {
+            this.invalidate()
+        }
     }
 
     reveal(offset: Offset): void {
-        this.call("reveal", offset)
+        const editor = this.editor()
+        if (!editor) return
+        try {
+            const position = editor.session.getDocument().indexToPosition(offset)
+            editor.renderer.scrollCursorIntoView(position, 0.5)
+        } catch (_) {
+            this.invalidate()
+        }
     }
 
     undo(): boolean {
-        if (this.call("undo") !== true) return false
-        this.versionValue++
-        return true
+        return this.history("undo")
     }
 
     redo(): boolean {
-        if (this.call("redo") !== true) return false
-        this.versionValue++
-        return true
+        return this.history("redo")
     }
 
     /** Ace's undo manager merges synchronously issued deltas into one group
@@ -330,61 +280,96 @@ export class AceSurface implements EditingSurface {
      * boundary: open before the sequence and close after it, so the next
      * command does not join. M3 exercises real grouping (3p, dot-repeat). */
     transaction<T>(_label: string, fn: () => T): T {
-        this.call("group")
+        this.group()
         try {
             return fn()
         } finally {
-            this.call("group")
+            this.group()
+        }
+    }
+
+    private group(): void {
+        const editor = this.editor()
+        if (!editor) return
+        try {
+            editor.session.getUndoManager().startNewGroup()
+        } catch (_) {
+            this.invalidate()
+        }
+    }
+
+    private history(operation: "undo" | "redo"): boolean {
+        const editor = this.editor()
+        if (!editor) return false
+        try {
+            const manager = editor.session.getUndoManager()
+            const changed = operation === "undo" ? manager.undo() : manager.redo()
+            if (!changed) return false
+            this.versionValue++
+            return true
+        } catch (_) {
+            this.invalidate()
+            return false
+        }
+    }
+
+    /** A page-owned Ace range for the given engine offsets.
+     *
+     * `Selection.getRange()` returns a fresh page-realm `Range`, and it is
+     * reused rather than constructing `{start, end}` here: page code cannot
+     * read the properties of a content-script object, so an editor API would
+     * see an empty range. */
+    private range(editor: any, from: Offset, to: Offset): any {
+        const document = editor.session.getDocument()
+        const range = editor.session.getSelection().getRange()
+        range.start = document.indexToPosition(from)
+        range.end = document.indexToPosition(to)
+        return range
+    }
+
+    private replace(from: Offset, to: Offset, text: string): boolean {
+        const editor = this.editor()
+        if (!editor) return false
+        try {
+            editor.session.replace(this.range(editor, from, to), text)
+            return true
+        } catch (_) {
+            this.invalidate()
+            return false
         }
     }
 
     private readState(): AceState | null {
-        const raw = this.call("state")
-        if (typeof raw !== "string") return null
+        const editor = this.editor()
+        if (!editor) return null
         try {
-            const data = JSON.parse(raw)
+            const session = editor.session
+            const selection = session.getSelection()
+            const range = selection.getRange()
+            const document = session.getDocument()
+            const backwards = !!selection.isBackwards()
+            const anchor = document.positionToIndex(
+                backwards ? range.end : range.start,
+            )
+            const head = document.positionToIndex(
+                backwards ? range.start : range.end,
+            )
+            const text = session.getValue()
             if (
-                typeof data.text !== "string" ||
-                typeof data.anchor !== "number" ||
-                typeof data.head !== "number" ||
-                typeof data.wrapping !== "boolean"
+                typeof text !== "string" ||
+                typeof anchor !== "number" ||
+                typeof head !== "number"
             ) {
                 this.invalidate()
                 return null
             }
-            this.wrapModeValue = data.wrapping
+            const wrapping = !!session.getUseWrapMode()
+            this.wrapModeValue = wrapping
             return {
-                text: data.text,
-                selection: { anchor: data.anchor, head: data.head },
-                wrapping: data.wrapping,
+                text: text,
+                selection: { anchor: anchor, head: head },
+                wrapping: wrapping,
             }
-        } catch (_) {
-            this.invalidate()
-            return null
-        }
-    }
-
-    /** One page-realm call. Any throw or sentinel null drops this element's
-     * cache entry; legitimate `false` results (nothing to undo) do not. */
-    private call(
-        op: string,
-        a?: number,
-        b?: number,
-        c?: string,
-    ): boolean | string | number | null {
-        if (!this.element.isConnected || !this.container.isConnected) {
-            this.invalidate()
-            return null
-        }
-        const bridge = pageBridge(this.window)
-        if (!bridge) {
-            this.invalidate()
-            return null
-        }
-        try {
-            const result = bridge(this.container, this.element, op, a, b, c)
-            if (result === null) this.invalidate()
-            return result
         } catch (_) {
             this.invalidate()
             return null
@@ -420,24 +405,15 @@ export const aceDriver = {
         try {
             container = elem.closest(".ace_editor")
         } catch (_) {
-            return null
+            return decline(elem, "no .ace_editor ancestor")
         }
-        if (!container) return null
-        const win = elem.ownerDocument?.defaultView
-        if (!win) return null
-        const bridge = pageBridge(win)
-        if (!bridge) return null
+        if (!container) return decline(elem, "no .ace_editor ancestor")
 
-        let probe: boolean | string | number | null = null
-        try {
-            probe = bridge(container as HTMLElement, elem, "probe")
-        } catch (_) {
-            return null
-        }
-        if (probe !== true) return null
-
-        const surface = new AceSurface(elem, container as HTMLElement, win)
+        const surface = new AceSurface(elem, container as HTMLElement)
+        if (!surface.probe())
+            return decline(elem, "page object has no matching env.editor")
         aceSurfaces.set(elem, surface)
+        aceDeclines.delete(elem)
         return surface
     },
 }
