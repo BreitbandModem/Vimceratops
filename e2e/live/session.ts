@@ -138,8 +138,16 @@ export class LiveBrowser {
             let restored = false
             if (saved) {
                 const savedOrigin = originOf(saved.url)
+                const targetUrl = overrideUrl || saved.url
+                const targetOrigin = originOf(targetUrl) || savedOrigin
                 try {
-                    if (savedOrigin) await driver.get(savedOrigin)
+                    // A site root can redirect to its identity host before
+                    // the session cookies exist, and cookie writes then fail
+                    // for the wrong domain. Land on a same-origin static
+                    // path first, install the session, then open the app.
+                    await driver.get(targetOrigin
+                        ? `${targetOrigin}/favicon.ico`
+                        : targetUrl)
                     for (const cookie of saved.cookies) {
                         const spec: Record<string, any> = { ...cookie }
                         if (
@@ -161,7 +169,7 @@ export class LiveBrowser {
                         await driver.getCurrentUrl().catch(() => ""),
                     )
                     if (
-                        currentOrigin === savedOrigin &&
+                        currentOrigin === targetOrigin &&
                         Object.keys(saved.localStorage).length
                     ) {
                         for (const [key, value] of Object.entries(
@@ -174,12 +182,6 @@ export class LiveBrowser {
                             ).catch(() => undefined)
                         }
                     }
-                } catch (_) {
-                    // Fall through to a manual login prompt.
-                }
-                try {
-                    const targetUrl = overrideUrl || saved.url
-                    const targetOrigin = originOf(targetUrl)
                     await driver.get(targetUrl)
                     await driver.wait(async () => {
                         // An expired session redirects to the identity host;
@@ -196,7 +198,7 @@ export class LiveBrowser {
                     }, 12000, "saved session did not restore the site")
                     restored = true
                 } catch (_) {
-                    restored = false
+                    // Fall through to a manual login prompt.
                 }
                 if (restored) {
                     process.stdout.write(
