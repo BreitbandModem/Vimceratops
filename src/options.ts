@@ -508,6 +508,15 @@ function onEdit(event?: Event): void {
         schedulePlayground()
         return
     }
+    // The draft controls for a new site rule are not part of the saved form
+    // until Add rule appends them to the list.
+    if (
+        event?.target === sitePattern ||
+        event?.target === siteEnabled ||
+        event?.target === siteNewline
+    ) {
+        return
+    }
     markDirty()
     schedulePlayground()
 }

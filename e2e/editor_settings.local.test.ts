@@ -679,6 +679,26 @@ test("the options page saves settings", async () => {
             'return document.getElementById("save").disabled',
         ),
     ).toBe(true)
+    // Typing a draft site rule is not a saved edit until Add rule is clicked.
+    await session.execute(`
+        document.getElementById("site-pattern").value = "draft.example"
+        document.getElementById("site-pattern").dispatchEvent(
+            new Event("input", { bubbles: true }),
+        )
+        document.getElementById("site-enabled").value = "false"
+        document.getElementById("site-enabled").dispatchEvent(
+            new Event("change", { bubbles: true }),
+        )
+        return true
+    `)
+    expect(
+        await session.execute<boolean>(`
+            return document.getElementById("save").disabled
+                && document.getElementById("discard").disabled
+                && document.getElementById("status").textContent === ""
+                && !document.title.includes("unsaved")
+        `),
+    ).toBe(true)
     await session.execute(`
         document.getElementById("enabled").checked = false
         document.getElementById("site-pattern").value = "example.com"
