@@ -1,9 +1,10 @@
 # CodeMirror 6 adapter — implementation plan
 
-Status: **implemented for the CM6 sandbox** (Phases 0–4, except the
-real-site manual probe). The adapter and bridge are in `src/editor/cm6.ts`
-and `src/editor/cm6_bridge.ts`; the full sandbox matrix, the focused CM6 e2e
-suite and the production smoke pass. The real-site discovery check remains.
+Status: **implemented** (Phases 0–4). The adapter and bridge are in
+`src/editor/cm6.ts` and `src/editor/cm6_bridge.ts`; the full sandbox matrix,
+the focused CM6 e2e suite and the production smoke pass. The live probe
+(`npm run test:live -- --site cm6 --headless`) confirms the `window.view`
+discovery channel on the public CodeMirror 6 playground.
 
 This is the first dedicated model-adapter experiment
 after `AceAdapter`. It is deliberately scoped to CM6 and to the existing

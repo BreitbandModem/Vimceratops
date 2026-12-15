@@ -22,14 +22,16 @@ history.
   one transaction through a page-realm bridge, with a conservative probe and
   rich fallback. The CM6 matrix shard is 61/61 with no new exclusions, and a
   focused CM6 e2e suite covers motions, edits, search, history and fallback.
-  The real-site manual probe remains; see
-  [CODEMIRROR6_PLAN.md](CODEMIRROR6_PLAN.md).
+  The live probe covers the public CodeMirror playground at
+  `codemirror.net` (`npm run test:live -- --site cm6 --headless`), confirming
+  the `window.view` discovery channel.
 - **CodeMirror 5 model adapter.** `CM5Adapter` resolves the instance exposed
   on the `.CodeMirror` wrapper (the hidden textarea is only CM5's input
   mirror), reads/writes CM5's document and selection, and drives CM5's own
   undo/redo. A missing instance declines instead of flat-editing the hidden
-  textarea. The `cm5` sandbox runs the shared matrix and a focused e2e suite
-  covers CodePen's DOM shape.
+  textarea. The `cm5` sandbox runs the shared matrix, a focused e2e suite
+  covers CodePen's DOM shape, and the live probe covers the public
+  CodeMirror 5 playground (`npm run test:live -- --site cm5 --headless`).
 
 ## Engineering follow-ups
 
@@ -43,12 +45,6 @@ history.
 - **Page-recipe coverage.** The extracted rich modules have focused jsdom
   suites. Keep adding a case there whenever a site quirk moves out of e2e-only
   coverage.
-- **CodeMirror 6 real-site probe.** The sandbox exposes `window.view`; confirm
-  the discovery channel on one real CM6 site and record it. The adapter plan,
-  contract mapping and bridge design are in
-  [CODEMIRROR6_PLAN.md](CODEMIRROR6_PLAN.md).
-- **CodeMirror 5 real-site probe.** The sandbox covers CM5's DOM shape; still
-  confirm `wrapper.CodeMirror` discovery on CodePen itself.
 - **Other windowed text inputs.** Any further hidden-textarea editor needs
   its own adapter built against a real target; the retired mirror is not a
   stopgap.

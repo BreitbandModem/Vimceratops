@@ -112,16 +112,23 @@ beforeAll(async () => {
     target = new LiveTarget(browser, profile)
     await target.attach()
     configureMatrix(target, profile.fixture)
-    await browser.saveSession()
-    process.stdout.write(
-        `Saved ${profile.name} login session (cookies + localStorage) to ${
-            sessionFile(profile.id)
-        } (use --fresh to force a new login)\n`,
-    )
+    if (profile.public) {
+        process.stdout.write(
+            `Running public ${profile.name} probe at ${siteUrl}\n`,
+        )
+    } else {
+        await browser.saveSession()
+        process.stdout.write(
+            `Saved ${profile.name} login session (cookies + localStorage) to ${
+                sessionFile(profile.id)
+            } (use --fresh to force a new login)\n`,
+        )
+    }
 }, 30 * 60 * 1000)
 
 afterAll(async () => {
-    await browser?.saveSession().catch(() => undefined)
+    if (!profile.public)
+        await browser?.saveSession().catch(() => undefined)
     const finishedAt = new Date().toISOString()
     const deviations = records.filter(record =>
         record.status === "deviation" || record.status === "known-deviation")

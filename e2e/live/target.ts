@@ -359,10 +359,35 @@ export class LiveTarget implements MatrixTarget {
         this.record("reset.collapse.limit")
     }
 
+    /** Seed a model-owned playground editor through its own API. Model
+     * editors often enable auto-close/input rules that would rewrite native
+     * fixture typing, so the probe resets the document directly. */
+    private async resetDocumentWithProbe(text: string): Promise<boolean> {
+        this.record("reset.probe", { text })
+        await this.browser.switchToSite()
+        const reset = await this.probe<boolean>("resetDocument", text)
+        if (!reset) {
+            throw new Error(
+                "live probe could not reset the editor document",
+            )
+        }
+        await this.waitFor(
+            `fixture ${JSON.stringify(text)}`,
+            async () => (await this.docText()) === text,
+        )
+        if (this.settleMs) await sleep(this.settleMs)
+        await sleep(80)
+        await this.enterInputFromFocusedEditor()
+        this.record("reset.ok")
+        return true
+    }
+
     /** Reset by driving the editor UI natively: with the extension disabled,
      * select all editor content, delete it, then type the fixture. Enter
      * creates the site's own blocks between lines. */
     async resetDocument(text: string): Promise<boolean> {
+        if (this.profile.resetMode === "probe")
+            return this.resetDocumentWithProbe(text)
         this.record("reset.begin", { text })
         await this.browser.switchToSite()
         await this.browser.setExtensionEnabled(false)

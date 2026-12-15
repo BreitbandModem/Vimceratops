@@ -3,6 +3,7 @@
  * The pin covers editors such as Jira's ProseMirror, whose focus handler
  * restores its own selection a task after a prompted search has landed. */
 import { editor_search, editor_search_next } from "../src/vim/search"
+import { makeFakeCM6 } from "./cm6_fixture"
 import {
     caretAt,
     installContentEditable,
@@ -72,6 +73,29 @@ test("a page restoring its own selection is overridden", async () => {
     restoreSelection()
     expect(selected()).toBe("beta")
     await stopPin()
+})
+
+test("a model adapter is not DOM-pinned after a prompt search", () => {
+    const fake = makeFakeCM6()
+    fake.reset("alpha beta gamma")
+    const line = document.createElement("div")
+    line.textContent = "alpha beta gamma"
+    fake.content.append(line)
+    const text = line.firstChild as Text
+    document.getSelection()!.setBaseAndExtent(text, 0, text, 0)
+    const addListener = jest.spyOn(document, "addEventListener")
+    try {
+        expect(editor_search(fake.content, "beta")).toBe(true)
+        expect(addListener).not.toHaveBeenCalledWith(
+            "selectionchange",
+            expect.any(Function),
+            true,
+        )
+    } finally {
+        addListener.mockRestore()
+        delete (window as any).view
+        delete (window as any).EditorView
+    }
 })
 
 test("a real key cancels the pin", async () => {

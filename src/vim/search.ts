@@ -70,6 +70,10 @@ function pinPromptMatch(
 ): void {
     cancelPin?.()
     if (!isDomEditor(e) || !applied) return
+    // Model editors own their selection in their own state. Re-applying a
+    // DOM selection after a programmatic edit would feed stale offsets back
+    // into the model through its DOM-to-state selection sync.
+    if (adapterFor(e)?.kind === "model") return
     const doc = e.ownerDocument
     const win = doc.defaultView
     if (!win) return

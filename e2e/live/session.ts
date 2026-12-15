@@ -130,9 +130,11 @@ export class LiveBrowser {
             const openedHandle = await driver.getWindowHandle()
             const fresh = options.fresh ||
                 process.env.VIMCERATOPS_LIVE_FRESH === "1"
-            const saved = fresh ? null : loadSavedSession(profile.id)
+            const saved = fresh || profile.public
+                ? null
+                : loadSavedSession(profile.id)
             const overrideUrl = process.env.VIMCERATOPS_LIVE_URL
-            const noPrompt = options.noPrompt ||
+            const noPrompt = profile.public || options.noPrompt ||
                 process.env.VIMCERATOPS_LIVE_NO_PROMPT === "1"
 
             let restored = false
@@ -208,6 +210,18 @@ export class LiveBrowser {
             }
             if (!restored) {
                 await driver.get(overrideUrl || profile.url)
+            }
+            if (profile.public) {
+                // Public playgrounds have no login flow; wait for the editor
+                // host before injecting the probe.
+                const readySelector = profile.ready ?? profile.focus
+                await driver.wait(async () => {
+                    const found = await driver.findElements(
+                        By.css(readySelector),
+                    )
+                    return found.length > 0 &&
+                        await found[0].isDisplayed().catch(() => true)
+                }, 15000, `Timed out waiting for ${profile.name}`)
             }
 
             if (!noPrompt) {

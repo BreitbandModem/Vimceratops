@@ -1,8 +1,12 @@
 import type { LiveSiteProfile } from "./profile"
+import { codemirror5Profile } from "./codemirror5"
+import { codemirror6Profile } from "./codemirror6"
 import { jiraProfile } from "./jira"
 import { notionProfile } from "./notion"
 
 export const LIVE_SITES: Record<string, LiveSiteProfile> = {
+    cm5: codemirror5Profile,
+    cm6: codemirror6Profile,
     jira: jiraProfile,
     notion: notionProfile,
 }

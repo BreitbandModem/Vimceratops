@@ -112,13 +112,23 @@ suite binds them to a sandbox through `e2e/sandbox_target.ts`.
 
 ### Live website probe
 
-`npm run test:live -- --site notion` and
-`npm run test:live -- --site jira` run the same matrix against a real
-website, outside CI. It launches a headed Firefox with the newest
-`artifacts-test` zip (run `npm run build:test && npm run zip:test` after
-extension changes), opens the profile URL, and waits for you to log in and
-navigate to a disposable test page. Press Enter in the terminal and the matrix
-starts on the open tab.
+`npm run test:live -- --site notion`, `--site jira`, `--site cm5` and
+`--site cm6` run the same matrix against a real website, outside CI. It
+launches a Firefox with the newest `artifacts-test` zip (run
+`npm run build:test && npm run zip:test` after extension changes), opens the
+profile URL, and waits for you to log in and navigate to a disposable test
+page (Notion and Jira). Press Enter in the terminal and the matrix starts on
+the open tab.
+
+The CM5 and CM6 profiles use the public CodeMirror playgrounds
+(`https://codemirror.net/5/` and `https://codemirror.net/`) with no login:
+they skip the prompt, reset the fixture through the model probe, and can run
+unattended with `--headless`:
+
+```sh
+npm run test:live -- --site cm5 --headless
+npm run test:live -- --site cm6 --headless
+```
 
 Options: `--case x,dd` (subset), `--heavy`, `--url <url>` (override the start
 URL), `--headless` and `--no-prompt` (local fixture development), `--fresh`
@@ -136,23 +146,32 @@ its editor only opens in a dialog (Jira); delete the session file or pass
 How it fits together:
 
 - `e2e/live/sites.ts` lists profiles; `e2e/live/notion.ts` is the Notion
-  profile (block editor, selectors, timeouts) and `e2e/live/jira.ts` is the
-  Jira Cloud profile (ProseMirror description/comment editor). A profile can
-  add `cases` for live-only structure checks; `e2e/live/jira_cases.ts` covers
-  soft-line promotion, which the shared text matrix cannot distinguish from a
-  soft break inside one paragraph.
-- The profile injects a page probe (`e2e/live/notion_probe.js` or
-  `e2e/live/jira_probe.js`) that defines `window.__vimLive`: block text, DOM
-  selection offsets, caret placement and in-page selection helpers. The
-  Notion probe mirrors the extension's Notion block/leaf view and explicitly
-  excludes the page title (scope `.notion-page-content`, skip
-  `[aria-roledescription="page title"]` / `[placeholder="New page"]` /
-  `[placeholder="Untitled"]` / `.notion-page-title*`). The Jira probe mirrors
-  the ProseMirror block model, including soft `<br>` breaks, inline
-  `<span class="code">` backticks and Jira's smart-quote input rules; real DOM
-  changes may need probe updates. For Jira, open a disposable issue in edit
-  mode and leave the description (or comment) editor visible before pressing
-  Enter.
+  profile (block editor, selectors, timeouts), `e2e/live/jira.ts` is the Jira
+  Cloud profile (ProseMirror description/comment editor), and
+  `e2e/live/codemirror5.ts` / `e2e/live/codemirror6.ts` are the public
+  CodeMirror playground profiles. `public: true` marks a profile with no
+  login (skip prompt and session restore); `resetMode: "probe"` seeds the
+  fixture through the model API instead of native typing, since playgrounds
+  enable auto-close/input rules. A profile can add `cases` for live-only
+  structure checks; `e2e/live/jira_cases.ts` covers soft-line promotion, which
+  the shared text matrix cannot distinguish from a soft break inside one
+  paragraph.
+- The profile injects a page probe (`e2e/live/notion_probe.js`,
+  `jira_probe.js`, `codemirror5_probe.js` or `codemirror6_probe.js`) that
+  defines `window.__vimLive`: block text, DOM selection offsets, caret
+  placement and in-page selection helpers. The Notion probe mirrors the
+  extension's Notion block/leaf view and explicitly excludes the page title
+  (scope `.notion-page-content`, skip `[aria-roledescription="page title"]` /
+  `[placeholder="New page"]` / `[placeholder="Untitled"]` /
+  `.notion-page-title*`). The Jira probe mirrors the ProseMirror block model,
+  including soft `<br>` breaks, inline `<span class="code">` backticks and
+  Jira's smart-quote input rules; real DOM changes may need probe updates.
+  For Jira, open a disposable issue in edit mode and leave the description
+  (or comment) editor visible before pressing Enter. The CodeMirror probes
+  read the editor model directly: CM5 through `.CodeMirror`'s
+  `wrapper.CodeMirror` instance and CM6 through the playground's
+  `window.view`, confirming the same discovery channels the extension
+  bridges use.
 - `e2e/live/target.ts` implements `MatrixTarget` on top of that probe. Fixture
   reset drives the real UI: it briefly disables the extension (through the
   test harness), selects all editor content, deletes it, refocuses the first

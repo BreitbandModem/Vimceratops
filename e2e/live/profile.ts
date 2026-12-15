@@ -26,6 +26,13 @@ export interface LiveSiteProfile {
     name: string
     /** Start URL opened before the manual login/navigation pause. */
     url: string
+    /** Public playground with no login or manual navigation: open `url`
+     * directly, skip the prompt and do not save/restore a session. */
+    public?: boolean
+    /** Seed the fixture through the probe's `resetDocument` model helper
+     * instead of driving the page UI with native keys. Model editors whose
+     * playground enables auto-close/input rules need this. */
+    resetMode?: "ui" | "probe"
     /** Sandbox kind used for matrix case applicability. */
     kind: SandboxKind
     supports?: SurfaceRequirement[]
