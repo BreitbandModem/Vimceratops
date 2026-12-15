@@ -9,13 +9,16 @@ description: Prepare and hand off a new Vimceratops release for addons.mozilla.o
 and the release checklist. `amo/README.md` explains the listing assets. Read both
 before changing anything.
 
-This skill **prepares** a release. It does not submit to AMO, push, tag or
-upload anything unless the user explicitly asks in this session.
+This skill **prepares** a release. It does not submit to AMO, push or upload
+anything unless the user explicitly asks in this session. It creates the local
+annotated release tag as part of the workflow below.
 
 ## Guardrails
 
-- Preparation only. Do not run `web-ext sign`, `git push`, `git tag` or any
-  upload unless the user explicitly requests that step now.
+- Preparation only. Do not run `web-ext sign`, `git push`, `git tag --delete`,
+  `git tag -f` or any upload unless the user explicitly requests that step now.
+  The local release tag `v<version>` is created in step 8; pushing tags still
+  requires explicit confirmation.
 - Never print, echo or commit `AMO_JWT_ISSUER` / `AMO_JWT_SECRET`. Check that
   they are set, nothing more.
 - Keep `browser_specific_settings.gecko.id` exactly as it is. AMO treats a
@@ -175,7 +178,24 @@ node .opencode/skills/amo-release/scripts/check-release.mjs --expect-artifacts
   `artifacts/vimceratops-<version>.zip` and
   `artifacts/vimceratops-<version>-source.zip`.
 
-### 8. Hand off signing / submission
+### 8. Tag the release commit
+
+Create an annotated tag on the release commit, matching the manifest version:
+
+```sh
+VERSION=$(node -p "require('./extension/manifest.json').version")
+git tag -a "v${VERSION}" -m "Vimceratops ${VERSION}"
+git tag -n --sort=-version:refname | head
+```
+
+- The tag must point at the `chore: prepare <version> release` commit (or the
+  final release commit if follow-up release fixes were committed after it).
+- Never move an existing tag. If `v<version>` already exists, stop and ask.
+- Do not push commits or tags unless the user explicitly asks.
+- Tags may be missing from older releases; mention that in the report and
+  offer to backfill them at their `chore: prepare <version> release` commits.
+
+### 9. Hand off signing / submission
 
 Check credentials without revealing them:
 
@@ -221,11 +241,12 @@ npx web-ext sign \
 `--approval-timeout=0` stops waiting for human review; the version is still
 submitted. `web-ext` 8+ creates the listing when it does not exist yet.
 
-### 9. Report
+### 10. Report
 
 Summarize:
 
 - old → new version and the release commit hash;
+- the release tag (`v<version>`) and which commit it points at;
 - the changelog bullets added and which ones the user selected for the notes;
 - which gates ran and passed;
 - artifact paths and sizes;
