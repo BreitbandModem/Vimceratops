@@ -19,7 +19,9 @@ export const jiraProfile: LiveSiteProfile = {
         "selectionDirection", "wrapping",
     ],
     focus: '.ProseMirror[contenteditable="true"]',
-    ready: '.ProseMirror[contenteditable="true"]',
+    // Jira's editor lives in a dialog that is not open at the saved page
+    // URL, so restore only needs to prove the authenticated app page loaded.
+    ready: "body",
     settleMs: 120,
     caretWaitMs: 1500,
     timeoutMs: 8000,

@@ -126,10 +126,12 @@ URL), `--headless` and `--no-prompt` (local fixture development), `--fresh`
 
 Login reuse: after login the runner saves the site's cookies and localStorage
 to `artifacts-live/sessions/<site>.json` (gitignored, plaintext, mode 0600)
-and restores them into the next run's fresh browser. If the editor appears at
-the saved URL, the run prompts only with Enter instead of a full login; if the
-session expired it falls back to the normal manual login. Delete that file or
-pass `--fresh` to start clean.
+and restores them into the next run's fresh browser. If the saved site page
+appears at the saved URL, the run prompts only with Enter instead of a full
+login; if the session redirects to the identity host, it falls back to the
+normal manual login. A site can use `ready` to name a page-level marker when
+its editor only opens in a dialog (Jira); delete the session file or pass
+`--fresh` to start clean.
 
 How it fits together:
 

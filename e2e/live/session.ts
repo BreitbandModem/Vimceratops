@@ -178,14 +178,22 @@ export class LiveBrowser {
                     // Fall through to a manual login prompt.
                 }
                 try {
-                    await driver.get(overrideUrl || saved.url)
+                    const targetUrl = overrideUrl || saved.url
+                    const targetOrigin = originOf(targetUrl)
+                    await driver.get(targetUrl)
                     await driver.wait(async () => {
+                        // An expired session redirects to the identity host;
+                        // do not accept that as a restored site session.
+                        const current = await driver.getCurrentUrl()
+                            .catch(() => "")
+                        if (targetOrigin && originOf(current) !== targetOrigin)
+                            return false
                         const found = await driver.findElements(
                             By.css(profile.ready ?? profile.focus),
                         )
                         if (!found.length) return false
                         return found[0].isDisplayed().catch(() => true)
-                    }, 12000, "saved session did not land in the editor")
+                    }, 12000, "saved session did not restore the site")
                     restored = true
                 } catch (_) {
                     restored = false
