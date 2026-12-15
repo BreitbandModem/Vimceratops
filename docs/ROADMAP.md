@@ -18,6 +18,10 @@ history.
 - **Test gates.** Unit adapter conformance plus focused rich-module suites,
   the e2e suite tier, the 710-case editor matrix and the production smoke
   are green in CI.
+- **Settings schema.** `SETTINGS_SCHEMA` is the descriptor table for every
+  setting's validation and options-page control; the options page renders,
+  collects and resets simple controls from it, and `e2e/options_page` covers
+  schema-to-control presence plus full render/save round-trips.
 - **CodeMirror 6 model adapter.** `CM6Adapter` reads `view.state` and writes
   one transaction through a page-realm bridge, with a conservative probe and
   rich fallback. The CM6 matrix shard is 61/61 with no new exclusions, and a
@@ -39,9 +43,6 @@ history.
   keymap compatibility even though the line implementation is folded into the
   visual selection model. Retiring them is a migration, not a behaviour
   change; do it when the keymap surface is next revised.
-- **Settings schema.** A descriptor table for settings and an options-page e2e
-  would make new settings cheaper to add and harder to break. Current settings
-  sanitising is covered by unit tests only.
 - **Page-recipe coverage.** The extracted rich modules have focused jsdom
   suites. Keep adding a case there whenever a site quirk moves out of e2e-only
   coverage.

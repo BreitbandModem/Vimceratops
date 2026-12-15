@@ -94,7 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
     keymaps: {},
 }
 
-const MODES: Mode[] = [
+export const BADGE_COLOUR_MODES: Mode[] = [
     "insert",
     "normal",
     "visual",
@@ -295,7 +295,7 @@ function sanitizeSites(value: unknown): SiteRule[] {
 function sanitizeColours(value: unknown): Partial<Record<Mode, string>> {
     const colours: Partial<Record<Mode, string>> = {}
     if (!isRecord(value)) return colours
-    for (const mode of MODES) {
+    for (const mode of BADGE_COLOUR_MODES) {
         const colour = value[mode]
         if (typeof colour === "string" && COLOUR.test(colour.trim()))
             colours[mode] = colour.trim()
@@ -321,45 +321,157 @@ function sanitizeKeymaps(value: unknown): KeymapOverrides {
     return keymaps
 }
 
+/** Options-page sections; each setting belongs to exactly one. */
+export type SettingSection =
+    | "general"
+    | "sites"
+    | "appearance"
+    | "customCss"
+    | "keymaps"
+
+/** How the options page exposes a setting. Simple controls are rendered,
+ * collected and reset from the schema; list/colours have dedicated editors. */
+export type SettingControl =
+    | { kind: "checkbox"; id: string }
+    | { kind: "select"; id: string }
+    | { kind: "text"; id: string }
+    | { kind: "textarea"; id: string }
+    | { kind: "list"; id: string }
+    | { kind: "colours"; idPrefix: string }
+
+export interface SettingDescriptor<K extends keyof Settings = keyof Settings> {
+    section: SettingSection
+    control: SettingControl
+    /** Validates and normalises a stored value; undefined means "ignore". */
+    parse(value: unknown): Settings[K] | undefined
+}
+
+export type SettingsSchema = {
+    [K in keyof Settings]: SettingDescriptor<K>
+}
+
+const parseBoolean = (value: unknown): boolean | undefined =>
+    typeof value === "boolean" ? value : undefined
+
+function parseBadgePosition(value: unknown): BadgePosition | undefined {
+    return typeof value === "string" &&
+        (BADGE_POSITIONS as string[]).includes(value)
+        ? value as BadgePosition
+        : undefined
+}
+
+/** The descriptor table for every setting. Adding a key to `Settings` forces
+ * a matching default and schema entry at compile time; the options-page e2e
+ * checks that the declared control exists in the form. */
+export const SETTINGS_SCHEMA: SettingsSchema = {
+    enabled: {
+        section: "general",
+        control: { kind: "checkbox", id: "enabled" },
+        parse: parseBoolean,
+    },
+    defaultEnabled: {
+        section: "general",
+        control: { kind: "checkbox", id: "defaultEnabled" },
+        parse: parseBoolean,
+    },
+    sites: {
+        section: "sites",
+        control: { kind: "list", id: "site-list" },
+        parse: value => Array.isArray(value)
+            ? sanitizeSites(value)
+            : undefined,
+    },
+    includeSensitiveFields: {
+        section: "general",
+        control: { kind: "checkbox", id: "includeSensitiveFields" },
+        parse: parseBoolean,
+    },
+    blockUnmapped: {
+        section: "general",
+        control: { kind: "checkbox", id: "blockUnmapped" },
+        parse: parseBoolean,
+    },
+    openLineNewline: {
+        section: "general",
+        control: { kind: "select", id: "openLineNewline" },
+        parse: value => normaliseOpenLineNewline(value) ?? undefined,
+    },
+    escapeReleases: {
+        section: "general",
+        control: { kind: "checkbox", id: "escapeReleases" },
+        parse: parseBoolean,
+    },
+    insertEscapeKey: {
+        section: "general",
+        control: { kind: "text", id: "insertEscapeKey" },
+        parse: value => normaliseEscapeKey(value) ?? undefined,
+    },
+    badgeEnabled: {
+        section: "appearance",
+        control: { kind: "checkbox", id: "badgeEnabled" },
+        parse: parseBoolean,
+    },
+    badgePosition: {
+        section: "appearance",
+        control: { kind: "select", id: "badgePosition" },
+        parse: parseBadgePosition,
+    },
+    badgeColours: {
+        section: "appearance",
+        control: { kind: "colours", idPrefix: "colour-" },
+        parse: value => isRecord(value)
+            ? sanitizeColours(value)
+            : undefined,
+    },
+    badgeShowSuffix: {
+        section: "appearance",
+        control: { kind: "checkbox", id: "badgeShowSuffix" },
+        parse: parseBoolean,
+    },
+    ringEnabled: {
+        section: "appearance",
+        control: { kind: "checkbox", id: "ringEnabled" },
+        parse: parseBoolean,
+    },
+    keycastEnabled: {
+        section: "appearance",
+        control: { kind: "checkbox", id: "keycastEnabled" },
+        parse: parseBoolean,
+    },
+    customCss: {
+        section: "customCss",
+        control: { kind: "textarea", id: "customCss" },
+        parse: value => typeof value === "string" &&
+            value.length <= MAX_CUSTOM_CSS
+            ? value
+            : undefined,
+    },
+    debug: {
+        section: "general",
+        control: { kind: "checkbox", id: "debug" },
+        parse: parseBoolean,
+    },
+    keymaps: {
+        section: "keymaps",
+        control: { kind: "textarea", id: "keymaps" },
+        parse: value => isRecord(value)
+            ? sanitizeKeymaps(value)
+            : undefined,
+    },
+}
+
 /** Keep only known keys with the right types. Absent or invalid keys are
  * ignored, so they keep their current value. */
 export function sanitizeSettings(value: unknown): Partial<Settings> {
     if (!isRecord(value)) return {}
     const result: Partial<Settings> = {}
-    const booleans = [
-        "enabled",
-        "defaultEnabled",
-        "includeSensitiveFields",
-        "blockUnmapped",
-        "escapeReleases",
-        "badgeEnabled",
-        "badgeShowSuffix",
-        "ringEnabled",
-        "keycastEnabled",
-        "debug",
-    ] as const
-    for (const key of booleans)
-        if (typeof value[key] === "boolean") result[key] = value[key]
-
-    if (Array.isArray(value.sites)) result.sites = sanitizeSites(value.sites)
-    const openLineNewline = normaliseOpenLineNewline(value.openLineNewline)
-    if (openLineNewline) result.openLineNewline = openLineNewline
-    if (
-        typeof value.badgePosition === "string" &&
-        (BADGE_POSITIONS as string[]).includes(value.badgePosition)
-    )
-        result.badgePosition = value.badgePosition as BadgePosition
-    if (isRecord(value.badgeColours))
-        result.badgeColours = sanitizeColours(value.badgeColours)
-    if (isRecord(value.keymaps))
-        result.keymaps = sanitizeKeymaps(value.keymaps)
-    if (
-        typeof value.customCss === "string" &&
-        value.customCss.length <= MAX_CUSTOM_CSS
-    )
-        result.customCss = value.customCss
-    const escapeKey = normaliseEscapeKey(value.insertEscapeKey)
-    if (escapeKey) result.insertEscapeKey = escapeKey
+    for (const key of Object.keys(SETTINGS_SCHEMA) as (keyof Settings)[]) {
+        const parse = SETTINGS_SCHEMA[key].parse as (
+            input: unknown,
+        ) => unknown
+        const clean = parse(value[key])
+        if (clean !== undefined) (result as any)[key] = clean
+    }
     return result
 }
 

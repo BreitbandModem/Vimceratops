@@ -7,10 +7,13 @@
 import { Mode } from "./state"
 import { BADGE_COLOURS, BADGE_LABELS, textColourFor } from "./theme"
 import {
+    BADGE_COLOUR_MODES,
     DEFAULT_SETTINGS,
     KEYMAP_MODES,
     KeymapOverrides,
     MAX_CUSTOM_CSS,
+    SETTINGS_SCHEMA,
+    SettingSection,
     Settings,
     SiteRule,
     isValidMapKey,
@@ -22,14 +25,8 @@ import {
     validateKeymapCommand,
 } from "./settings"
 
-const COLOUR_MODES: Mode[] = [
-    "insert",
-    "normal",
-    "visual",
-    "visualline",
-    "operator",
-    "char",
-]
+const SETTING_KEYS = Object.keys(SETTINGS_SCHEMA) as (keyof Settings)[]
+const COLOUR_MODES = BADGE_COLOUR_MODES
 
 const MODE_LABELS: Record<Mode, string> = {
     insert: "Insert",
@@ -325,24 +322,33 @@ function renderColours(): void {
     }
 }
 
+function displayEscapeKey(value: string): string {
+    return value === " " ? "<Space>" : value
+}
+
+/** Render every simple schema control from the in-memory settings. Complex
+ * controls (site rules, colours) render through their own helpers below. */
+function renderControls(): void {
+    for (const key of SETTING_KEYS) {
+        const { control } = SETTINGS_SCHEMA[key]
+        if (control.kind === "checkbox") {
+            byId<HTMLInputElement>(control.id).checked = Boolean(settings[key])
+        } else if (control.kind === "select") {
+            byId<HTMLSelectElement>(control.id).value = String(settings[key])
+        } else if (control.kind === "text") {
+            byId<HTMLInputElement>(control.id).value = key === "insertEscapeKey"
+                ? displayEscapeKey(settings.insertEscapeKey)
+                : String(settings[key])
+        } else if (control.kind === "textarea") {
+            byId<HTMLTextAreaElement>(control.id).value = key === "keymaps"
+                ? JSON.stringify(settings.keymaps ?? {}, null, 2)
+                : String(settings[key] ?? "")
+        }
+    }
+}
+
 function render(): void {
-    byId<HTMLInputElement>("enabled").checked = settings.enabled
-    byId<HTMLInputElement>("defaultEnabled").checked = settings.defaultEnabled
-    byId<HTMLInputElement>("includeSensitiveFields").checked =
-        settings.includeSensitiveFields
-    byId<HTMLInputElement>("blockUnmapped").checked = settings.blockUnmapped
-    openLineNewlineSelect.value = settings.openLineNewline
-    byId<HTMLInputElement>("escapeReleases").checked = settings.escapeReleases
-    byId<HTMLInputElement>("debug").checked = settings.debug
-    byId<HTMLInputElement>("badgeEnabled").checked = settings.badgeEnabled
-    byId<HTMLSelectElement>("badgePosition").value = settings.badgePosition
-    byId<HTMLInputElement>("badgeShowSuffix").checked = settings.badgeShowSuffix
-    byId<HTMLInputElement>("ringEnabled").checked = settings.ringEnabled
-    byId<HTMLInputElement>("keycastEnabled").checked = settings.keycastEnabled
-    customCssInput.value = settings.customCss ?? ""
-    keymapsInput.value = JSON.stringify(settings.keymaps ?? {}, null, 2)
-    escapeKeyInput.value =
-        settings.insertEscapeKey === " " ? "<Space>" : settings.insertEscapeKey
+    renderControls()
     updateEscapeKeyHint()
     rules = settings.sites.map(rule => ({ ...rule }))
     renderSites()
@@ -431,34 +437,42 @@ function parseKeymaps(text: string): KeymapOverrides {
 }
 
 function collect(insertEscapeKey: string): Partial<Settings> {
-    const keymaps = parseKeymaps(keymapsInput.value)
+    const patch: Partial<Settings> = {}
+    for (const key of SETTING_KEYS) {
+        const { control, parse } = SETTINGS_SCHEMA[key]
+        if (control.kind === "checkbox") {
+            (patch as any)[key] = byId<HTMLInputElement>(control.id).checked
+        } else if (control.kind === "select") {
+            const raw = byId<HTMLSelectElement>(control.id).value
+            const clean = parse(raw)
+            ;(patch as any)[key] = clean !== undefined
+                ? clean
+                : DEFAULT_SETTINGS[key]
+        } else if (control.kind === "text") {
+            if (key === "insertEscapeKey") {
+                patch.insertEscapeKey = insertEscapeKey
+            } else {
+                (patch as any)[key] =
+                    byId<HTMLInputElement>(control.id).value
+            }
+        } else if (control.kind === "textarea") {
+            if (key === "keymaps") {
+                patch.keymaps = parseKeymaps(keymapsInput.value)
+            } else {
+                (patch as any)[key] =
+                    byId<HTMLTextAreaElement>(control.id).value
+            }
+        }
+    }
     const colours: Partial<Record<Mode, string>> = {}
     for (const mode of COLOUR_MODES) {
         const input = colourInputs.get(mode)
         if (input) colours[mode] = input.value
     }
     return {
-        enabled: byId<HTMLInputElement>("enabled").checked,
-        defaultEnabled: byId<HTMLInputElement>("defaultEnabled").checked,
-        includeSensitiveFields: byId<HTMLInputElement>("includeSensitiveFields")
-            .checked,
-        blockUnmapped: byId<HTMLInputElement>("blockUnmapped").checked,
-        openLineNewline:
-            normaliseOpenLineNewline(openLineNewlineSelect.value) ??
-            DEFAULT_SETTINGS.openLineNewline,
-        escapeReleases: byId<HTMLInputElement>("escapeReleases").checked,
-        insertEscapeKey,
-        debug: byId<HTMLInputElement>("debug").checked,
-        badgeEnabled: byId<HTMLInputElement>("badgeEnabled").checked,
-        badgePosition: byId<HTMLSelectElement>("badgePosition")
-            .value as Settings["badgePosition"],
-        badgeShowSuffix: byId<HTMLInputElement>("badgeShowSuffix").checked,
-        ringEnabled: byId<HTMLInputElement>("ringEnabled").checked,
-        keycastEnabled: byId<HTMLInputElement>("keycastEnabled").checked,
-        customCss: customCssInput.value,
+        ...patch,
         sites: rules.map(rule => ({ ...rule })),
         badgeColours: colours,
-        keymaps,
     }
 }
 
@@ -525,58 +539,50 @@ form.addEventListener("input", onEdit)
 form.addEventListener("change", onEdit)
 escapeKeyInput.addEventListener("input", updateEscapeKeyHint)
 
-type SectionName = "general" | "sites" | "appearance" | "customCss" | "keymaps"
-
 /** Restore one section's controls to defaults. This is a form edit, not an
  * immediate save, so unsaved changes in other sections survive. */
-function resetSection(section: SectionName): void {
-    if (section === "general") {
-        const defaults = DEFAULT_SETTINGS
-        byId<HTMLInputElement>("enabled").checked = defaults.enabled
-        byId<HTMLInputElement>("defaultEnabled").checked =
-            defaults.defaultEnabled
-        byId<HTMLInputElement>("includeSensitiveFields").checked =
-            defaults.includeSensitiveFields
-        byId<HTMLInputElement>("blockUnmapped").checked =
-            defaults.blockUnmapped
-        openLineNewlineSelect.value = defaults.openLineNewline
-        byId<HTMLInputElement>("escapeReleases").checked =
-            defaults.escapeReleases
-        byId<HTMLInputElement>("debug").checked = defaults.debug
-        escapeKeyInput.value =
-            defaults.insertEscapeKey === " "
-                ? "<Space>"
-                : defaults.insertEscapeKey
-        updateEscapeKeyHint()
-    } else if (section === "sites") {
+function resetSection(section: SettingSection): void {
+    if (section === "sites") {
         rules = []
         renderSites()
         sitePattern.value = ""
         siteEnabled.value = "true"
         siteNewline.value = ""
         setError(siteError, null)
-    } else if (section === "appearance") {
-        const defaults = DEFAULT_SETTINGS
-        byId<HTMLInputElement>("badgeEnabled").checked = defaults.badgeEnabled
-        byId<HTMLSelectElement>("badgePosition").value = defaults.badgePosition
-        byId<HTMLInputElement>("badgeShowSuffix").checked =
-            defaults.badgeShowSuffix
-        byId<HTMLInputElement>("ringEnabled").checked = defaults.ringEnabled
-        byId<HTMLInputElement>("keycastEnabled").checked =
-            defaults.keycastEnabled
-        for (const mode of COLOUR_MODES) {
-            const input = colourInputs.get(mode)
-            if (!input) continue
-            input.value = BADGE_COLOURS[mode]
-            // The chip repaints through the same listener as a manual pick.
-            input.dispatchEvent(new Event("input", { bubbles: true }))
+    } else {
+        for (const key of SETTING_KEYS) {
+            if (SETTINGS_SCHEMA[key].section !== section) continue
+            const { control } = SETTINGS_SCHEMA[key]
+            const fallback = DEFAULT_SETTINGS[key]
+            if (control.kind === "checkbox") {
+                byId<HTMLInputElement>(control.id).checked = Boolean(fallback)
+            } else if (control.kind === "select") {
+                byId<HTMLSelectElement>(control.id).value = String(fallback)
+            } else if (control.kind === "text") {
+                byId<HTMLInputElement>(control.id).value =
+                    key === "insertEscapeKey"
+                        ? displayEscapeKey(String(fallback))
+                        : String(fallback)
+            } else if (control.kind === "textarea") {
+                if (key === "keymaps") {
+                    byId<HTMLTextAreaElement>(control.id).value = "{}"
+                    setError(keymapsError, null)
+                } else {
+                    byId<HTMLTextAreaElement>(control.id).value =
+                        String(fallback ?? "")
+                    setError(customCssError, null)
+                }
+            } else if (control.kind === "colours") {
+                for (const mode of COLOUR_MODES) {
+                    const input = colourInputs.get(mode)
+                    if (!input) continue
+                    input.value = BADGE_COLOURS[mode]
+                    // The chip repaints through the same listener as a manual pick.
+                    input.dispatchEvent(new Event("input", { bubbles: true }))
+                }
+            }
         }
-    } else if (section === "customCss") {
-        customCssInput.value = ""
-        setError(customCssError, null)
-    } else if (section === "keymaps") {
-        keymapsInput.value = "{}"
-        setError(keymapsError, null)
+        if (section === "general") updateEscapeKeyHint()
     }
     markDirty()
     if (status.classList.contains("error"))
@@ -588,7 +594,7 @@ document
     .querySelectorAll<HTMLButtonElement>(".section-reset")
     .forEach(button => {
         button.addEventListener("click", () => {
-            resetSection(button.dataset.reset as SectionName)
+            resetSection(button.dataset.reset as SettingSection)
         })
     })
 

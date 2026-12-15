@@ -1,6 +1,7 @@
 import {
     DEFAULT_SETTINGS,
     MAX_CUSTOM_CSS,
+    SETTINGS_SCHEMA,
     applyStored,
     isEnabledFor,
     matchesSiteRule,
@@ -15,6 +16,36 @@ import {
 import { normaliseKeyToken } from "../src/keys"
 
 afterEach(() => resetSettings())
+
+describe("settings schema", () => {
+    test("declares one descriptor for every default setting", () => {
+        expect(Object.keys(SETTINGS_SCHEMA).sort()).toEqual(
+            Object.keys(DEFAULT_SETTINGS).sort(),
+        )
+    })
+
+    test("uses unique control ids across the options form", () => {
+        const ids = Object.values(SETTINGS_SCHEMA).map(({ control }) =>
+            control.kind === "colours" ? control.idPrefix : control.id,
+        )
+        expect(new Set(ids).size).toBe(ids.length)
+    })
+
+    test("every parser accepts its default and rejects a wrong type", () => {
+        for (const [key, descriptor] of Object.entries(SETTINGS_SCHEMA)) {
+            const value = DEFAULT_SETTINGS[key as keyof typeof DEFAULT_SETTINGS]
+            expect(descriptor.parse(value)).toEqual(value)
+            expect(descriptor.parse(123)).toBeUndefined()
+            expect(descriptor.parse(null)).toBeUndefined()
+        }
+    })
+
+    test("sanitizeSettings derives its keys from the schema", () => {
+        expect(
+            Object.keys(sanitizeSettings({ ...DEFAULT_SETTINGS })).sort(),
+        ).toEqual(Object.keys(SETTINGS_SCHEMA).sort())
+    })
+})
 
 describe("site matching", () => {
     test("matches an exact host, case-insensitively", () => {
