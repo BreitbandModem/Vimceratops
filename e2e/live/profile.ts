@@ -3,12 +3,23 @@
  * The profile supplies what a sandbox gets from its page bundle: how to focus
  * the editor, how long its model needs to settle, and a probe script that
  * implements the DOM oracle (`window.__vimLive`) on the real page. */
+import type { MatrixEditor } from "../matrix"
+import type { MatrixGroup } from "../sandboxes/cases"
 import type {
     Sandbox,
     SandboxCapabilities,
     SandboxKind,
     SurfaceRequirement,
 } from "../sandboxes/registry"
+
+/** A live-only recipe for product behaviour that the shared matrix cannot
+ * assert through text alone, such as an editor-specific block structure. */
+export interface LiveSiteCase {
+    id: string
+    group: MatrixGroup
+    heavy?: boolean
+    run: (editor: MatrixEditor) => Promise<void>
+}
 
 export interface LiveSiteProfile {
     id: string
@@ -37,6 +48,8 @@ export interface LiveSiteProfile {
     timeoutMs?: number
     /** Script evaluated in the page realm that defines `window.__vimLive`. */
     probe: string
+    /** Extra live-only cases appended to the shared matrix for this site. */
+    cases?: LiveSiteCase[]
     /** Known real-site deviations, keyed by matrix case id. */
     knownDeviations?: Record<string, string>
 }

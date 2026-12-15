@@ -30,8 +30,9 @@ jest.setTimeout(180000)
 
 const siteId = process.env.VIMCERATOPS_LIVE_SITE || "notion"
 const profile = liveSite(siteId)
+const liveCaseIds = new Set((profile.cases ?? []).map(testCase => testCase.id))
 for (const id of Object.keys(profile.knownDeviations ?? {})) {
-    if (!CASE_BY_ID.has(id)) {
+    if (!CASE_BY_ID.has(id) && !liveCaseIds.has(id)) {
         throw new Error(
             `Live site ${profile.id} lists unknown known deviation ${id}`,
         )
@@ -62,11 +63,20 @@ const ALL_CASES: MatrixCase[] = MATRIX_RUNS.map(run => {
     if (!spec) throw new Error(`Matrix run ${run.id} has no case metadata`)
     return { ...spec, run: run.run }
 })
-const CASES = ALL_CASES.filter(testCase =>
+const requested = (testCase: MatrixCase): boolean =>
+    !requestedCases.length || requestedCases.includes(testCase.id)
+const SHARED_CASES = ALL_CASES.filter(testCase =>
     (heavy || !testCase.heavy) &&
     caseApplicability(descriptor, testCase).applies &&
-    (!requestedCases.length || requestedCases.includes(testCase.id)),
+    requested(testCase),
 )
+const LIVE_CASES: MatrixCase[] = (profile.cases ?? [])
+    .filter(testCase => (heavy || !testCase.heavy) && requested({
+        ...testCase,
+        covers: [],
+    }))
+    .map(testCase => ({ ...testCase, covers: [] }))
+const CASES = [...SHARED_CASES, ...LIVE_CASES]
 
 interface CaseRecord {
     id: string

@@ -135,7 +135,10 @@ How it fits together:
 
 - `e2e/live/sites.ts` lists profiles; `e2e/live/notion.ts` is the Notion
   profile (block editor, selectors, timeouts) and `e2e/live/jira.ts` is the
-  Jira Cloud profile (ProseMirror description/comment editor).
+  Jira Cloud profile (ProseMirror description/comment editor). A profile can
+  add `cases` for live-only structure checks; `e2e/live/jira_cases.ts` covers
+  soft-line promotion, which the shared text matrix cannot distinguish from a
+  soft break inside one paragraph.
 - The profile injects a page probe (`e2e/live/notion_probe.js` or
   `e2e/live/jira_probe.js`) that defines `window.__vimLive`: block text, DOM
   selection offsets, caret placement and in-page selection helpers. The

@@ -1,5 +1,6 @@
 import { readFileSync } from "fs"
 import { join } from "path"
+import { jiraLiveCases } from "./jira_cases"
 import type { LiveSiteProfile } from "./profile"
 
 const probe = readFileSync(join(__dirname, "jira_probe.js"), "utf8")
@@ -23,6 +24,7 @@ export const jiraProfile: LiveSiteProfile = {
     caretWaitMs: 1500,
     timeoutMs: 8000,
     probe,
+    cases: jiraLiveCases,
     knownDeviations: {
         "operator-text-objects":
             "Jira's backtick input rule renders inline code as a " +
