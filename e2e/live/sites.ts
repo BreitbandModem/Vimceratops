@@ -1,7 +1,9 @@
 import type { LiveSiteProfile } from "./profile"
+import { jiraProfile } from "./jira"
 import { notionProfile } from "./notion"
 
 export const LIVE_SITES: Record<string, LiveSiteProfile> = {
+    jira: jiraProfile,
     notion: notionProfile,
 }
 

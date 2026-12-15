@@ -1,6 +1,6 @@
 /** Run the live-site matrix probe against a real website.
  *
- * Usage: npm run test:live -- --site notion [--case x,dd] [--heavy]
+ * Usage: npm run test:live -- --site notion|jira [--case x,dd] [--heavy]
  *        [--url https://...] [--headless] [--no-prompt] [--fresh]
  *
  * Builds nothing: the newest artifacts-test zip is installed. Rebuild with
@@ -41,7 +41,7 @@ for (let index = 0; index < args.length; index++) {
     else if (arg === "--fresh") env.VIMCERATOPS_LIVE_FRESH = "1"
     else if (arg === "--help" || arg === "-h") {
         console.log(
-            "Usage: npm run test:live -- --site notion [--case x,dd] " +
+            "Usage: npm run test:live -- --site notion|jira [--case x,dd] " +
             "[--heavy] [--url https://...] [--headless] [--no-prompt] " +
             "[--fresh]",
         )

@@ -1008,8 +1008,8 @@ bodies in `MATRIX_RUNS` (`e2e/matrix.ts`) ("a spec without a run or a run
 without a spec is a source-of-truth bug" — it throws at load). The shared
 matrix runs through a `MatrixTarget`: the local Jest suite binds it to a
 sandbox via `e2e/sandbox_target.ts`, and the opt-in live probe (`npm run
-test:live -- --site notion`) binds it to a real logged-in website through an
-injected DOM probe (`e2e/live/`, `jest.config.live.cjs`). The live probe is
+test:live -- --site notion|jira`) binds it to a real logged-in website through
+an injected DOM probe (`e2e/live/`, `jest.config.live.cjs`). The live probe is
 manual-login, headed and dev-only; it writes per-case deviation reports to
 `artifacts-live/` plus a failure diagnostic bundle (state, probe view, HTML
 snippets, action timeline and screenshot) under `artifacts-live/debug/`.

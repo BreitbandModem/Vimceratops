@@ -24,7 +24,9 @@ import {
 import { lineBounds } from "../vim/text"
 import {
     deleteRichSelection,
+    dispatchSyntheticKey,
     dispatchSyntheticInsert,
+    waitForEditorChange,
 } from "../vim/dom/keys"
 import {
     siteDeleteLine,
@@ -274,6 +276,101 @@ export async function replaceChar(
     return OK
 }
 
+/** Remove one empty block through the page's own Backspace handling when
+ * possible, so model-owned editors keep their document in sync. Direct DOM
+ * removal is the fallback for pages that ignore synthetic keys. */
+async function removeEmptyBlock(
+    host: HTMLElement,
+    blocks: HTMLElement[],
+    index: number,
+): Promise<void> {
+    const block = blocks[index]
+    if (!block?.isConnected || !host.contains(block)) return
+    const selection = host.ownerDocument.getSelection()
+    if (!selection) return
+    const before = host.innerHTML
+    // Backspace at the start of the next block merges it into an empty first
+    // block; otherwise Backspace at the empty block's own start joins it
+    // into the previous block.
+    const target = index === 0 ? blocks[index + 1] : block
+    if (!target || !host.contains(target)) {
+        block.remove()
+        return
+    }
+    const [node, offset] = blockBoundary(target, false)
+    if (!node || !host.contains(node)) return
+    selection.setBaseAndExtent(node, offset, node, offset)
+    const consumed = dispatchSyntheticKey(host, "Backspace")
+    if (consumed && host.innerHTML === before) {
+        await waitForEditorChange(
+            host,
+            before,
+            Math.max(250, siteSettleMs(host)),
+        )
+    }
+    if (host.innerHTML !== before) return
+    // A page that ignores or replaces the model edit still needs the DOM
+    // cleanup, as long as the block is still an emptied node. Re-resolve
+    // by position because a re-render may have replaced the element.
+    const current = editorBlocks(host)
+    const candidate = current[index] ?? block
+    if (current.length > 1 && candidate.isConnected &&
+        host.contains(candidate) && !buildBlockText(candidate).text)
+        candidate.remove()
+}
+
+/** Remove blocks emptied by a linewise delete. The page's transaction may
+ * replace the paragraph elements (Jira recreates local-id nodes), so the
+ * original block references are not enough: remove the expected number of
+ * extra empty blocks around the deletion position as well. */
+export async function removeEmptiedBlocks(
+    host: HTMLElement,
+    first: number,
+    expectedBlocks: number,
+): Promise<void> {
+    const floor = Math.max(1, expectedBlocks)
+    while (true) {
+        const blocks = editorBlocks(host)
+        if (blocks.length <= floor || blocks.length <= 1) break
+        const start = Math.max(0, Math.min(first, blocks.length - 1))
+        let target = -1
+        for (let scan = start; scan < blocks.length; scan++) {
+            if (!buildBlockText(blocks[scan]).text) {
+                target = scan
+                break
+            }
+        }
+        if (target < 0) {
+            for (let scan = start - 1; scan >= 0; scan--) {
+                if (!buildBlockText(blocks[scan]).text) {
+                    target = scan
+                    break
+                }
+            }
+        }
+        if (target < 0) break
+        await removeEmptyBlock(host, blocks, target)
+        // Stop if the page left the same number of blocks in place; there is
+        // no progress to make even if an empty block still matches.
+        if (editorBlocks(host).length >= blocks.length) break
+    }
+}
+
+/** Count the blocks a linewise deletion should leave behind, based on the
+ * whole blocks covered by the selected lines before the page handles it. */
+export function linewiseExpectedBlocks(
+    host: HTMLElement,
+    lines: EditorLine[],
+): number {
+    const original = editorBlocks(host)
+    const whole = new Set<HTMLElement>()
+    for (const line of lines) {
+        if (line.wholeBlock) whole.add(line.block)
+    }
+    const removed = original.filter(block => whole.has(block)).length
+    return Math.max(1, original.length - removed)
+}
+
 export async function deleteSelection(
     state: RichState,
     linewise: boolean,
@@ -316,9 +413,8 @@ export async function deleteSelection(
                 caretAtLine(state, Math.min(first, remaining.length - 1))
             return { ...OK, text: removed }
         }
-        const selectedBlocks = state.linesCache
-            .slice(first, last + 1)
-            .map(line => line.block)
+        const selectedLines = state.linesCache.slice(first, last + 1)
+        const expectedBlocks = linewiseExpectedBlocks(host, selectedLines)
         const selection = host.ownerDocument.getSelection()
         const range = selection?.rangeCount
             ? selection.getRangeAt(0)
@@ -338,15 +434,8 @@ export async function deleteSelection(
         if (!deleted) return REJECTED
         // A model-owned editor can leave an emptied block behind after
         // a linewise delete. Vim removes the line, not just its text;
-        // drop selected blocks that survived empty and keep one.
-        const blocks = editorBlocks(host)
-        for (const block of selectedBlocks) {
-            if (blocks.length <= 1) break
-            if (!block.isConnected || !blocks.includes(block)) continue
-            if (buildBlockText(block).text) continue
-            block.remove()
-            blocks.splice(blocks.indexOf(block), 1)
-        }
+        // drop the extra empty block(s) and keep one.
+        await removeEmptiedBlocks(host, first, expectedBlocks)
         state.lineSelection = null
         caretAtLine(state, first)
         return { ...OK, text: removed }

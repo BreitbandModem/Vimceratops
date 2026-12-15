@@ -112,7 +112,8 @@ suite binds them to a sandbox through `e2e/sandbox_target.ts`.
 
 ### Live website probe
 
-`npm run test:live -- --site notion` runs the same matrix against a real
+`npm run test:live -- --site notion` and
+`npm run test:live -- --site jira` run the same matrix against a real
 website, outside CI. It launches a headed Firefox with the newest
 `artifacts-test` zip (run `npm run build:test && npm run zip:test` after
 extension changes), opens the profile URL, and waits for you to log in and
@@ -133,14 +134,20 @@ pass `--fresh` to start clean.
 How it fits together:
 
 - `e2e/live/sites.ts` lists profiles; `e2e/live/notion.ts` is the Notion
-  profile (block editor, selectors, timeouts).
-- The profile injects a page probe (`e2e/live/notion_probe.js`) that defines
-  `window.__vimLive`: block text, DOM selection offsets, caret placement and
-  in-page selection helpers. It mirrors the extension's Notion block/leaf
-  view and explicitly excludes the page title (scope `.notion-page-content`,
-  skip `[aria-roledescription="page title"]` /
-  `[placeholder="New page"]` / `[placeholder="Untitled"]` /
-  `.notion-page-title*`); real DOM changes may need probe updates.
+  profile (block editor, selectors, timeouts) and `e2e/live/jira.ts` is the
+  Jira Cloud profile (ProseMirror description/comment editor).
+- The profile injects a page probe (`e2e/live/notion_probe.js` or
+  `e2e/live/jira_probe.js`) that defines `window.__vimLive`: block text, DOM
+  selection offsets, caret placement and in-page selection helpers. The
+  Notion probe mirrors the extension's Notion block/leaf view and explicitly
+  excludes the page title (scope `.notion-page-content`, skip
+  `[aria-roledescription="page title"]` / `[placeholder="New page"]` /
+  `[placeholder="Untitled"]` / `.notion-page-title*`). The Jira probe mirrors
+  the ProseMirror block model, including soft `<br>` breaks, inline
+  `<span class="code">` backticks and Jira's smart-quote input rules; real DOM
+  changes may need probe updates. For Jira, open a disposable issue in edit
+  mode and leave the description (or comment) editor visible before pressing
+  Enter.
 - `e2e/live/target.ts` implements `MatrixTarget` on top of that probe. Fixture
   reset drives the real UI: it briefly disables the extension (through the
   test harness), selects all editor content, deletes it, refocuses the first

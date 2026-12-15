@@ -317,6 +317,7 @@ export function dispatchSyntheticKey(
     const win = e.ownerDocument.defaultView
     if (!win?.KeyboardEvent) return false
     const target = syntheticKeyTarget(e, targetOverride)
+    notifySelectionChange(e)
     const keyCode = spec.keyCode ?? legacyKeyCode(spec.key)
     const which = spec.which ?? keyCode
     const modifiers = modifierNames(spec)
@@ -339,6 +340,26 @@ export function dispatchSyntheticKey(
     return consumed
 }
 
+/** Tell the page's own selection listener that the DOM selection changed.
+ *
+ * Programmatic selection writes queue a native `selectionchange` event, but
+ * model-owned editors such as ProseMirror can read their state selection
+ * before that task runs. Dispatching the notification synchronously before a
+ * synthetic key or beforeinput event keeps their model selection aligned with
+ * the range the Vim command just rendered. */
+function notifySelectionChange(e: HTMLElement): void {
+    const doc = e.ownerDocument
+    const EventCtor = doc.defaultView?.Event ??
+        (typeof Event !== "undefined" ? Event : null)
+    if (!doc || !EventCtor) return
+    try {
+        doc.dispatchEvent(new EventCtor("selectionchange"))
+    } catch (_) {
+        // An exotic document can reject synthetic events; the native
+        // selectionchange task still follows.
+    }
+}
+
 /** Ask pages that only follow the Level 2 `beforeinput` event, such as
  * Slate, to delete the current selection themselves. Synthetic keyboard
  * events never perform the browser's default action, so Slate never sees
@@ -350,6 +371,7 @@ export function dispatchSyntheticBeforeInput(
     const InputEventCtor = e.ownerDocument.defaultView?.InputEvent
     if (!InputEventCtor) return false
     const target = syntheticKeyTarget(e)
+    notifySelectionChange(e)
     const event = new InputEventCtor("beforeinput", {
         inputType,
         bubbles: true,
@@ -498,6 +520,12 @@ export function waitForEditorChange(
     })
 }
 
+/** How long a consumed delete key or beforeinput may take to render before
+ * the native fallback runs. A model-owned editor can commit on a later task;
+ * editing the DOM natively before that would leave its model, history and
+ * caret out of sync. */
+const DELETE_COMMIT_WAIT_MS = 250
+
 /**
  * Delete a rich-editor selection that the caller has just applied. Pages
  * such as Jira keep their own selection state, updated from selectionchange,
@@ -529,17 +557,11 @@ export function deleteRichSelection(
         // settle budget as the timeout guard.
         const waitForChange = async (): Promise<boolean> => {
             if (e.innerHTML !== html) return true
-            if (settleMs > 0) {
-                await waitForEditorChange(e, html, settleMs)
-            } else {
-                // No settle window: the pre-signal probe, unchanged. Five
-                // 2 ms checks cover a token editor that commits on a later
-                // task without declaring a budget.
-                for (let attempt = 0; attempt < 5; attempt++) {
-                    await new Promise<void>(resolve => setTimeout(resolve, 2))
-                    if (e.innerHTML !== html) return true
-                }
-            }
+            await waitForEditorChange(
+                e,
+                html,
+                settleMs > 0 ? settleMs : DELETE_COMMIT_WAIT_MS,
+            )
             return e.innerHTML !== html
         }
         await pageTurn()
@@ -561,11 +583,13 @@ export function deleteRichSelection(
         }
         // Nobody took it: re-apply the range (the page may have reacted to
         // the selection change) and delete natively.
-        if (range && selection)
+        if (range && selection) {
             selection.setBaseAndExtent(
                 range.startContainer, range.startOffset,
                 range.endContainer, range.endOffset,
             )
+            notifySelectionChange(e)
+        }
         return native()
     })()
 }

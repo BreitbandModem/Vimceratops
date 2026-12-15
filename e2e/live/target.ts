@@ -162,7 +162,7 @@ export class LiveTarget implements MatrixTarget {
 
     async waitForMode(
         mode: string,
-        timeout = 15000,
+        timeout = 30000,
         pollMs = 25,
     ): Promise<void> {
         const expected = FIELD_MODE_NAMES[mode] ?? mode

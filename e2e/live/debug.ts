@@ -88,6 +88,8 @@ return (() => {
         '[placeholder="Untitled"], .notion-page-title, .notion-page-title-text'
     const LEAF = '[data-content-editable-leaf="true"]'
     const EDITABLE = '[contenteditable="true"]'
+    const PM_ROOT = '.ProseMirror[contenteditable="true"]'
+    const BLOCK_SELECTOR = "p,h1,h2,h3,h4,h5,h6,div,li,pre,blockquote"
     const isTitle = el => {
         if (!el) return false
         try {
@@ -127,18 +129,48 @@ return (() => {
         active?.closest("[data-block-id]") ||
         null
     const title = document.querySelector(TITLE_SELECTOR)
-    const root = document.querySelector(
-        ".notion-page-content, #notion-root, [data-vimceratops-live-root]",
-    )
+    const root = selectedElement?.closest?.(PM_ROOT) ||
+        active?.closest?.(PM_ROOT) ||
+        document.querySelector(PM_ROOT) ||
+        document.querySelector(
+            ".notion-page-content, #notion-root, [data-vimceratops-live-root]",
+        )
     const blockNodes = Array.from(document.querySelectorAll("[data-block-id]"))
-    const blocks = blockNodes.slice(0, 250).map(block => {
-        const leaf = ownLeaf(block)
+    const richBlockNodes = root?.matches?.(PM_ROOT) ? (() => {
+        const editableHost = block => {
+            try {
+                const host = block.closest?.("[contenteditable]")
+                return host?.getAttribute?.("contenteditable") === "false"
+            } catch (_) {
+                return false
+            }
+        }
+        const candidates = Array.from(root.querySelectorAll(BLOCK_SELECTOR))
+            .filter(block => !editableHost(block))
+        const leaves = candidates.filter(block =>
+            !candidates.some(other => other !== block && block.contains(other)))
+        return leaves.length ? leaves : [root]
+    })() : []
+    const blockEntries = blockNodes.length
+        ? blockNodes.map(block => ({ block, leaf: ownLeaf(block) }))
+        : richBlockNodes.map(block => ({ block, leaf: block }))
+    const activeRichBlock = activeBlock ||
+        richBlockNodes.find(block =>
+            block === (selectedElement || active) ||
+            block.contains?.(selectedElement || active)) ||
+        null
+    const blocks = blockEntries.slice(0, 250).map(entry => {
+        const block = entry.block
+        const leaf = entry.leaf
         return {
-            id: block.getAttribute("data-block-id"),
+            id: block.getAttribute("data-block-id") ||
+                block.getAttribute("data-node-type") ||
+                block.tagName?.toLowerCase() || null,
             className: typeof block.className === "string"
                 ? block.className
                 : null,
-            inPageContent: !!block.closest(".notion-page-content"),
+            inPageContent: !!block.closest(".notion-page-content") ||
+                !!root?.matches?.(PM_ROOT) && !!root?.contains?.(block),
             isTitle: isTitle(block) || isTitle(leaf),
             leaf: describeElement(leaf),
             rect: rectOf(block),
@@ -162,8 +194,8 @@ return (() => {
         activeLeaf: activeLeaf?.outerHTML
             ? trunc(activeLeaf.outerHTML, 12000)
             : null,
-        activeBlock: activeBlock?.outerHTML
-            ? trunc(activeBlock.outerHTML, 16000)
+        activeBlock: activeRichBlock?.outerHTML
+            ? trunc(activeRichBlock.outerHTML, 16000)
             : null,
         pageContent: root?.outerHTML ? trunc(root.outerHTML, 80000) : null,
     }
@@ -194,8 +226,10 @@ return (() => {
         probe: probeState,
         counts: {
             dataBlockIdNodes: blockNodes.length,
-            blocksWithOwnLeaf: blockNodes.filter(block => !!ownLeaf(block))
+            blocksWithOwnLeaf: blockEntries.filter(entry => !!entry.leaf)
                 .length,
+            proseMirrorRoots: document.querySelectorAll(PM_ROOT).length,
+            richBlocks: richBlockNodes.length,
             titleMatches: document.querySelectorAll(TITLE_SELECTOR).length,
         },
         titleCandidates: Array.from(

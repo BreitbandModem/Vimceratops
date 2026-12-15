@@ -3,7 +3,6 @@
 import { EditResult } from "./contract"
 import {
     blockBoundary,
-    buildBlockText,
     clearEmptyInlineMarks,
     editorBlocks,
     editorLines,
@@ -37,6 +36,8 @@ import {
     caretAtLine,
     caretAtOffset,
     deleteLines,
+    linewiseExpectedBlocks,
+    removeEmptiedBlocks,
     replaceRange,
     setCaret,
 } from "./rich_writes"
@@ -141,6 +142,15 @@ export async function replaceSelection(
         if (!startNode || !endNode) return REJECTED
         range.setStart(startNode, startOffset)
         range.setEnd(endNode, endOffset)
+        const originalBlocks = editorBlocks(host)
+        const removedBlocks = new Set(
+            selected.slice(1).map(line => line.block),
+        )
+        const expectedBlocks = Math.max(
+            1,
+            originalBlocks.filter(block => !removedBlocks.has(block)).length,
+        )
+        const firstBlock = originalBlocks.indexOf(firstUnit)
         const selection = host.ownerDocument.getSelection()
         selection.removeAllRanges()
         selection.addRange(range)
@@ -148,15 +158,11 @@ export async function replaceSelection(
             () => host.ownerDocument.execCommand("delete"))) return REJECTED
         // A page that leaves an emptied block behind still means the line
         // is gone; keep the first unit as the insertion point.
-        const blocks = editorBlocks(host)
-        for (const line of selected.slice(1)) {
-            const block = line.block
-            if (blocks.length <= 1) break
-            if (!block.isConnected || !blocks.includes(block)) continue
-            if (buildBlockText(block).text) continue
-            block.remove()
-            blocks.splice(blocks.indexOf(block), 1)
-        }
+        await removeEmptiedBlocks(
+            host,
+            Math.max(0, firstBlock + 1),
+            expectedBlocks,
+        )
         if (firstUnit.isConnected) selectUnitContent(host, firstUnit)
         const ok = await insertAtSelection(state, text)
         if (!ok) return REJECTED
@@ -207,24 +213,14 @@ export async function deleteLine(
         caretAtOffset(state, model.offset({ line: first, column: 0 }))
         return { ...OK, text: only.text + "\n" }
     }
-    const removed = state.linesCache.slice(first, last + 1)
-        .map(line => line.text + "\n")
-        .join("")
+    const selectedLines = state.linesCache.slice(first, last + 1)
+    const removed = selectedLines.map(line => line.text + "\n").join("")
     const host = state.host
-    const selectedBlocks = state.linesCache
-        .slice(first, last + 1)
-        .map(line => line.block)
+    const expectedBlocks = linewiseExpectedBlocks(host, selectedLines)
     if (!await deleteLines(state, first, last)) return REJECTED
     // A model-owned editor can leave an emptied block where the line
-    // was; drop selected blocks that survived empty.
-    const blocks = editorBlocks(host)
-    for (const block of selectedBlocks) {
-        if (blocks.length <= 1) break
-        if (!block.isConnected || !blocks.includes(block)) continue
-        if (buildBlockText(block).text) continue
-        block.remove()
-        blocks.splice(blocks.indexOf(block), 1)
-    }
+    // was; drop the extra empty block(s) and keep one.
+    await removeEmptiedBlocks(host, first, expectedBlocks)
     caretAtLine(state, first)
     return { ...OK, text: removed }
 }

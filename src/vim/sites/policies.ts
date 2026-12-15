@@ -338,6 +338,10 @@ const docs: SitePolicy = {
 
 const jira: SitePolicy = {
     id: "jira",
+    // Jira's editor transaction handlers refocus the view and can commit an
+    // edit on a later task, so wait for the rendered change before falling
+    // back to a raw DOM edit.
+    settleMs: 250,
     // Jira splits blocks with Enter, but soft `o`/`O` works: Enter on the
     // empty soft line promotes it to the split (see promoteSoftLine).
     keys: {

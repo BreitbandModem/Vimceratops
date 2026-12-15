@@ -215,6 +215,21 @@ describe("beforeinput delegation", () => {
     })
 })
 
+test("deleteRichSelection waits for a later task even without a site settle", async () => {
+    if (typeof InputEvent === "undefined") return
+    const e = editor("<p>alpha</p>")
+    caretAt(e.querySelector("p").firstChild, 1)
+    e.addEventListener("keydown", event => {
+        if ((event as KeyboardEvent).key !== "Backspace") return
+        event.preventDefault()
+        setTimeout(() => { e.innerHTML = "<p>lpha</p>" }, 30)
+    })
+    const native = jest.fn(() => false)
+    await expect(deleteRichSelection(e, native)).resolves.toBe(true)
+    expect(native).not.toHaveBeenCalled()
+    expect(e.innerHTML).toBe("<p>lpha</p>")
+})
+
 describe("settle signal at deleteRichSelection", () => {
     /** A page that consumes the delete key and then commits itself. */
     function consumingPage(e: HTMLElement, commit: () => void): void {
@@ -310,6 +325,23 @@ describe("multi-root synthetic key targets", () => {
 })
 
 describe("dispatchSyntheticKey", () => {
+    test("notifies selectionchange before the synthetic key", () => {
+        const e = editor("<p>alpha</p>")
+        const order: string[] = []
+        const onSelectionChange = () => order.push("selectionchange")
+        document.addEventListener("selectionchange", onSelectionChange)
+        e.addEventListener("keydown", event => {
+            order.push("keydown")
+            event.preventDefault()
+        })
+        try {
+            expect(dispatchSyntheticKey(e, "Backspace")).toBe(true)
+        } finally {
+            document.removeEventListener("selectionchange", onSelectionChange)
+        }
+        expect(order.slice(0, 2)).toEqual(["selectionchange", "keydown"])
+    })
+
     test("sends a paired, fully-shaped key event", () => {
         const e = editor("<p>alpha</p>")
         const events: KeyboardEvent[] = []

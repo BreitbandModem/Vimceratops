@@ -110,6 +110,25 @@ test("deleteSelection removes whole lines linewise", async () => {
     expect(state.lineSelection).toBeNull()
 })
 
+test("linewise delete drops the extra empty block when the page replaces its nodes", async () => {
+    const editor = rich("<p>one</p><p>two</p><p>three</p>")
+    const state = new RichState(editor)
+    caretAt(editor.querySelectorAll("p")[0].firstChild, 0)
+    state.lineSelection = { anchor: 0, head: 1, reversed: false }
+    editor.addEventListener("keydown", event => {
+        if ((event as KeyboardEvent).key !== "Backspace") return
+        event.preventDefault()
+        // A model-owned editor can recreate the paragraph elements and
+        // leave an emptied first block behind.
+        editor.innerHTML = "<p><br></p><p>three</p>"
+    })
+
+    const result = await deleteSelection(state, true)
+    expect(result).toMatchObject({ ok: true, text: "one\ntwo\n" })
+    expect([...editor.querySelectorAll("p")].map(p => p.textContent))
+        .toEqual(["three"])
+})
+
 test("deleteSelection removes a token/atom pill as one unit", async () => {
     const editor = rich(
         '<p>run <span role="listitem">@user<span contenteditable="false">×</span></span></p>',

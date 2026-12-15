@@ -63,6 +63,17 @@ export class LiveBrowser {
         }
 
         const firefox = new Options()
+        // The live browser sits behind the terminal that pressed Enter, so
+        // Firefox treats the tab as occluded/background and clamps short
+        // timers to ~1s. That turns every `setTimeout(0)` page turn into a
+        // multi-second stall and causes spurious mode timeouts. Keep the
+        // short timers unthrottled for the test browser.
+        firefox.setPreference("dom.min_background_timeout_value", 4)
+        firefox.setPreference(
+            "dom.min_background_timeout_value_without_budget_throttling",
+            4,
+        )
+        firefox.setPreference("dom.timeout.enable_budget_timer_throttling", false)
         if (
             options.headless ||
             process.env.VIMCERATOPS_LIVE_HEADLESS === "1"

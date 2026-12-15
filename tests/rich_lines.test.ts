@@ -80,6 +80,21 @@ test("deleteLine removes a whole block and reports it", async () => {
     expect(paragraphs(editor)).toEqual(["one", "three"])
 })
 
+test("deleteLine drops an emptied block recreated by the page", async () => {
+    const editor = rich("<p>one</p><p>two</p><p>three</p>")
+    const state = new RichState(editor)
+    caretAt(editor.querySelectorAll("p")[0].firstChild, 0)
+    editor.addEventListener("keydown", event => {
+        if ((event as KeyboardEvent).key !== "Backspace") return
+        event.preventDefault()
+        editor.innerHTML = "<p><br></p><p>two</p><p>three</p>"
+    })
+
+    const result = await deleteLine(state, 1)
+    expect(result).toMatchObject({ ok: true, text: "one\n" })
+    expect(paragraphs(editor)).toEqual(["two", "three"])
+})
+
 test("deleteLine removes only a hard-break line inside a block", async () => {
     const editor = rich("<p>first<br>second</p>")
     const state = new RichState(editor)
