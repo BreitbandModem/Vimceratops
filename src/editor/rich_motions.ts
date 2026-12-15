@@ -12,6 +12,7 @@ import {
     blockPointToDom,
     blockPointToDomBefore,
     blockWordStartTarget,
+    editorBlocks,
     setBlockCaret,
 } from "../vim/dom/model"
 import {
@@ -28,11 +29,12 @@ import {
 } from "./rich_objects"
 import {
     dispatchPreferredSiteKey,
+    dispatchSiteBoundaryKey,
     setSiteCaret,
+    siteLineNeighbor,
     siteMotionTarget,
 } from "../vim/sites/policies"
 import { semanticKeyForMotion } from "../vim/sites/keys"
-import { dispatchSiteBoundaryKey } from "../vim/sites/policies"
 import { revealCaret } from "../vim/reveal"
 
 /** The caret's viewport rect, or null without layout. Used to tell a real
@@ -51,6 +53,47 @@ export function caretRect(state: RichState): DOMRect | null {
     return rect
 }
 
+function selectionBlock(state: RichState): HTMLElement | null {
+    const host = state.host
+    const selection = host.ownerDocument.getSelection()
+    const node = selection?.focusNode || selection?.anchorNode
+    if (!node) return null
+    const element = node.nodeType === Node.ELEMENT_NODE
+        ? node as HTMLElement
+        : node.parentElement
+    if (!element) return null
+    const blocks = editorBlocks(host)
+    return blocks.find(block => block === element || block.contains(element)) ||
+        blocks.find(block => element.contains(block)) || null
+}
+
+/** Apply a site-policy motion target, extending the current selection when
+ * requested (operators and visual mode). */
+function applySitePoint(
+    state: RichState,
+    host: HTMLElement,
+    point: BlockPoint,
+    extend: boolean,
+): boolean {
+    if (!extend) return setSiteCaret(host, point)
+    const selection = host.ownerDocument.getSelection()
+    if (!selection?.anchorNode) return false
+    const anchorNode = selection.anchorNode
+    const anchorOffset = selection.anchorOffset
+    const [node, offset] = blockPointToDom(point.block, point.offset)
+    if (!node || !host.contains(node)) return false
+    const leaf = point.block.closest<HTMLElement>('[contenteditable="true"]') ||
+        point.block
+    try {
+        if (leaf !== host && typeof leaf.focus === "function")
+            leaf.focus({ preventScroll: true })
+    } catch (_) {
+        // The selection below still targets the point.
+    }
+    selection.setBaseAndExtent(anchorNode, anchorOffset, node, offset)
+    return true
+}
+
 /** Move by rendered lines inside the block, as the browser's own j/k do;
  * the site boundary key crosses blocks when the browser cannot. */
 export function lineMove(
@@ -63,11 +106,26 @@ export function lineMove(
     if (!selection?.anchorNode || !host.contains(selection.anchorNode))
         return false
     if (extend) {
+        const anchorNode = selection.anchorNode
+        const anchorOffset = selection.anchorOffset
         const focus = selection.focusNode
         const focusOffset = selection.focusOffset
+        const beforeBlock = selectionBlock(state)
         selection.modify("extend", direction, "line")
         if (!selection.focusNode || !host.contains(selection.focusNode)) {
-            if (focus) selection.setBaseAndExtent(focus, focusOffset, focus, focusOffset)
+            if (focus) selection.setBaseAndExtent(anchorNode, anchorOffset, focus, focusOffset)
+            return false
+        }
+        const afterBlock = selectionBlock(state)
+        const unchanged = selection.focusNode === focus &&
+            selection.focusOffset === focusOffset
+        if (unchanged ||
+            (beforeBlock && afterBlock && beforeBlock !== afterBlock)) {
+            // Browser line motion across separate block leaves lands at a
+            // leaf edge instead of preserving the column; layout-free realms
+            // do not move at all. Revert and let the caller use the shared
+            // line model for this cross-block move.
+            if (focus) selection.setBaseAndExtent(anchorNode, anchorOffset, focus, focusOffset)
             return false
         }
         revealCaret(host)
@@ -77,9 +135,18 @@ export function lineMove(
     const offset = selection.anchorOffset
     const focus = selection.focusNode
     const focusOffset = selection.focusOffset
+    const beforeBlock = selectionBlock(state)
     const before = caretRect(state)
     selection.modify("move", direction, "line")
     if (!selection.anchorNode || !host.contains(selection.anchorNode)) {
+        selection.setBaseAndExtent(node, offset, node, offset)
+        return false
+    }
+    const afterBlock = selectionBlock(state)
+    if (beforeBlock && afterBlock && beforeBlock !== afterBlock) {
+        // Browser line motion across separate editable leaves can land at
+        // the next leaf's edge. Restore the original caret so a site
+        // boundary key or the shared line model can preserve the column.
         selection.setBaseAndExtent(node, offset, node, offset)
         return false
     }
@@ -116,6 +183,29 @@ export function lineMove(
     return true
 }
 
+function selectionSnapshot(state: RichState) {
+    const selection = state.host.ownerDocument.getSelection()
+    return {
+        anchorNode: selection?.anchorNode ?? null,
+        anchorOffset: selection?.anchorOffset ?? 0,
+        focusNode: selection?.focusNode ?? null,
+        focusOffset: selection?.focusOffset ?? 0,
+    }
+}
+
+function selectionChanged(
+    before: ReturnType<typeof selectionSnapshot>,
+    state: RichState,
+): boolean {
+    const selection = state.host.ownerDocument.getSelection()
+    return !!selection && (
+        selection.anchorNode !== before.anchorNode ||
+        selection.anchorOffset !== before.anchorOffset ||
+        selection.focusNode !== before.focusNode ||
+        selection.focusOffset !== before.focusOffset
+    )
+}
+
 /** The block-local hot path: one O(block) caret read and one selection
  * write, with no whole-document line table. Returns null when the motion
  * needs the document projection (line moves, line selections, counts). */
@@ -135,7 +225,7 @@ export function blockMove(
         if (semantic && dispatchPreferredSiteKey(host, semantic)) return true
         const sitePoint = siteMotionTarget(host, model, motion)
         if (sitePoint) {
-            if (!setSiteCaret(host, sitePoint)) return null
+            if (!applySitePoint(state, host, sitePoint, extend)) return null
             state.lineSelection = null
             revealCaret(host)
             return true
@@ -252,13 +342,46 @@ export function move(
         const direction = motion === "next_line" ? "forward" : "backward"
         let moved = false
         for (let index = 0; index < Math.max(1, count); index++) {
-            if (lineMove(state, direction, extend)) moved = true
-            else if (dispatchSiteBoundaryKey(state.host, direction)) moved = true
-            else break
+            const host = state.host
+            const neighborModel = blockCaret(host)
+            const neighbor = neighborModel
+                ? siteLineNeighbor(host, neighborModel, motion === "next_line"
+                    ? "next_line"
+                    : "previous_line")
+                : null
+            if (neighbor) {
+                if (!applySitePoint(state, host, neighbor, extend)) break
+                state.lineSelection = null
+                revealCaret(host)
+                moved = true
+                continue
+            }
+            if (lineMove(state, direction, extend)) {
+                moved = true
+                continue
+            }
+            // Browser line motion across separate editable leaves is not
+            // reliable, and a synthetic page boundary key can update the
+            // caret asynchronously after we return. Use the shared line
+            // model directly for the cross-block step.
+            if (!extend && !state.multiRoot) {
+                const before = selectionSnapshot(state)
+                if (dispatchSiteBoundaryKey(state.host, direction) &&
+                    selectionChanged(before, state)) {
+                    moved = true
+                    continue
+                }
+            }
+            // A page that ignores synthetic boundary keys, a cross-block
+            // visual extension, or a layout-free realm: use the shared line
+            // model for this step.
+            if (selection(state, model => model.move(motion, 1, extend))) {
+                moved = true
+                continue
+            }
+            break
         }
-        // Layout-free realms (jsdom) and editors whose selection.modify
-        // is unavailable: fall back to the shared line model.
-        return moved || selection(state, model => model.move(motion, count, extend))
+        return moved
     }
     const fast = blockMove(state, motion, count, extend)
     if (fast !== null) return fast

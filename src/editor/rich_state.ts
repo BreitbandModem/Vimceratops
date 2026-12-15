@@ -24,6 +24,7 @@ import {
     lineTextStart,
     lineWiseEnd,
     lineWiseStart,
+    multiBlockContainer,
 } from "../vim/dom/model"
 import { revealCaret } from "../vim/reveal"
 import { siteKeyOnly, siteLineBlocks } from "../vim/sites/policies"
@@ -41,11 +42,8 @@ function selectionRoot(element: HTMLElement): HTMLElement {
     const editable = element.closest<HTMLElement>('[contenteditable="true"]')
         ?? element
     const block = editable.closest<HTMLElement>("[data-block-id]")
-    const scope = block?.parentElement
-    if (scope && scope !== editable &&
-        scope.getAttribute("contenteditable") !== "false" &&
-        scope.querySelectorAll("[data-block-id]").length > 1)
-        return scope
+    const scope = multiBlockContainer(block?.parentElement)
+    if (scope && scope !== editable) return scope
     return editable
 }
 
@@ -103,19 +101,29 @@ export class RichState {
     /** Docs' accessibility mirror reads the page's selection as character
      * offsets; line endpoints must stay text nodes, never element-level. */
     readonly keyOnly: boolean
-    /** A multi-root editor (Notion) can refuse an element-level range around
-     * its only editable leaf; a single line then needs text endpoints. */
-    readonly multiRoot: boolean
-    readonly root: HTMLElement
-    readonly lineBlocks: HTMLElement[] | null
     linesCache: EditorLine[] = []
 
     constructor(element: HTMLElement) {
         this.element = element
         this.keyOnly = siteKeyOnly(element)
-        this.root = selectionRoot(element)
-        this.lineBlocks = siteLineBlocks(element) ?? multiRootBlocks(this.root)
-        this.multiRoot = !!this.lineBlocks
+    }
+
+    /** Resolved afresh: Notion re-renders and replaces block leaves after
+     * edits/resets while the adapter stays cached for the editing root. */
+    get root(): HTMLElement {
+        return selectionRoot(this.element)
+    }
+
+    /** A multi-root editor (Notion) can refuse an element-level range around
+     * its only editable leaf; a single line then needs text endpoints. Also
+     * resolved afresh so a reset that replaces block elements never leaves
+     * the line model pointed at detached leaves. */
+    get lineBlocks(): HTMLElement[] | null {
+        return siteLineBlocks(this.element) ?? multiRootBlocks(this.root)
+    }
+
+    get multiRoot(): boolean {
+        return !!this.lineBlocks
     }
 
     /** Resolved afresh: a multi-root page can move the caret between leaves

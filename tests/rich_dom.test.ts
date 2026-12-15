@@ -9,6 +9,7 @@ import {
     selectUnitContent,
     waitForEdit,
 } from "../src/editor/rich_dom"
+import { resetSettings, settings } from "../src/settings"
 import {
     caretAt,
     installContentEditable,
@@ -26,6 +27,7 @@ beforeEach(() => {
     installSelectionModify()
 })
 afterEach(() => {
+    resetSettings()
     removeContentEditable()
     removeExecCommand()
     removeSelectionModify()
@@ -57,6 +59,37 @@ test("openLineRich above creates a block before the caret line", async () => {
 
     expect(await openLineRich(editor, true)).toBe(true)
     expect(paragraphs(editor)).toEqual(["", "one"])
+})
+
+test("O above an empty paragraph keeps the opened line immediately above the caret", async () => {
+    settings.openLineNewline = "paragraph"
+    const editor = rich("<p>alpha</p><p></p><p>beta</p>")
+    const blocks = [...editor.querySelectorAll("p")]
+    const beta = blocks[2]
+    caretAt(beta.firstChild!, 0)
+    editor.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || event.shiftKey) return
+        event.preventDefault()
+        setTimeout(() => {
+            const selection = document.getSelection()!
+            const focus = selection.focusNode!
+            const element = focus.nodeType === Node.ELEMENT_NODE
+                ? focus as HTMLElement
+                : focus.parentElement!
+            const block = element.closest("p")!
+            const opened = document.createElement("p")
+            block.after(opened)
+            selection.setBaseAndExtent(opened, 0, opened, 0)
+        }, 0)
+    })
+
+    expect(await openLineRich(editor, true)).toBe(true)
+    expect(paragraphs(editor)).toEqual(["alpha", "", "", "beta"])
+    const focus = document.getSelection()!.focusNode!
+    const caretParagraph = (focus.nodeType === Node.ELEMENT_NODE
+        ? focus as HTMLElement
+        : focus.parentElement!.closest("p"))!
+    expect([...editor.querySelectorAll("p")].indexOf(caretParagraph)).toBe(2)
 })
 
 test("putRichLinewise opens one block per register line", async () => {

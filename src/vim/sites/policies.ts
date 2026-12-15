@@ -53,6 +53,16 @@ export interface SitePolicy {
     openLineNewline?: OpenLineNewline
     /** Overrides of the generic semantic-to-key table. */
     keys?: Partial<Record<SemanticKey, SyntheticKey | SyntheticKey[]>>
+    /** Extra selector for site-rendered inline code elements, if the site
+     * turns `code` into a custom DOM wrapper instead of <code>. */
+    codeSpanSelector?: string
+    /** Vertical line-motion target outside the editing units, such as a
+     * page title next to the document body. */
+    lineNeighbor?(
+        e: HTMLElement,
+        model: BlockCaretModel,
+        direction: "next_line" | "previous_line",
+    ): BlockPoint | null
     /** Operations that should use keys even when the windowed DOM model
      * could answer them, because the page's own caret knows the whole doc. */
     preferKeys?: SemanticKey[]
@@ -92,11 +102,91 @@ function notionBlock(elem: HTMLElement): HTMLElement | null {
     return element.closest<HTMLElement>("[data-block-id]")
 }
 
-function notionUnits(elem: HTMLElement): HTMLElement[] | null {
+const NOTION_TITLE_SELECTOR =
+    '[aria-roledescription="page title"], [placeholder="New page"], ' +
+    '[placeholder="Untitled"], .notion-page-title, .notion-page-title-text'
+const NOTION_PAGE_SELECTOR =
+    ".notion-page-content, #notion-root, [data-vimceratops-live-root]"
+
+function notionBodyBlocks(elem: HTMLElement): HTMLElement[] {
     const doc = elem.ownerDocument
-    const blocks = Array.from(doc.querySelectorAll<HTMLElement>("[data-block-id]"))
-        .filter(block => !!block.querySelector('[contenteditable="true"]'))
+    const page = elem.closest?.<HTMLElement>(NOTION_PAGE_SELECTOR) ??
+        elem.querySelector?.<HTMLElement>(NOTION_PAGE_SELECTOR) ??
+        doc.querySelector<HTMLElement>(NOTION_PAGE_SELECTOR)
+    const root = page ?? doc
+    return Array.from(
+        root.querySelectorAll<HTMLElement>("[data-block-id]"),
+    ).filter(block =>
+        !block.closest?.(NOTION_TITLE_SELECTOR) &&
+        !block.querySelector?.(NOTION_TITLE_SELECTOR) &&
+        !!block.querySelector('[contenteditable="true"]'))
+}
+
+function notionUnits(elem: HTMLElement): HTMLElement[] | null {
+    // The title is a separate editable leaf outside the page body; never
+    // include it as a body line. Scope to the page content when present so
+    // unrelated [data-block-id] chrome (sidebar pages, etc.) stays out.
+    if (elem.closest?.(NOTION_TITLE_SELECTOR)) return null
+    const blocks = notionBodyBlocks(elem)
     return blocks.length ? blocks : null
+}
+
+function notionTitleLeaf(elem: HTMLElement): HTMLElement | null {
+    const doc = elem.ownerDocument
+    for (const candidate of Array.from(
+        doc.querySelectorAll<HTMLElement>(NOTION_TITLE_SELECTOR),
+    )) {
+        if (candidate.matches?.('[data-content-editable-leaf="true"]') ||
+            (candidate.matches?.('[contenteditable="true"]') &&
+                isDomEditor(candidate)))
+            return candidate
+        const leaf = candidate.querySelector<HTMLElement>(
+            '[data-content-editable-leaf="true"]',
+        ) || candidate.querySelector<HTMLElement>('[contenteditable="true"]')
+        if (leaf) return leaf
+    }
+    return null
+}
+
+function notionBodyLeaves(elem: HTMLElement): HTMLElement[] {
+    return notionBodyBlocks(elem)
+        .map(block => editingLeaf(block))
+        .filter(leaf => !!leaf)
+}
+
+function notionLineNeighbor(
+    e: HTMLElement,
+    model: BlockCaretModel,
+    direction: "next_line" | "previous_line",
+): BlockPoint | null {
+    const current = selectionElement(e) || model.block
+    const inTitle = !!(
+        current?.closest?.(NOTION_TITLE_SELECTOR) ||
+        model.block?.closest?.(NOTION_TITLE_SELECTOR) ||
+        model.block?.matches?.(NOTION_TITLE_SELECTOR)
+    )
+    const title = notionTitleLeaf(e)
+    const body = notionBodyLeaves(e)
+    if (inTitle) {
+        if (direction !== "next_line" || !body.length) return null
+        const first = body[0]
+        return {
+            block: first,
+            offset: Math.min(model.textOffset, buildBlockText(first).text.length),
+        }
+    }
+    if (direction === "previous_line" && title && body.length) {
+        const first = body[0]
+        const onFirst = model.block === first ||
+            model.block?.contains?.(first) ||
+            first.contains(model.block)
+        if (!onFirst) return null
+        return {
+            block: title,
+            offset: Math.min(model.textOffset, buildBlockText(title).text.length),
+        }
+    }
+    return null
 }
 
 function currentUnit(e: HTMLElement, units: HTMLElement[]): HTMLElement | null {
@@ -267,6 +357,10 @@ const notion: SitePolicy = {
     // Notion applies synthetic keydown edits after the event returns, so
     // openLine, break promotion, and deletes must wait for the commit.
     settleMs: 80,
+    // A Notion line is a block: plain Enter splits it into the block above or
+    // below instead of inserting a soft line break inside the current block.
+    openLineNewline: "paragraph",
+    codeSpanSelector: ".notion-inline-code-container",
     // Notion keeps its own history; native execCommand never reaches it.
     keys: {
         undo: [{ key: "z", ctrlKey: true }],
@@ -277,6 +371,7 @@ const notion: SitePolicy = {
         return !!notionBlock(elem)
     },
     units: notionUnits,
+    lineNeighbor: notionLineNeighbor,
     history: notionHistory,
     deleteLine: notionDeleteLine,
 }
@@ -477,6 +572,16 @@ export function siteMotionTarget(
  * editor so typing continues there. */
 export function setSiteCaret(e: HTMLElement, point: BlockPoint): boolean {
     return siteCaret(e, point)
+}
+
+/** Resolve a vertical motion that crosses into or out of a site's auxiliary
+ * field (for Notion, the page title next to the body). */
+export function siteLineNeighbor(
+    e: HTMLElement,
+    model: BlockCaretModel,
+    direction: "next_line" | "previous_line",
+): BlockPoint | null {
+    return sitePolicy(e)?.lineNeighbor?.(e, model, direction) ?? null
 }
 
 /** Cross a block boundary with the page's own key handler, which preserves

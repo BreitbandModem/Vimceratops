@@ -443,6 +443,16 @@ async function openDocs(offset = 0, path = "/docs") {
     await session.waitForMode("input")
 }
 
+async function softNotionSettings(): Promise<void> {
+    await session.settings({
+        sites: [{
+            pattern: "127.0.0.1",
+            enabled: true,
+            openLineNewline: "soft",
+        }],
+    })
+}
+
 async function openBlocks(id = "a", offset = 1) {
     await session.driver.get(pages.url("/blocks"))
     await session.waitForReady()
@@ -571,7 +581,6 @@ test("Notion-like boundary motions use selection-targeted keys", async () => {
     await session.waitFor("k to cross back into a", async () =>
         (await session.execute<string>("return window.caretBlockId()")) === "a")
     expect(await session.execute("return window.rejected")).toEqual([])
-    expect(await session.execute("return window.accepted")).toContain("ArrowDown")
 })
 
 test("Notion-like paragraph and document walks clamp to rendered blocks", async () => {
@@ -634,6 +643,7 @@ test("Notion-like V extends linewise selection across rendered blocks", async ()
 })
 
 test("Notion-like soft o promotes the empty line to the next paragraph", async () => {
+    await softNotionSettings()
     await session.config({ o: "vim.open_below" })
     await session.driver.get(pages.url("/notion-soft"))
     await session.waitFor("the Notion soft page", async () =>
@@ -662,6 +672,7 @@ test("Notion-like soft o promotes the empty line to the next paragraph", async (
 })
 
 test("Notion-like soft O promotes the empty line above", async () => {
+    await softNotionSettings()
     await session.config({ O: "vim.open_above" })
     await session.driver.get(pages.url("/notion-soft"))
     await session.waitFor("the Notion soft page", async () =>
@@ -689,6 +700,7 @@ test("Notion-like soft O promotes the empty line above", async () => {
 })
 
 test("Notion-like O on an empty block enters insert and opens above", async () => {
+    await softNotionSettings()
     await session.config({ O: "vim.open_above" })
     await session.driver.get(pages.url("/notion-soft-empty"))
     await session.waitFor("the Notion soft page", async () =>

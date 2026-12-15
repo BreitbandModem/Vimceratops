@@ -103,6 +103,21 @@ export async function waitForEdit(
     return e.innerHTML !== html
 }
 
+/** Wait for an async site model to render an edit outcome. A page that
+ * accepts a synthetic key can commit later; this observes the rendered
+ * result instead of trusting the key acknowledgement alone. */
+export async function waitForRenderedEdit(
+    settleMs: number,
+    rendered: () => boolean,
+): Promise<boolean> {
+    const deadline = Date.now() + Math.max(800, settleMs * 5)
+    while (Date.now() < deadline) {
+        if (rendered()) return true
+        await new Promise<void>(resolve => setTimeout(resolve, 10))
+    }
+    return rendered()
+}
+
 /** o/O over a rich editor: a page-native key recipe (site hook, boundary
  * placement, page turns, the page's own Enter/Shift+Enter, waitForEdit). */
 export function openLineRich(e: HTMLElement, before: boolean): boolean | Promise<boolean> {
@@ -163,6 +178,13 @@ export function openLineRich(e: HTMLElement, before: boolean): boolean | Promise
         const settleMs = siteSettleMs(e)
         const cancelled = dispatchSyntheticKey(e, openLineKeyFor(e))
         const changed = await waitForEdit(e, html, cancelled, settleMs)
+        if ((cancelled || changed) && beforeLines) {
+            await waitForRenderedEdit(
+                settleMs,
+                () => editorLines(e).length > beforeLines.length,
+            )
+            await pageTurn()
+        }
         const afterLines = editorLines(e)
         // A send or a clear removes the editor's text; opening a line
         // only adds one. Never mistake a send for an opened line.
@@ -177,12 +199,18 @@ export function openLineRich(e: HTMLElement, before: boolean): boolean | Promise
         if ((cancelled || changed) && beforeLines && after &&
             afterLines.length === beforeLines.length + 1 &&
             openedLine(after, before)) {
-            if (before && after.index > 0 && after.lines[after.index - 1].blank) {
-                // The page left the caret with the pushed-down text; the
-                // opened line is immediately above it. Both lines are
-                // blank when the block itself was empty, so this also
-                // moves O's caret off the line below.
-                const [node, offset] = lineContentStart(after.lines[after.index - 1])
+            const caretLine = after.lines[after.index]
+            const previousLine = after.index > 0
+                ? after.lines[after.index - 1]
+                : null
+            // Move up only when the caret is still on the pushed-down text
+            // (or on the original block, e.g. O from an empty block), not
+            // when it is already on the new blank line. When the line above
+            // is also an empty paragraph both blocks are blank, so identity
+            // of the caret block distinguishes the new line from the old one.
+            if (before && previousLine?.blank &&
+                (!caretLine.blank || caretLine.block === block)) {
+                const [node, offset] = lineContentStart(previousLine)
                 selection.setBaseAndExtent(node, offset, node, offset)
                 await pageTurn()
             }

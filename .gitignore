@@ -3,6 +3,7 @@ build/
 build-test/
 artifacts/
 artifacts-test/
+artifacts-live/
 web-ext-artifacts/
 e2e/sandboxes/node_modules/
 e2e/sandboxes/dist/

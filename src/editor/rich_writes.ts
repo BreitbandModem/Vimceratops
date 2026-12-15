@@ -29,6 +29,7 @@ import {
 import {
     siteDeleteLine,
     siteInsertText,
+    sitePolicy,
     siteReplaceText,
     siteSettleMs,
 } from "../vim/sites/policies"
@@ -287,6 +288,34 @@ export async function deleteSelection(
         const first = Math.min(model.anchor.line, model.head.line)
         const last = Math.max(model.anchor.line, model.head.line)
         const host = state.host
+        if (state.multiRoot && sitePolicy(host)?.deleteLine) {
+            // Multi-root block editors (Notion) render each logical line in a
+            // separate contenteditable leaf. A live DOM range across those
+            // leaves can delete only the first leaf; use the page's own line
+            // delete hook once per selected line instead. Resolve the host
+            // after placing the caret inside a leaf: the rendered linewise
+            // range can be anchored on an ancestor outside the leaf.
+            let leafHost: HTMLElement | null = null
+            for (let index = first; index <= last; index++) {
+                const lines = leafHost
+                    ? editorLines(leafHost)
+                    : state.linesCache
+                if (!lines.length) return REJECTED
+                setCaret(state, lines, {
+                    line: Math.min(first, lines.length - 1),
+                    column: 0,
+                })
+                leafHost = state.host
+                const site = siteDeleteLine(leafHost)
+                if (site === null || !await site) return REJECTED
+                await new Promise<void>(resolve => setTimeout(resolve, 0))
+            }
+            state.lineSelection = null
+            const remaining = leafHost ? editorLines(leafHost) : []
+            if (remaining.length)
+                caretAtLine(state, Math.min(first, remaining.length - 1))
+            return { ...OK, text: removed }
+        }
         const selectedBlocks = state.linesCache
             .slice(first, last + 1)
             .map(line => line.block)
@@ -318,6 +347,7 @@ export async function deleteSelection(
             block.remove()
             blocks.splice(blocks.indexOf(block), 1)
         }
+        state.lineSelection = null
         caretAtLine(state, first)
         return { ...OK, text: removed }
     }

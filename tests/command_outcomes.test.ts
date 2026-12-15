@@ -111,6 +111,66 @@ describe("command outcomes", () => {
         expect(copy).toHaveBeenCalledWith("alp")
     })
 
+    test("ci` deletes inside backticks/code while ca` removes the delimiters", async () => {
+        const field = textarea("say `some code` end", 5)
+        state.editor = field
+        state.mode = "normal"
+
+        expect(await runCommand("operator_start", ["c"])).toEqual({
+            mode: "operator",
+        })
+        expect(await runCommand("operator_apply", ["inside_backticks"]))
+            .toEqual({
+                register: { text: "some code", linewise: false },
+                mode: "insert",
+            })
+        expect(field.value).toBe("say `` end")
+        expect(field.selectionStart).toBe(5)
+        field.setRangeText("NEW", field.selectionStart, field.selectionEnd, "end")
+        expect(field.value).toBe("say `NEW` end")
+
+        const cleared = textarea("say `some code` end", 5)
+        state.editor = cleared
+        state.mode = "normal"
+        await runCommand("operator_start", ["c"])
+        expect((await runCommand("operator_apply", ["around_backticks"]))?.mode)
+            .toBe("insert")
+        expect(cleared.value).toBe("say  end")
+    })
+
+    test("ci` clears a rich code element's contents while ca` removes the element", async () => {
+        document.body.innerHTML =
+            '<div contenteditable="true" id="editor">say ' +
+            '<code id="c">some code</code> end</div>'
+        const editor = document.getElementById("editor")!
+        const code = document.getElementById("c")!
+        caretAt(code.firstChild!, 2)
+        state.editor = editor
+        state.mode = "normal"
+
+        await runCommand("operator_start", ["c"])
+        expect(await runCommand("operator_apply", ["inside_backticks"]))
+            .toEqual({
+                register: { text: "some code", linewise: false },
+                mode: "insert",
+            })
+        expect(editor.textContent).toBe("say  end")
+
+        document.body.innerHTML =
+            '<div contenteditable="true" id="editor">say ' +
+            '<code id="c">some code</code> end</div>'
+        const clearedEditor = document.getElementById("editor")!
+        const clearedCode = document.getElementById("c")!
+        caretAt(clearedCode.firstChild!, 2)
+        state.editor = clearedEditor
+        state.mode = "normal"
+        await runCommand("operator_start", ["c"])
+        expect((await runCommand("operator_apply", ["around_backticks"]))?.mode)
+            .toBe("insert")
+        expect(clearedEditor.querySelector("code")).toBeNull()
+        expect(clearedEditor.textContent).toBe("say  end")
+    })
+
     test("a put takes the register from the state, not from arguments", async () => {
         const editor = textarea("abc", 1)
         state.editor = editor

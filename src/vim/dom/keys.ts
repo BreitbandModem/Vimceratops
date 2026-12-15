@@ -75,6 +75,16 @@ function syntheticKeyTarget(
     if (override) return override
     const focus = e.ownerDocument.activeElement as HTMLElement | null
     if (focus && (focus === e || e.contains(focus))) return focus
+    // A multi-root editor can keep activeElement on an outer wrapper that
+    // is an ancestor of this host. Target the editable leaf holding the
+    // selection instead of focusing/dispatching through the wrapper.
+    const selection = e.ownerDocument.getSelection()
+    const node = selection?.focusNode
+    const element = node?.nodeType === Node.ELEMENT_NODE
+        ? node as HTMLElement
+        : node?.parentElement
+    const selected = element?.closest<HTMLElement>('[contenteditable="true"]')
+    if (selected && (selected === e || e.contains(selected))) return selected
     if (e.isContentEditable && typeof e.focus === "function") e.focus()
     return e
 }

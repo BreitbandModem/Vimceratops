@@ -22,7 +22,7 @@ import {
     dispatchSyntheticKey,
 } from "../vim/dom/keys"
 import { openLineNewlineFor, siteLineBlocks, siteSettleMs } from "../vim/sites/policies"
-import { waitForEdit } from "./rich_dom"
+import { waitForEdit, waitForRenderedEdit } from "./rich_dom"
 
 function pageTurn(): Promise<void> {
     return new Promise<void>(resolve => setTimeout(resolve, 0))
@@ -79,8 +79,13 @@ async function splitBlockAtCaret(e: HTMLElement, settleMs: number): Promise<bool
     const html = e.innerHTML
     const cancelled = dispatchSyntheticKey(e, { key: "Enter" })
     if (await waitForEdit(e, html, cancelled, settleMs)) return true
-    // The page canceled the key: it owns the result even if it renders later.
-    if (cancelled) return true
+    // The page canceled the key: it owns the result even if it renders
+    // later. Give an async model time to commit the split before entering
+    // insert mode.
+    if (cancelled) {
+        await waitForRenderedEdit(settleMs, () => e.innerHTML !== html)
+        return true
+    }
     // A framework such as Slate renders the split on a later task.
     for (let attempt = 0; attempt < 10 && e.innerHTML === html; attempt++)
         await pageTurn()

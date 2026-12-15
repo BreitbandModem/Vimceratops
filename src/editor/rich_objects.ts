@@ -22,21 +22,35 @@ import {
     EditorLine,
 } from "../vim/dom/model"
 import { lineBounds } from "../vim/text"
+import { sitePolicy } from "../vim/sites/policies"
 
 /** A code span as rich editors render `text`: a <code> or <tt> element,
- * or the <span class="code"> that Atlassian's ADF renders its code
- * mark as - the delimiters have become the element itself. */
-function isCodeSpan(node: Node): node is HTMLElement {
-    return isHTMLElement(node) &&
-        (node.nodeName === "CODE" || node.nodeName === "TT" ||
-            (node.nodeName === "SPAN" && node.classList.contains("code")))
+ * the <span class="code"> that Atlassian's ADF renders its code mark as,
+ * or whatever site-rendered element the active site policy declares. The
+ * delimiters have become the element itself. */
+function isCodeSpan(editor: HTMLElement, node: Node): node is HTMLElement {
+    if (!isHTMLElement(node)) return false
+    if (node.nodeName === "CODE" || node.nodeName === "TT" ||
+        (node.nodeName === "SPAN" && node.classList.contains("code")))
+        return true
+    const site = sitePolicy(editor)?.codeSpanSelector
+    return !!site && !!node.matches?.(site)
+}
+
+function codeSpanQuery(editor: HTMLElement): string {
+    const site = sitePolicy(editor)?.codeSpanSelector
+    return ["code", "tt", "span.code", site].filter(Boolean).join(", ")
 }
 
 /** The code span immediately either side of a caret boundary, for a
  * selection the browser anchored on a parent element or in a text
  * node: the children around the offset, or the text node's siblings
  * at its edges. */
-function caretBoundarySpan(node: Node, offset: number): HTMLElement | null {
+function caretBoundarySpan(
+    editor: HTMLElement,
+    node: Node,
+    offset: number,
+): HTMLElement | null {
     const candidates: Node[] = []
     if (node.nodeType === Node.ELEMENT_NODE) {
         const children = node.childNodes
@@ -48,7 +62,7 @@ function caretBoundarySpan(node: Node, offset: number): HTMLElement | null {
         if (offset === length) candidates.push(node.nextSibling)
     }
     return candidates.find((candidate): candidate is HTMLElement =>
-        isHTMLElement(candidate) && isCodeSpan(candidate)) || null
+        isHTMLElement(candidate) && isCodeSpan(editor, candidate)) || null
 }
 
 /** The code span around the caret, if any: Jira and other rich editors
@@ -64,11 +78,12 @@ function caretCodeSpan(e: HTMLElement): HTMLElement | null {
     if (!block) return null
     let node: Node = selection.focusNode
     while (node && node !== block) {
-        if (isCodeSpan(node)) return node
+        if (isCodeSpan(e, node)) return node
         node = node.parentNode
     }
     if (selection.focusNode === block || block.contains(selection.focusNode)) {
-        const span = caretBoundarySpan(selection.focusNode, selection.focusOffset)
+        const span = caretBoundarySpan(
+            e, selection.focusNode, selection.focusOffset)
         if (span) return span
     }
     return null
@@ -81,8 +96,8 @@ function codeSpanAfterCaret(e: HTMLElement): HTMLElement | null {
     if (!model) return null
     const [, lineEnd] = lineBounds(model.text, model.textOffset)
     const segments = buildBlockText(model.block).segments
-    for (const code of model.block.querySelectorAll("code, tt, span.code")) {
-        if (!isCodeSpan(code) || !e.contains(code)) continue
+    for (const code of model.block.querySelectorAll(codeSpanQuery(e))) {
+        if (!isCodeSpan(e, code) || !e.contains(code)) continue
         const start = segments.find(segment => !segment.isBreak && code.contains(segment.node))
         if (!start) continue
         if (model.textOffset <= start.start && start.start < lineEnd) return code
@@ -99,13 +114,22 @@ function selectCodeSpan(e: HTMLElement, span: HTMLElement, around: boolean): boo
     const range = e.ownerDocument.createRange()
     if (around) range.selectNode(span)
     else {
-        const first = span.firstChild
-        const last = span.lastChild
+        // A site may wrap the styled string in an inner element (Notion's
+        // inline code container); unwrap a single-child wrapper so the
+        // range selects its text, not the layout element.
+        let target = span
+        while (
+            target.childNodes.length === 1 &&
+            target.firstElementChild &&
+            target.firstElementChild.textContent === target.textContent
+        ) target = target.firstElementChild as HTMLElement
+        const first = target.firstChild
+        const last = target.lastChild
         if (first && first.nodeType === Node.TEXT_NODE &&
             last && last.nodeType === Node.TEXT_NODE) {
             range.setStart(first, 0)
             range.setEnd(last, last.textContent.length)
-        } else range.selectNodeContents(span)
+        } else range.selectNodeContents(target)
     }
     selection.removeAllRanges()
     selection.addRange(range)

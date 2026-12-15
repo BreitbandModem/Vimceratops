@@ -53,11 +53,51 @@ function isInvisibleChar(char: string): boolean {
  * computed among the editable candidates only, so a block is not rejected
  * merely because its descendant chrome looks like a block. */
 export function editorBlocks(e: HTMLElement): HTMLElement[] {
+    // A marked inline leaf (Notion) is already the block; its descendants are
+    // inline marks, never nested Vim lines.
+    if (e.matches?.('[data-content-editable-leaf="true"]')) return [e]
+    // A page-level editing root around marked leaves can also contain
+    // wrapper divs and empty inline siblings. Those siblings are layout
+    // chrome, not Vim lines: use the marked leaves as the block list.
+    const marked = Array.from(
+        e.querySelectorAll<HTMLElement>('[data-content-editable-leaf="true"]'),
+    ).filter(leaf => leaf !== e && !nonEditableHost(leaf))
+    if (marked.length) {
+        const leaves = marked.filter(leaf =>
+            !marked.some(other => other !== leaf && leaf.contains(other)))
+        if (leaves.length) return leaves
+    }
     const candidates = Array.from(e.querySelectorAll<HTMLElement>(blockSelector))
         .filter(block => !nonEditableHost(block))
     const blocks = candidates.filter(block =>
         !candidates.some(other => other !== block && block.contains(other)))
     return blocks.length ? blocks : [e]
+}
+
+/** The nearest ancestor that holds more than one block unit. On a real
+ * Notion page each block wrapper sits inside virtualisation divs of its own;
+ * the shared document container is several ancestors higher, not the block's
+ * immediate parent. */
+export function multiBlockContainer(
+    element: HTMLElement | null | undefined,
+    options: { editable?: boolean } = {},
+): HTMLElement | null {
+    if (!element) return null
+    const doc = element.ownerDocument
+    let node: HTMLElement | null = element
+    while (node && node !== doc.body && node !== doc.documentElement) {
+        const editable = node.isContentEditable ||
+            node.getAttribute?.("contenteditable") === "true" ||
+            !!node.closest?.('[contenteditable="true"]')
+        if (
+            (!options.editable || editable) &&
+            node.getAttribute?.("contenteditable") !== "false" &&
+            node.querySelectorAll("[data-block-id]").length > 1
+        )
+            return node
+        node = node.parentElement
+    }
+    return null
 }
 
 export function lineUnit(block: HTMLElement): HTMLElement {
@@ -184,14 +224,9 @@ export function caretEditor(e: HTMLElement): HTMLElement {
         // return the containing editable root. Editors whose leaves are
         // separate editing hosts keep the leaf, as before.
         const block = editable.closest<HTMLElement>("[data-block-id]")
-        const scope = block?.parentElement
-        if (
-            scope &&
-            scope !== editable &&
-            scope.isContentEditable &&
-            scope.querySelectorAll("[data-block-id]").length > 1
-        )
-            return scope
+        const scope = multiBlockContainer(
+            block?.parentElement, { editable: true })
+        if (scope && scope !== editable) return scope
         return editable
     }
     if (e.contains(node)) return e

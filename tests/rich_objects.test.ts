@@ -46,6 +46,27 @@ test("a code span under the caret selects its contents or the element", () => {
     expect(selected()).toBe("let x")
 })
 
+test("recognizes Notion's inline-code container as a code span", () => {
+    document.body.innerHTML =
+        '<div contenteditable="true" id="editor">' +
+        '<div data-block-id="a"><div contenteditable="true" data-content-editable-leaf="true" id="leaf">say ' +
+        '<div class="notion-inline-code-container firefox"><span>some words</span></div>' +
+        ' end</div></div></div>'
+    const editor = document.getElementById("editor")!
+    const text = editor.querySelector("span")!.firstChild!
+    caretAt(text, 2)
+
+    expect(visualBackticksOnCaret(editor, false)).toBe(true)
+    expect(selected()).toBe("some words")
+    expect(visualBackticksOnCaret(editor, true)).toBe(true)
+    expect(selected()).toBe("some words")
+
+    const adapter = new RichAdapter(editor)
+    caretAt(text, 2)
+    expect(adapter.selectObject("code_span", false)).toBe(true)
+    expect(selected()).toBe("some words")
+})
+
 test("a code span later on the line is found from before it", () => {
     const editor = rich("<p>see <code>let x</code> now</p>")
     caretAt(editor.querySelector("p").firstChild, 0)

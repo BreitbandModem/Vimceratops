@@ -42,6 +42,7 @@ npm run test:e2e         # full editor/e2e matrix
 npm run test:e2e:serial  # single-process e2e path
 npm run e2e              # package smoke test, 16 checks
 npm run e2e:tridactyl    # smoke with a Tridactyl artifact installed, 19 checks
+npm run test:live -- --site notion   # on-demand real-site matrix probe (manual login)
 ```
 
 At the time of writing the unit suite has 36 files and 456 tests (6 capability skips in the adapter conformance suite). The e2e
@@ -105,6 +106,61 @@ The sandbox contract, registry and instructions for adding an editor or a
 capability are in [e2e/sandboxes/README.md](e2e/sandboxes/README.md). The
 capability manifest is `e2e/sandboxes/capabilities.ts`; the browser-free
 coverage gate is `tests/matrix_coverage.test.ts`.
+
+The matrix cases and the target contract live in `e2e/matrix.ts`; the local
+suite binds them to a sandbox through `e2e/sandbox_target.ts`.
+
+### Live website probe
+
+`npm run test:live -- --site notion` runs the same matrix against a real
+website, outside CI. It launches a headed Firefox with the newest
+`artifacts-test` zip (run `npm run build:test && npm run zip:test` after
+extension changes), opens the profile URL, and waits for you to log in and
+navigate to a disposable test page. Press Enter in the terminal and the matrix
+starts on the open tab.
+
+Options: `--case x,dd` (subset), `--heavy`, `--url <url>` (override the start
+URL), `--headless` and `--no-prompt` (local fixture development), `--fresh`
+(ignore the saved login and log in again).
+
+Login reuse: after login the runner saves the site's cookies and localStorage
+to `artifacts-live/sessions/<site>.json` (gitignored, plaintext, mode 0600)
+and restores them into the next run's fresh browser. If the editor appears at
+the saved URL, the run prompts only with Enter instead of a full login; if the
+session expired it falls back to the normal manual login. Delete that file or
+pass `--fresh` to start clean.
+
+How it fits together:
+
+- `e2e/live/sites.ts` lists profiles; `e2e/live/notion.ts` is the Notion
+  profile (block editor, selectors, timeouts).
+- The profile injects a page probe (`e2e/live/notion_probe.js`) that defines
+  `window.__vimLive`: block text, DOM selection offsets, caret placement and
+  in-page selection helpers. It mirrors the extension's Notion block/leaf
+  view and explicitly excludes the page title (scope `.notion-page-content`,
+  skip `[aria-roledescription="page title"]` /
+  `[placeholder="New page"]` / `[placeholder="Untitled"]` /
+  `.notion-page-title*`); real DOM changes may need probe updates.
+- `e2e/live/target.ts` implements `MatrixTarget` on top of that probe. Fixture
+  reset drives the real UI: it briefly disables the extension (through the
+  test harness), selects all editor content, deletes it, refocuses the first
+  body block, and types the fixture with native keys so the site creates its
+  own blocks. Extension changes and fixture typing are real edits and may
+  autosave — always use a throwaway workspace/page.
+- `e2e/live/run.live.ts` runs the applicable cases one by one, records each
+  deviation with its error and document snapshot, and writes
+  `artifacts-live/<site>-<timestamp>.{md,json}` (gitignored). A profile's
+  `knownDeviations` map marks baseline failures as known; new deviations still
+  fail the run. The Jest config is `jest.config.live.cjs`, so these files never
+  run under `npm run test:e2e`.
+- Each failed case also writes a diagnostic bundle to
+  `artifacts-live/debug/<site>-<timestamp>/<case>.{json,html,png}` and links
+  it from the report. The JSON contains the error, extension settings, field
+  mode/guest state, the probe's block/selection view, block summaries, HTML
+  snippets for the title/active block/page content, the case action timeline,
+  and (when available) a screenshot path; the HTML is a readable view of the
+  same data. These files are meant to be attached to a bug report or handed
+  to an agent when diagnosing a real-site deviation.
 
 ### Full verification
 

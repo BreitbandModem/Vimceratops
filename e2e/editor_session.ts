@@ -12,7 +12,7 @@ import { setEditorConfig } from "./editor_fixture"
 
 /** The copied POC suite names field modes in Tridactyl's vocabulary; the
  * standalone extension publishes its own mode names on the document. */
-const FIELD_MODE_NAMES: Record<string, string> = {
+export const FIELD_MODE_NAMES: Record<string, string> = {
     input: "normal",
     editorvisual: "visual",
     editorvisualline: "visualline",

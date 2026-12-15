@@ -291,6 +291,24 @@ describe("settle signal at deleteRichSelection", () => {
 })
 
 
+describe("multi-root synthetic key targets", () => {
+    test("targets the editable leaf holding the caret, not an outer wrapper", () => {
+        document.body.innerHTML =
+            '<div id="host"><div contenteditable="true" ' +
+            'data-content-editable-leaf="true" id="leaf">alpha</div></div>'
+        const host = document.getElementById("host")!
+        const leaf = document.getElementById("leaf")!
+        caretAt(leaf.firstChild!, 2)
+        let target: EventTarget | null = null
+        leaf.addEventListener("keydown", event => {
+            target = event.target
+            event.preventDefault()
+        })
+        expect(dispatchSyntheticKey(host, "Enter")).toBe(true)
+        expect(target).toBe(leaf)
+    })
+})
+
 describe("dispatchSyntheticKey", () => {
     test("sends a paired, fully-shaped key event", () => {
         const e = editor("<p>alpha</p>")
