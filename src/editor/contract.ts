@@ -164,6 +164,15 @@ export interface EditorAdapter {
     // ------------------------------------------- whole-document semantics
 
     search(query: string, direction: "forward" | "backward"): boolean
+    /** Select the current or next occurrence of a query, as Vim's gn/gN.
+     * `count` picks the count-th match; `extend` stretches a visual
+     * selection to the next match instead of replacing it. */
+    searchMatch(
+        query: string,
+        direction: "forward" | "backward",
+        count?: number,
+        extend?: boolean,
+    ): boolean
     searchWord(direction: "forward" | "backward"): boolean
 
     // ----------------------------------------------------------- terminal

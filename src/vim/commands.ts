@@ -51,6 +51,8 @@ export const vimCommands: Record<string, CommandFn> = {
     search_previous: ctx => search.search_previous(ctx),
     search_word_forward: ctx => search.search_word_forward(ctx),
     search_word_backward: ctx => search.search_word_backward(ctx),
+    search_match_forward: ctx => search.search_match_forward(ctx),
+    search_match_backward: ctx => search.search_match_backward(ctx),
 
     // ------------------------------------- find, replace, one-key capture
     find: ctx => find.vim_find(ctx),

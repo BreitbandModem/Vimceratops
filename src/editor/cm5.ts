@@ -279,6 +279,16 @@ export class CM5Adapter implements EditorAdapter {
         return this.selection(model => model.search(query, direction))
     }
 
+    searchMatch(
+        query: string,
+        direction: "forward" | "backward",
+        count = 1,
+        extend = false,
+    ): boolean {
+        return this.selection(model =>
+            model.searchMatch(query, direction, count, extend))
+    }
+
     searchWord(direction: "forward" | "backward"): boolean {
         return this.selection(model => model.searchWord(direction))
     }

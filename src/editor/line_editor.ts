@@ -28,6 +28,7 @@ import {
     paragraphBounds,
     parenPair,
     quotePair,
+    searchMatchAt,
     searchWrapIndex,
     vimBigWordTarget,
     vimFindTarget,
@@ -664,6 +665,97 @@ export class LineEditor {
         const found = searchWrapIndex(text, query, from, direction === "backward")
         if (found === null) return false
         this.setChar(this.point(found), this.point(found + query.length))
+        return true
+    }
+
+    /** Vim's gn/gN: select the current match (when the caret or exact
+     * selection is on one) or the next one in the requested direction.
+     * `count` picks the count-th match; `extend` keeps the visual anchor
+     * and stretches the selection to the next match. */
+    searchMatch(
+        query: string,
+        direction: "forward" | "backward",
+        count = 1,
+        extend = false,
+    ): boolean {
+        if (!query) return false
+        const text = this.text()
+        const backward = direction === "backward"
+        const times = Math.max(1, count)
+        if (extend && this.selectionShape() === "char")
+            return this.extendSearchMatch(text, query, backward, times)
+        let current: [number, number] | null = null
+        if (this.selectionShape() === "char") {
+            const { first, last } = ordered(this.anchor, this.head)
+            const start = this.offset(first)
+            const end = this.offset(last)
+            if (end - start === query.length &&
+                text.slice(start, end).toLowerCase() === query.toLowerCase())
+                current = [start, end]
+        }
+        if (!current) current = searchMatchAt(text, query, this.offset())
+        let match = current
+        if (!match) {
+            const found = searchWrapIndex(text, query, this.offset(), backward)
+            if (found === null) return false
+            match = [found, found + query.length]
+        }
+        for (let step = 1; step < times; step++) {
+            const found = searchWrapIndex(
+                text,
+                query,
+                backward ? match[0] : match[1],
+                backward,
+            )
+            if (found === null) return false
+            match = [found, found + query.length]
+        }
+        this.setChar(this.point(match[0]), this.point(match[1]))
+        return true
+    }
+
+    private extendSearchMatch(
+        text: string,
+        query: string,
+        backward: boolean,
+        count: number,
+    ): boolean {
+        const anchor = this.offset(this.anchor)
+        const head = this.offset(this.head)
+        const lower = Math.min(anchor, head)
+        const upper = Math.max(anchor, head)
+        if (backward) {
+            const found = searchWrapIndex(text, query, lower, true)
+            if (found === null) return false
+            let match: [number, number] = [found, found + query.length]
+            for (let step = 1; step < count; step++) {
+                const previous = searchWrapIndex(text, query, match[0], true)
+                if (previous === null) return false
+                match = [previous, previous + query.length]
+            }
+            this.selectionKind = "char"
+            this.lineReversed = false
+            this.anchor = this.point(upper)
+            this.head = this.point(match[0])
+            this.caret = this.head
+            return true
+        }
+        let match = searchMatchAt(text, query, head)
+        if (!match) {
+            const found = searchWrapIndex(text, query, head, false)
+            if (found === null) return false
+            match = [found, found + query.length]
+        }
+        for (let step = 1; step < count; step++) {
+            const next = searchWrapIndex(text, query, match[1], false)
+            if (next === null) return false
+            match = [next, next + query.length]
+        }
+        this.selectionKind = "char"
+        this.lineReversed = false
+        this.anchor = this.point(lower)
+        this.head = this.point(match[1])
+        this.caret = this.head
         return true
     }
 

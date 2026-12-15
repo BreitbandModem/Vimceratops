@@ -363,6 +363,11 @@ export const CASE_SPECS: MatrixCaseSpec[] = [
         group: "search",
         covers: ["search.forward", "search.backward", "search.next"],
     },
+    {
+        id: "search-match",
+        group: "search",
+        covers: ["search.match"],
+    },
 
     // --- list indentation ------------------------------------------------
     {

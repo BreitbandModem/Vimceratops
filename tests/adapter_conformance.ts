@@ -390,6 +390,47 @@ export function runAdapterConformance(harness: AdapterHarness): void {
             expect(fixture.caret()).toEqual(at(0, 11))
         })
 
+        only(caps.search)("searchMatch selects the current or next match with a count", () => {
+            const current = make(["foo bar foo baz foo"], at(0, 9))
+            expect(current.adapter.searchMatch("foo", "forward")).toBe(true)
+            expect(current.adapter.selectionText()).toBe("foo")
+            expect(current.caret()).toEqual(at(0, 11))
+            expect(current.adapter.searchMatch("foo", "forward", 2)).toBe(true)
+            expect(current.adapter.selectionText()).toBe("foo")
+            expect(current.caret()).toEqual(at(0, 19))
+
+            const ahead = make(["foo bar foo baz foo"], at(0, 4))
+            expect(ahead.adapter.searchMatch("foo", "forward")).toBe(true)
+            expect(ahead.caret()).toEqual(at(0, 11))
+            expect(ahead.adapter.searchMatch("zulu", "forward")).toBe(false)
+
+            const back = make(["foo bar foo baz foo"], at(0, 4))
+            expect(back.adapter.searchMatch("foo", "backward")).toBe(true)
+            expect(back.adapter.selectionText()).toBe("foo")
+            expect(back.caret()).toEqual(at(0, 3))
+            expect(back.adapter.searchMatch("foo", "backward")).toBe(true)
+            expect(back.caret()).toEqual(at(0, 3))
+            expect(back.adapter.searchMatch("foo", "backward", 2)).toBe(true)
+            expect(back.caret()).toEqual(at(0, 19))
+        })
+
+        only(caps.search)("searchMatch extends a visual selection to the next match", () => {
+            const fixture = make(["foo bar foo baz foo"], at(0, 8), at(0, 11))
+            expect(fixture.adapter.searchMatch("foo", "forward", 1, true))
+                .toBe(true)
+            expect(fixture.adapter.selectionText()).toBe("foo baz foo")
+            expect(fixture.caret()).toEqual(at(0, 19))
+
+            const backward = make(
+                ["foo bar foo baz foo"],
+                at(0, 8),
+                at(0, 11),
+            )
+            expect(backward.adapter.searchMatch("foo", "backward", 1, true))
+                .toBe(true)
+            expect(backward.adapter.selectionText()).toBe("foo bar foo")
+        })
+
         // ---------------------------------------------------- capabilities
         test("declares its structural capabilities", () => {
             const fixture = make(["one"], at(0, 0))

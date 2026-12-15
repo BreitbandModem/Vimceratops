@@ -1012,6 +1012,30 @@ export const MATRIX_RUNS: MatrixRun[] = [
         },
     },
     {
+        id: "search-match",
+        run: async editor => {
+            const text = "alpha beta gamma\nsecond beta line\nthird beta"
+            await resetDocument(text)
+            await place("alpha", 0)
+            await session.press("/")
+            await session.waitForMode("input")
+            await session.waitFor("forward / to select beta", async () =>
+                (await range()).text === "beta")
+            await session.press("c")
+            await session.waitForMode("editoroperator")
+            await session.pressWithPause(["g", "n"])
+            await session.waitForMode("insert")
+            if (editor.id === "datadog") {
+                await typeIntoEditor(editor, "X")
+            } else {
+                await session.press("X")
+                await session.press(Key.ESCAPE)
+            }
+            await session.waitForMode("input")
+            await expectText("alpha X gamma\nsecond beta line\nthird beta")
+        },
+    },
+    {
         id: "edit-indent",
         run: async () => {
             const depths = async (): Promise<number[]> =>

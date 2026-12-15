@@ -46,3 +46,29 @@ export const search_word_backward = (ctx: CommandContext): Outcome =>
         return !!adapter && searchLib.searchWordWith(
             adapter, ctx.editor, true)
     })
+
+function searchMatch(
+    ctx: CommandContext,
+    direction: "forward" | "backward",
+): Outcome {
+    const adapter = ctx.adapter
+    if (!adapter) return done(false)
+    const extend = ctx.state.mode === "visual"
+    const found = searchLib.searchMatchWith(
+        adapter,
+        ctx.editor,
+        direction,
+        ctx.count,
+        extend,
+    )
+    if (!found) return done(false)
+    // gn/gN from normal mode start a visual selection of the match;
+    // in visual mode they extend the selection and stay there.
+    return extend ? done(true) : { mode: "visual" }
+}
+
+export const search_match_forward = (ctx: CommandContext): Outcome =>
+    searchMatch(ctx, "forward")
+
+export const search_match_backward = (ctx: CommandContext): Outcome =>
+    searchMatch(ctx, "backward")

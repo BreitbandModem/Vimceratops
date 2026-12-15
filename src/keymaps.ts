@@ -114,6 +114,8 @@ export const normalMaps: Record<string, string> = {
     N: "vim.search_previous",
     "*": "vim.search_word_forward",
     "#": "vim.search_word_backward",
+    gn: "vim.search_match_forward",
+    gN: "vim.search_match_backward",
 
     // List indent.
     ">>": "vim.indent",

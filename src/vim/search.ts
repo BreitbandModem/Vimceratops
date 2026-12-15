@@ -229,13 +229,14 @@ function wordUnderCaret(e: HTMLElement): string | null {
 }
 
 /** / : search forward for the words typed after the command, matched
- * literally rather than as a pattern. An empty query repeats the last
- * search, as Vim does. */
+ * literally and case-insensitively rather than as a pattern. An empty
+ * query repeats the last search, as Vim does. */
 export function editor_search(e: HTMLElement, ...query: string[]): boolean {
     return searchFromPrompt(e, query.join(" "), false)
 }
 
-/** ? : search backward, the query likewise matched literally. */
+/** ? : search backward, the query likewise matched literally and
+ * case-insensitively. */
 export function editor_search_backward(e: HTMLElement, ...query: string[]): boolean {
     return searchFromPrompt(e, query.join(" "), true)
 }
@@ -336,4 +337,26 @@ export function searchWordWith(
     return query === null
         ? false
         : searchAndRememberWith(adapter, e, query, backward)
+}
+
+/** gn/gN and their operator forms: select the current or next match of
+ * the last remembered search, without changing its direction. */
+export function searchMatchWith(
+    adapter: EditorAdapter,
+    e: HTMLElement,
+    direction: "forward" | "backward",
+    count = 1,
+    extend = false,
+): boolean {
+    cancelPin?.()
+    const last = state.search
+    if (!e || !last) return false
+    const found = adapter.searchMatch(
+        last.query,
+        direction,
+        count,
+        extend,
+    )
+    if (found) adapter.reveal()
+    return found
 }

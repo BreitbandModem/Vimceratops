@@ -112,6 +112,8 @@ const MOTION_LABELS: Record<string, string> = {
     around_brackets: "around brackets",
     inside_paragraph: "inside paragraph",
     around_paragraph: "around paragraph",
+    search_match_forward: "next match",
+    search_match_backward: "previous match",
 }
 
 const COMMAND_LABELS: Record<string, string> = {
@@ -125,6 +127,8 @@ const COMMAND_LABELS: Record<string, string> = {
     search_previous: "previous match",
     search_word_forward: "search word",
     search_word_backward: "search word back",
+    search_match_forward: "select next match",
+    search_match_backward: "select previous match",
     delete_under_caret: "delete character",
     delete_to_line_end: "delete to line end",
     delete_line: "delete line",

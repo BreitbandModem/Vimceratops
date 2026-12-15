@@ -6,6 +6,7 @@ import {
     lineMoveTarget,
     parenPair,
     quotePair,
+    searchMatchAt,
     searchWrapIndex,
     textParagraphTarget,
     visibleLineEnd,
@@ -240,6 +241,30 @@ describe("searchWrapIndex", () => {
     test("misses return null, as does an empty query", () => {
         expect(searchWrapIndex("abc def", "zz", 4, true)).toBeNull()
         expect(searchWrapIndex("abc", "", 0, false)).toBeNull()
+    })
+
+    test("matches case-insensitively in both directions", () => {
+        expect(searchWrapIndex("Alpha BETA alpha", "alpha", 0, false)).toBe(0)
+        expect(searchWrapIndex("Alpha BETA alpha", "ALPHA", 1, false)).toBe(11)
+        expect(searchWrapIndex("Alpha BETA alpha", "beta", 0, false)).toBe(6)
+        expect(searchWrapIndex("Alpha BETA alpha", "alpha", 11, true)).toBe(0)
+        expect(searchWrapIndex("Alpha BETA alpha", "BETA", 11, true)).toBe(6)
+        expect(searchWrapIndex("Alpha BETA alpha", "beta", 0, true)).toBe(6)
+    })
+})
+
+describe("searchMatchAt", () => {
+    test("finds the case-insensitive match covering the caret", () => {
+        expect(searchMatchAt("Alpha beta alpha", "alpha", 0)).toEqual([0, 5])
+        expect(searchMatchAt("Alpha beta alpha", "ALPHA", 3)).toEqual([0, 5])
+        expect(searchMatchAt("Alpha beta alpha", "alpha", 11)).toEqual([11, 16])
+        expect(searchMatchAt("Alpha beta alpha", "beta", 6)).toEqual([6, 10])
+    })
+
+    test("a caret at the match end is after the match", () => {
+        expect(searchMatchAt("alpha beta", "alpha", 5)).toBeNull()
+        expect(searchMatchAt("alpha beta", "alpha", 7)).toBeNull()
+        expect(searchMatchAt("alpha", "", 0)).toBeNull()
     })
 })
 

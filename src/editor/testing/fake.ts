@@ -191,6 +191,15 @@ export class FakeAdapter implements EditorAdapter {
         return this.model.search(query, direction)
     }
 
+    searchMatch(
+        query: string,
+        direction: "forward" | "backward",
+        count = 1,
+        extend = false,
+    ): boolean {
+        return this.model.searchMatch(query, direction, count, extend)
+    }
+
     searchWord(direction: "forward" | "backward"): boolean {
         return this.model.searchWord(direction)
     }

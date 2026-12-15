@@ -86,6 +86,13 @@ mode, instead of being left behind as a blank line.
 | `vim.search_previous` | Repeat the last search backwards (`N`). |
 | `vim.search_word_forward` | Search the word under the caret (`*`). |
 | `vim.search_word_backward` | Search the word under the caret backwards (`#`). |
+| `vim.search_match_forward` | Select the current or next match (`gn`). |
+| `vim.search_match_backward` | Select the current or previous match (`gN`). |
+
+Searches are literal and case-insensitive. In operator-pending or visual mode,
+`gn`/`gN` apply to or extend the match, so `dgn`, `cgn` and `ygn` delete,
+change or yank the current or next match. `cgn` is the usual way to change the
+selected search result and step to the next one.
 
 ## Find and replace
 

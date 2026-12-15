@@ -551,6 +551,17 @@ export const CAPABILITIES: Capability[] = [
         keys: { normal: ["*", "#"] },
         status: "supported",
     },
+    {
+        id: "search.match",
+        kind: "search",
+        commands: ["search_match_forward", "search_match_backward"],
+        keys: {
+            normal: ["gn", "gN"],
+            visual: ["gn", "gN"],
+            operator: ["gn", "gN"],
+        },
+        status: "supported",
+    },
 
     // --- history ---------------------------------------------------------
     {

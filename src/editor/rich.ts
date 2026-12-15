@@ -186,6 +186,16 @@ export class RichAdapter implements EditorAdapter {
         return selection(this.state, model => model.search(query, direction))
     }
 
+    searchMatch(
+        query: string,
+        direction: "forward" | "backward",
+        count = 1,
+        extend = false,
+    ): boolean {
+        return selection(this.state, model =>
+            model.searchMatch(query, direction, count, extend))
+    }
+
     searchWord(direction: "forward" | "backward"): boolean {
         return selection(this.state, model => model.searchWord(direction))
     }

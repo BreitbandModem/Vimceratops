@@ -171,6 +171,68 @@ describe("command outcomes", () => {
         expect(clearedEditor.textContent).toBe("say  end")
     })
 
+    test("cgn changes the current search match and enters insert mode", async () => {
+        const editor = textarea("alpha beta gamma beta", 0)
+        state.editor = editor
+        state.mode = "normal"
+
+        expect(await runCommand("search", ["beta"])).toEqual({ ok: true })
+        expect([editor.selectionStart, editor.selectionEnd]).toEqual([6, 10])
+        expect(await runCommand("operator_start", ["c"])).toEqual({
+            mode: "operator",
+        })
+        expect(await runCommand("operator_apply", ["search_match_forward"]))
+            .toEqual({
+                register: { text: "beta", linewise: false },
+                mode: "insert",
+            })
+        expect(editor.value).toBe("alpha  gamma beta")
+        expect(editor.selectionStart).toBe(6)
+    })
+
+    test("dgn deletes the next match when the caret is off a match", async () => {
+        const editor = textarea("alpha beta gamma beta", 0)
+        state.editor = editor
+        state.mode = "normal"
+
+        await runCommand("search", ["beta"])
+        editor.setSelectionRange(4, 4)
+        await runCommand("operator_start", ["d"])
+        expect(await runCommand("operator_apply", ["search_match_forward"]))
+            .toEqual({
+                register: { text: "beta", linewise: false },
+                mode: "normal",
+            })
+        expect(editor.value).toBe("alpha  gamma beta")
+    })
+
+    test("gn selects the current match in visual mode and extends to the next", async () => {
+        const editor = textarea("foo bar foo baz foo", 0)
+        state.editor = editor
+        state.mode = "normal"
+
+        await runCommand("search", ["foo"])
+        expect([editor.selectionStart, editor.selectionEnd]).toEqual([8, 11])
+        expect(await runCommand("search_match_forward")).toEqual({
+            mode: "visual",
+        })
+        expect(state.mode).toBe("visual")
+        expect(await runCommand("search_match_forward")).toEqual({ ok: true })
+        expect([editor.selectionStart, editor.selectionEnd]).toEqual([8, 19])
+
+        editor.setSelectionRange(8, 11)
+        await runCommand("search_match_backward")
+        expect([editor.selectionStart, editor.selectionEnd]).toEqual([0, 11])
+    })
+
+    test("gn declines without a remembered search", async () => {
+        const editor = textarea("foo bar foo", 0)
+        state.editor = editor
+        state.mode = "normal"
+        expect(await runCommand("search_match_forward")).toEqual({ ok: false })
+        expect(editor.selectionStart).toBe(0)
+    })
+
     test("a put takes the register from the state, not from arguments", async () => {
         const editor = textarea("abc", 1)
         state.editor = editor

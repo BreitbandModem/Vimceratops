@@ -50,8 +50,61 @@ export function lineBounds(text: string, caret: number): [number, number] {
     return [start, newline < 0 ? text.length : newline]
 }
 
-/** The start of the next occurrence of a query, wrapping around like
- * Vim's wrapscan. Forward searches at or after `from`; backward
+/** The case-insensitive search match containing the insertion point
+ * `caret`: a match covers [start, end), with start <= caret < end. A caret
+ * at a match's end is after that match, not on it. */
+export function searchMatchAt(
+    text: string,
+    query: string,
+    caret: number,
+): TextPair | null {
+    if (!query) return null
+    const lowerText = text.toLowerCase()
+    const lowerQuery = query.toLowerCase()
+    const aligned = lowerText.length === text.length &&
+        lowerQuery.length === query.length
+    const matchesAt = (index: number): boolean =>
+        index + query.length <= text.length &&
+        (aligned
+            ? lowerText.startsWith(lowerQuery, index)
+            : text.slice(index, index + query.length).toLowerCase() ===
+                lowerQuery)
+    const first = Math.max(0, caret - query.length + 1)
+    for (let index = Math.min(caret, text.length - query.length);
+        index >= first;
+        index--)
+        if (index >= 0 && matchesAt(index))
+            return [index, index + query.length]
+    return null
+}
+
+/** Case-insensitive `indexOf` that always returns an offset in `text`.
+ * Lowercasing the whole string is the fast path; a few Unicode characters
+ * change length when lowercased, so those fall back to comparing one
+ * query-sized slice at a time. */
+function searchIndexOf(text: string, query: string, from: number): number {
+    const lowerText = text.toLowerCase()
+    const lowerQuery = query.toLowerCase()
+    if (lowerText.length === text.length && lowerQuery.length === query.length)
+        return lowerText.indexOf(lowerQuery, from)
+    for (let i = Math.max(0, from); i + query.length <= text.length; i++)
+        if (text.slice(i, i + query.length).toLowerCase() === lowerQuery) return i
+    return -1
+}
+
+/** Case-insensitive `lastIndexOf` counterpart to `searchIndexOf`. */
+function searchLastIndexOf(text: string, query: string, from: number): number {
+    const lowerText = text.toLowerCase()
+    const lowerQuery = query.toLowerCase()
+    if (lowerText.length === text.length && lowerQuery.length === query.length)
+        return lowerText.lastIndexOf(lowerQuery, from)
+    for (let i = Math.min(from, text.length - query.length); i >= 0; i--)
+        if (text.slice(i, i + query.length).toLowerCase() === lowerQuery) return i
+    return -1
+}
+
+/** The start of the next case-insensitive occurrence of a query, wrapping
+ * around like Vim's wrapscan. Forward searches at or after `from`; backward
  * searches for the last occurrence that ends at or before `from`, so
  * the match the caret is inside or starts on is skipped. A backward
  * search from before the first possible end - `from` under a query's
@@ -66,15 +119,15 @@ export function searchWrapIndex(
     if (!query) return null
     if (backward) {
         if (from >= query.length) {
-            const found = text.lastIndexOf(query, from - query.length)
+            const found = searchLastIndexOf(text, query, from - query.length)
             if (found >= 0) return found
         }
-        const wrapped = text.lastIndexOf(query)
+        const wrapped = searchLastIndexOf(text, query, text.length - query.length)
         return wrapped >= 0 ? wrapped : null
     }
-    const found = text.indexOf(query, from)
+    const found = searchIndexOf(text, query, from)
     if (found >= 0) return found
-    const wrapped = text.indexOf(query)
+    const wrapped = searchIndexOf(text, query, 0)
     return wrapped >= 0 ? wrapped : null
 }
 

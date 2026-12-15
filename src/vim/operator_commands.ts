@@ -8,6 +8,7 @@ import type { CommandContext, Outcome } from "./command"
 import type { Motion, TextObject } from "../editor/contract"
 import { state } from "../state"
 import { cancelOperator, pendingOperator, startOperator } from "./operator_state"
+import * as searchLib from "./search"
 import { vimMotions } from "./text"
 
 const OPERATOR_MOTIONS: Record<string, Motion> = {
@@ -57,7 +58,12 @@ export function operator_start(ctx: CommandContext): Outcome {
     const operator = ctx.args[0]
     if (!adapter || (operator !== "d" && operator !== "c" && operator !== "y"))
         return { ok: false }
-    if (adapter.selectionShape() !== "none") return { ok: false }
+    // A search leaves its match selected in normal mode. Vim has no such
+    // selection, so arm the operator from the selection's start instead of
+    // refusing: cgn must be able to change the search match that / selected.
+    if (adapter.selectionShape() !== "none" &&
+        !adapter.collapseSelection("start"))
+        return { ok: false }
     startOperator(ctx.editor, operator, ctx.count)
     return { mode: "operator" }
 }
@@ -152,6 +158,20 @@ export async function operator_apply(ctx: CommandContext): Promise<Outcome> {
     }
 
     const saved = operator === "y" ? adapter.saveSelection() : undefined
+    if (motion === "search_match_forward" || motion === "search_match_backward") {
+        const direction = motion === "search_match_backward"
+            ? "backward"
+            : "forward"
+        if (!searchLib.searchMatchWith(
+            adapter,
+            ctx.editor,
+            direction,
+            total,
+            false,
+        ))
+            return FAIL
+        return finish(ctx, operator, saved)
+    }
     const object = motion ? OPERATOR_OBJECTS[motion] : undefined
     if (object) {
         if (!adapter.selectObject(object[0], object[1])) return FAIL
