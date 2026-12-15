@@ -92,6 +92,23 @@ afterAll(async () => {
 })
 afterEach(quitDrivers)
 
+/** Rich commands are async (page handlers and the mutation settle signal), so
+ * a key action can return from sendKeys before the DOM has settled. Poll the
+ * assertion target instead of reading it once. */
+async function waitForValue<T>(
+    driver: Driver,
+    script: string,
+    expected: T,
+    description: string,
+): Promise<T> {
+    let actual: T | undefined
+    await driver.wait(async () => {
+        actual = await driver.executeScript<T>(script)
+        return JSON.stringify(actual) === JSON.stringify(expected)
+    }, 5000, `Timed out waiting for ${description}: ${JSON.stringify(expected)}`)
+    return actual as T
+}
+
 async function openEditor(
     driver: Driver,
     newline: "paragraph" | "soft" = "paragraph",
@@ -130,8 +147,8 @@ test("o lets a page's Enter handler open a line in a nested list item", async ()
     `)
     await driver.actions().sendKeys("o").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<number>('return window.enterCount')).toBe(1)
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return window.enterCount', 1, "enter count")).toBe(1)
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)', ["item", "NEW"], "list item texts"))
         .toEqual(["item", "NEW"])
 })
 
@@ -144,8 +161,8 @@ test("O splits the current line and moves into the blank line above", async () =
     `)
     await driver.actions().sendKeys("O").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<number>('return window.enterCount')).toBe(1)
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return window.enterCount', 1, "enter count")).toBe(1)
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)', ["NEW", "item"], "list item texts"))
         .toEqual(["NEW", "item"])
 })
 
@@ -158,7 +175,7 @@ test("O on the first line moves up into the new blank line", async () => {
     `)
     await driver.actions().sendKeys("O").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich > p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich > p")].map(p => p.textContent)', ["NEW", "alpha"], "rich paragraphs"))
         .toEqual(["NEW", "alpha"])
 })
 
@@ -173,7 +190,7 @@ test("O uses the previous line so the page caret lands in the new line", async (
     `)
     await driver.actions().sendKeys("O").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)', ["one", "NEW", "two"], "plain rich paragraphs"))
         .toEqual(["one", "NEW", "two"])
 })
 
@@ -196,7 +213,7 @@ test("linewise P pastes into the line opened from the previous line", async () =
         document.getSelection().setBaseAndExtent(text, 1, text, 1)
     `)
     await driver.actions().sendKeys("P").perform()
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)', ["one", "NEW", "two"], "plain rich paragraphs"))
         .toEqual(["one", "NEW", "two"])
 })
 
@@ -219,7 +236,7 @@ test("linewise p pastes into a new list-item block", async () => {
         document.getSelection().setBaseAndExtent(text, 2, text, 2)
     `)
     await driver.actions().sendKeys("p").perform()
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)', ["item", "NEW"], "list item texts"))
         .toEqual(["item", "NEW"])
 })
 
@@ -243,7 +260,7 @@ test("multiline linewise p pastes one list-item block per line", async () => {
         document.getSelection().setBaseAndExtent(text, 2, text, 2)
     `)
     await driver.actions().sendKeys("p").perform()
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)', ["item", "A", "B"], "list item texts"))
         .toEqual(["item", "A", "B"])
 })
 
@@ -266,7 +283,7 @@ test("linewise P pastes into a new list-item block above", async () => {
         document.getSelection().setBaseAndExtent(text, 2, text, 2)
     `)
     await driver.actions().sendKeys("P").perform()
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich li p")].map(p => p.textContent)', ["NEW", "item"], "list item texts"))
         .toEqual(["NEW", "item"])
 })
 
@@ -289,8 +306,8 @@ test("linewise P above the first list item pastes into the empty item the page o
         document.getSelection().setBaseAndExtent(text, 0, text, 0)
     `)
     await driver.actions().sendKeys("P").perform()
-    expect(await driver.executeScript<number>('return window.enterCount')).toBe(1)
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#pmRich li")].map(li => li.textContent)'))
+    expect(await waitForValue(driver, 'return window.enterCount', 1, "enter count")).toBe(1)
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#pmRich li")].map(li => li.textContent)', ["NEW", "rows", "hem"], "pm rich list items"))
         .toEqual(["NEW", "rows", "hem"])
 })
 
@@ -303,9 +320,9 @@ test("o sends Shift+Enter to a soft-newline editor", async () => {
     `)
     await driver.actions().sendKeys("o").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
-    expect(await driver.executeScript<number>('return window.enterCount')).toBe(0)
-    expect(await driver.executeScript<string>('return document.querySelector("#rich > p").textContent'))
+    expect(await waitForValue(driver, 'return window.softCount', 1, "soft enter count")).toBe(1)
+    expect(await waitForValue(driver, 'return window.enterCount', 0, "enter count")).toBe(0)
+    expect(await waitForValue(driver, 'return document.querySelector("#rich > p").textContent', "alphaNEW", "rich paragraph text"))
         .toBe("alphaNEW")
 })
 
@@ -320,9 +337,9 @@ test("O keeps the current block and lands on the soft line above", async () => {
     `)
     await driver.actions().sendKeys("O").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
-    expect(await driver.executeScript<number>('return window.enterCount')).toBe(0)
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.innerHTML)'))
+    expect(await waitForValue(driver, 'return window.softCount', 1, "soft enter count")).toBe(1)
+    expect(await waitForValue(driver, 'return window.enterCount', 0, "enter count")).toBe(0)
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#plainRich > p")].map(p => p.innerHTML)', ["one", "NEW<br>two"], "plain rich paragraphs"))
         .toEqual(["one", "NEW<br>two"])
 })
 
@@ -339,11 +356,11 @@ test("Enter on o's empty soft line splits the block without a blank line", async
         await driver.executeScript<number>('return window.enterCount') === 1,
         5000,
     )
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#rich > p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#rich > p")].map(p => p.textContent)', ["alpha", ""], "rich paragraphs"))
         .toEqual(["alpha", ""])
-    expect(await driver.executeScript<number>('return document.querySelectorAll("#rich > p br").length'))
+    expect(await waitForValue(driver, 'return document.querySelectorAll("#rich > p br").length', 0, "rich line breaks"))
         .toBe(0)
-    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
+    expect(await waitForValue(driver, 'return window.softCount', 1, "soft enter count")).toBe(1)
 })
 
 test("Enter on O's leading soft line opens an empty block above", async () => {
@@ -361,9 +378,9 @@ test("Enter on O's leading soft line opens an empty block above", async () => {
         await driver.executeScript<number>('return window.enterCount') === 1,
         5000,
     )
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.innerHTML)'))
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#plainRich > p")].map(p => p.innerHTML)', ["one", "", "two"], "plain rich paragraphs"))
         .toEqual(["one", "", "two"])
-    expect(await driver.executeScript<number>('return window.softCount')).toBe(1)
+    expect(await waitForValue(driver, 'return window.softCount', 1, "soft enter count")).toBe(1)
 })
 
 test("a site rule overrides the global open-line newline", async () => {
@@ -383,8 +400,8 @@ test("a site rule overrides the global open-line newline", async () => {
     `)
     await driver.actions().sendKeys("O").perform()
     await driver.actions().sendKeys("NEW").perform()
-    expect(await driver.executeScript<number>('return window.enterCount')).toBe(1)
-    expect(await driver.executeScript<number>('return window.softCount')).toBe(0)
-    expect(await driver.executeScript<string[]>('return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)'))
+    expect(await waitForValue(driver, 'return window.enterCount', 1, "enter count")).toBe(1)
+    expect(await waitForValue(driver, 'return window.softCount', 0, "soft enter count")).toBe(0)
+    expect(await waitForValue(driver, 'return [...document.querySelectorAll("#plainRich > p")].map(p => p.textContent)', ["one", "NEW", "two"], "plain rich paragraphs"))
         .toEqual(["one", "NEW", "two"])
 })
